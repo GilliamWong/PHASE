@@ -256,6 +256,7 @@ def main():
             capacity=config.max_steps + 1,
             discount=agent_config.discount,
             demo_ids=new_demo.cumsum(0),
+            rng=np.random.default_rng(config.seed),
         )
         log_scalars(
             writer,

@@ -122,6 +122,38 @@ def test_labeling_rules(rule, xs, case, bc, centers):
     np.testing.assert_allclose(np.asarray(xs)[label.centers], centers, rtol=1e-5)
 
 
+@pytest.mark.parametrize(
+    "xs",
+    [[0.55, 3.0, 0.5], [5.0, 3.0, 0.95, 2.0, 0.5], [5.0, 3.0, 4.0]],
+)
+def test_all_rule_clones_and_shapes_everything_regardless_of_d_good(xs):
+    # Catches the BC-all + shape-all control consulting D_good, or making
+    # the takeover state a center.
+    phase = _phase(label_rule="all")
+    label = phase.label(_lift_observations(xs))
+    assert label.bc.all() and len(label.bc) == len(xs) - 1
+    np.testing.assert_allclose(np.asarray(xs)[label.centers], xs[1:])
+
+
+def test_random_rule_matches_its_bc_fraction_and_shapes_the_rest():
+    # Catches the matched-amount control cloning the wrong share, or shaping
+    # states whose actions it also cloned.
+    phase = Phase(
+        PhaseConfig(phase=True, label_rule="random", random_bc_fraction=0.7),
+        "lift",
+        torch.as_tensor(_lift_observations(np.linspace(0.0, 1.0, 11))),
+        capacity=30_000,
+        discount=0.9,
+        rng=np.random.default_rng(0),
+    )
+    xs = np.linspace(5.0, 6.0, 20_001)  # 20,000 actions
+    label = phase.label(_lift_observations(xs))
+    assert abs(label.bc.mean() - 0.7) < 0.01
+    cloned_states = set(np.flatnonzero(label.bc))
+    assert not cloned_states & set(label.centers.tolist())
+    assert set(label.centers.tolist()) | cloned_states | {0} == set(range(len(xs)))
+
+
 def test_short_runs_take_the_side_of_the_run_before():
     # Catches the hysteresis filter flipping the first run (the takeover's
     # side) or judging a run by its original rather than its absorbed neighbor.

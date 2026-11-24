@@ -55,7 +55,14 @@ class PhaseConfig:
     #   again (on Lift most splits do);
     # "per_state": clone each action taken far from D_good, and make each
     #   state near D_good a shaping center.
+    # Controls, which ignore D_good: "all" clones every action and makes
+    # every state after the takeover a center (the write-up's BC-all +
+    # shape-all; with --shaping_scale=0, BC-all alone); "random" clones each
+    # action with probability random_bc_fraction and makes the states of the
+    # other steps (and the handback state) centers, to match another rule's
+    # amount of BC without its placement.
     label_rule: str = "first_return"
+    random_bc_fraction: float = 0.7
     # For label_rule="first_return": interventions whose takeover state is
     # near D_good are shaped (centers s_1..s_K) instead of cloned in full.
     on_route_shape_only: bool = False
@@ -169,13 +176,18 @@ class Phase:
         capacity: int,
         discount: float,
         demo_ids: Optional[torch.Tensor] = None,
+        rng: Optional[np.random.Generator] = None,
     ):
         """demo_ids gives each demo state's demo (any labels), which
-        epsilon_reference="cross_demo" needs."""
+        epsilon_reference="cross_demo" needs; rng draws label_rule="random"'s
+        labels."""
         if task not in TASK_FEATURES:
             raise ValueError(f"PHASE has features for {sorted(TASK_FEATURES)}, not {task!r}")
-        if config.label_rule not in ("first_return", "per_state"):
-            raise ValueError(f"unknown label_rule {config.label_rule!r}; use 'first_return' or 'per_state'")
+        rules = ("first_return", "per_state", "all", "random")
+        if config.label_rule not in rules:
+            raise ValueError(f"unknown label_rule {config.label_rule!r}; use one of {rules}")
+        if config.label_rule == "random" and rng is None:
+            raise ValueError("label_rule='random' needs an rng")
         if config.on_route_shape_only and config.label_rule != "first_return":
             # per_state already shapes, and never clones, every state near D_good.
             raise ValueError("on_route_shape_only applies to label_rule='first_return'")
@@ -186,6 +198,7 @@ class Phase:
         if config.epsilon_reference == "cross_demo" and demo_ids is None:
             raise ValueError("epsilon_reference='cross_demo' needs demo_ids")
         self.config = config
+        self._rng = rng
         self._raw_features = TASK_FEATURES[task]
         self.discount = discount
         self.shaping_scale = config.shaping_scale
@@ -252,7 +265,12 @@ class Phase:
         case = "on_route" if near[0] else "split" if len(back_on_route) else "no_return"
         steps = np.arange(num_actions + 1)
 
-        if self.config.label_rule == "per_state":
+        if self.config.label_rule == "all":
+            bc, centers = np.ones(num_actions, bool), steps[1:]
+        elif self.config.label_rule == "random":
+            bc = self._rng.random(num_actions) < self.config.random_bc_fraction
+            centers = steps[1:][~np.append(bc, False)[1:]]
+        elif self.config.label_rule == "per_state":
             bc, centers = ~near[:num_actions], back_on_route
         elif case == "on_route" and self.config.on_route_shape_only:
             bc, centers = np.zeros(num_actions, bool), steps[1:]

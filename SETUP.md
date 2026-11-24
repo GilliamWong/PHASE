@@ -235,6 +235,12 @@ python -m rlpd.train --dataset=lift/ph --num_demos=20 --utd_ratio=10     --init_
   - `--on_route_shape_only` (first-return rule only) shapes interventions
     whose takeover state is within epsilon (centers s_1..s_K) instead of
     cloning them.
+  - Controls that ignore D_good: `--label_rule=all` clones every action and
+    shapes toward every state after the takeover (the write-up's BC-all +
+    shape-all; add `--shaping_scale=0` for BC-all alone), and
+    `--label_rule=random` clones each action with probability
+    `--random_bc_fraction` and shapes toward the other steps' states, to
+    match another rule's amount of BC without its placement.
   `--hysteresis_steps=m` makes a run of fewer than m consecutive states on
   one side of epsilon count as the side before it, so brief touches of
   D_good, or brief excursions from it, do not switch the labels (1, the
