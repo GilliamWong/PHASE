@@ -51,6 +51,26 @@ def test_demos_end_at_first_success(tmp_path):
     np.testing.assert_allclose(transitions.next_observations[:4], expected_next, rtol=1e-6)
 
 
+def test_filter_key_keeps_only_the_masked_demos(tmp_path):
+    # Catches a filter that keeps the wrong demos (e.g. another operator's)
+    # or silently loads everything when the mask is missing.
+    path = tmp_path / "demos.hdf5"
+    rng = np.random.default_rng(0)
+    with h5py.File(path, "w") as f:
+        _write_demo(f.create_group("data/demo_1"), [0, 1], rng)
+        _write_demo(f.create_group("data/demo_2"), [0, 0, 1], rng)
+        _write_demo(f.create_group("data/demo_3"), [0, 0, 0, 1], rng)
+        f.create_dataset("mask/operator_a", data=np.array([b"demo_3", b"demo_1"]))
+
+    buffer = load_demo_buffer(str(path), 10.0, torch.device("cpu"), filter_key="operator_a")
+
+    np.testing.assert_array_equal(buffer.split(buffer.rows).rewards, [0, 10, 0, 0, 0, 10])
+    import pytest
+
+    with pytest.raises(ValueError, match="no mask"):
+        load_demo_buffer(str(path), 10.0, torch.device("cpu"), filter_key="operator_b")
+
+
 def test_num_demos_keeps_the_first_demos_in_numeric_order(tmp_path):
     # Catches num_demos picking demos in string order (demo_10 before demo_2)
     # or ignoring the limit.

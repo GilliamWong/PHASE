@@ -129,9 +129,11 @@ def evaluate(
     env: gym.Env,
     num_episodes: int,
     video_path: typing.Optional[str] = None,
+    deterministic: bool = True,
 ) -> dict:
-    """Runs the deterministic policy and returns its mean return, length and
-    success rate; with video_path, also saves the first episode as an mp4."""
+    """Runs the policy (its mean action, or sampled actions with
+    deterministic=False) and returns its mean return, length and success
+    rate; with video_path, also saves the first episode as an mp4."""
     returns, lengths, successes, frames = [], [], [], []
     for episode in range(num_episodes):
         record = video_path is not None and episode == 0
@@ -140,7 +142,7 @@ def evaluate(
             frames.append(env.render())
         done = False
         while not done:
-            action = agent.act(observation, deterministic=True)
+            action = agent.act(observation, deterministic=deterministic)
             observation, _, terminated, truncated, info = env.step(action)
             done = terminated or truncated
             if record:

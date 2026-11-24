@@ -281,7 +281,27 @@ episodes from the same initial states (`--seed`, 1000), on the CPU in
 `--workers` (4) processes. Results, with standard errors, go to
 `runs/<run>/checkpoint_eval_<episodes>ep_seed<seed>.csv`; steps already in
 that file are skipped, so a rerun with more `--steps` only adds the new ones.
-Without `--steps` it evaluates every checkpoint.
+Without `--steps` it evaluates every checkpoint. `--stochastic` samples
+actions instead of taking the mean (results get a `_stochastic` suffix), as a
+corrector run with `--no-corrector_deterministic` acts.
+
+## Operator-cloned humans
+
+The Robomimic multi-human (MH) datasets label each demo by the person who
+teleoperated it (`better_operator_1` ... `worse_operator_2`, 50 demos each,
+with `_train`/`_valid` splits). `scripts/train_operator_bc.py` behavior-clones
+one operator (or a group such as `better`) into an RLPD actor by
+log-likelihood, so it can stand in for that person as `--corrector`:
+
+```bash
+python -m scripts.train_operator_bc --dataset=lift/mh --filter=better_operator_1
+python -m scripts.evaluate_checkpoints runs/operator_bc_better_operator_1_lift_mh --stochastic --episodes=50 --workers=2
+```
+
+It trains on the CPU and saves checkpoints every `--checkpoint_interval`
+(10,000) steps; pick one by its success with sampled actions, since
+validation log-likelihood is dominated by a few saturated gripper actions.
+The MH and PH datasets use the same environment configuration.
 
 ## Saved runs
 
@@ -318,6 +338,7 @@ configuration.
 | `rlpd/phase.py` | `PhaseConfig`; PHASE's task features, D_good and shaping support (`FeatureSet`), labeling rule and potential (see [PHASE](#phase)) |
 | `rlpd/human.py` | `HumanConfig` and `SyntheticHuman`: the gate and the corrector that take over during training |
 | `rlpd/train.py` | `TrainConfig` and flags, the training loop, evaluation, logging |
+| `scripts/train_operator_bc.py` | Behavior-clones one Robomimic MH operator into an actor that can act as `--corrector` (see [Operator-cloned humans](#operator-cloned-humans)) |
 | `scripts/evaluate_checkpoints.py` | Re-evaluates a run's saved checkpoints on many episodes (see [Evaluating checkpoints](#evaluating-checkpoints)) |
 | `scripts/aggregate_runs.py` | One row per experiment (all seeds of a run name): success averaged over training, from the 100-episode checkpoint re-evaluation when present, with a 95% CI over seeds. `python -m scripts.aggregate_runs "runs/f10_*"` |
 | `scripts/imitation_analysis.py` | At the states where the human acted (from a run's saved buffer), how far each checkpoint's mean action is from the corrector's and from a converged expert's: closer to the corrector than to the expert means imitation. `python -m scripts.imitation_analysis runs/<glob> --expert <checkpoint>` |

@@ -153,10 +153,12 @@ def load_demo_buffer(
     eps: float = 1e-5,
     as_interventions: bool = False,
     extra_capacity: int = 0,
+    filter_key: Optional[str] = None,
 ) -> TransitionBuffer:
     """Robomimic demos as a TransitionBuffer of (s, a, r, s') transitions in
     RobomimicEnv's MDP: the first num_demos in the file's numeric order, or
-    all of them when None. as_interventions flags them as interventions,
+    all of them when None. filter_key restricts them to one of the file's
+    masks first (e.g. "better_operator_1" in the multi-human datasets). as_interventions flags them as interventions,
     which Q-OIL's BC term clones; extra_capacity leaves room for that many
     more transitions.
 
@@ -169,6 +171,11 @@ def load_demo_buffer(
     with h5py.File(dataset_path, "r") as f:
         data = f["data"]
         names = _demo_names(data)
+        if filter_key is not None:
+            if "mask" not in f or filter_key not in f["mask"]:
+                raise ValueError(f"{dataset_path} has no mask {filter_key!r}")
+            kept = {name.decode() for name in f["mask"][filter_key][:]}
+            names = [name for name in names if name in kept]
         if num_demos is not None:
             if not 0 < num_demos <= len(names):
                 raise ValueError(f"num_demos={num_demos}, but the dataset has {len(names)} demos")
