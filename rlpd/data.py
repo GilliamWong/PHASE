@@ -19,13 +19,18 @@ class Batch(NamedTuple):
     # 1 where a (synthetic) human chose the action, else 0.
     interventions: torch.Tensor
     next_observations: torch.Tensor
+    # 1 where the BC term clones the action, else 0: every intervention for
+    # Q-OIL's D_int, PHASE's recovery actions in the main buffer.
+    bc: torch.Tensor
 
 
 class TransitionBuffer:
     """A fixed-capacity ring buffer of transitions, kept on `device`.
 
     Each transition is one row [observation | action | reward | mask |
-    intervention | next_observation], so sampling a batch is a single gather. The fill level
+    intervention | next_observation | bc], so sampling a batch is a single
+    gather. bc is last so that buffers saved before it existed keep their
+    column positions (scripts/imitation_analysis.py reads them). The fill level
     is also kept on the device, so sampling never waits on the host and can be
     recorded into a CUDA graph.
     """
@@ -34,7 +39,7 @@ class TransitionBuffer:
         self.obs_dim = obs_dim
         self.action_dim = action_dim
         self.capacity = capacity
-        self.rows = torch.zeros((capacity, 2 * obs_dim + action_dim + 3), device=device)
+        self.rows = torch.zeros((capacity, 2 * obs_dim + action_dim + 4), device=device)
         self._num_added = 0
         # float64 so that rand * size stays below size for any realistic capacity.
         self._size = torch.zeros((), dtype=torch.float64, device=device)
@@ -50,20 +55,37 @@ class TransitionBuffer:
         mask: float,
         next_observation,
         intervention: bool = False,
-    ):
+        bc: bool = False,
+    ) -> int:
+        """Adds one transition and returns its row index."""
         row = np.concatenate(
-            [observation, action, [reward, mask, float(intervention)], next_observation]
+            [observation, action, [reward, mask, float(intervention)], next_observation, [float(bc)]]
         )
-        self.rows[self._num_added % self.capacity] = torch.from_numpy(row.astype(np.float32))
+        index = self._num_added % self.capacity
+        self.rows[index] = torch.from_numpy(row.astype(np.float32))
         self._num_added += 1
         self._size.fill_(len(self))
+        return index
+
+    def set_bc(self, indices):
+        """Marks the rows at these indices (from add) for BC, e.g. once
+        PHASE has labeled the intervention they belong to."""
+        self.rows[torch.as_tensor(indices, dtype=torch.long), -1] = 1.0
 
     def add_many(
-        self, observations, actions, rewards, masks, next_observations, interventions: bool = False
+        self,
+        observations,
+        actions,
+        rewards,
+        masks,
+        next_observations,
+        interventions: bool = False,
+        bc: bool = False,
     ):
         """Fills an empty buffer with arrays of transitions (one per row),
-        such as demonstrations, all flagged as interventions or none."""
+        such as demonstrations, all flagged as interventions (and for BC) or none."""
         assert self._num_added == 0 and len(rewards) <= self.capacity
+        bc = np.full_like(rewards, float(bc))
         interventions = np.full_like(rewards, float(interventions))
         rows = np.concatenate(
             [
@@ -73,6 +95,7 @@ class TransitionBuffer:
                 masks[:, None],
                 interventions[:, None],
                 next_observations,
+                bc[:, None],
             ],
             axis=1,
         )
@@ -93,7 +116,8 @@ class TransitionBuffer:
             rewards=rows[..., o + a],
             masks=rows[..., o + a + 1],
             interventions=rows[..., o + a + 2],
-            next_observations=rows[..., o + a + 3 :],
+            next_observations=rows[..., o + a + 3 : 2 * o + a + 3],
+            bc=rows[..., -1],
         )
 
 
@@ -132,8 +156,9 @@ def load_demo_buffer(
 ) -> TransitionBuffer:
     """Robomimic demos as a TransitionBuffer of (s, a, r, s') transitions in
     RobomimicEnv's MDP: the first num_demos in the file's numeric order, or
-    all of them when None. as_interventions flags them as interventions;
-    extra_capacity leaves room for that many more transitions.
+    all of them when None. as_interventions flags them as interventions,
+    which Q-OIL's BC term clones; extra_capacity leaves room for that many
+    more transitions.
 
     RobomimicEnv ends an episode at the first success, so each demo is cut
     there: that step becomes terminal with reward success_reward, and the
@@ -176,5 +201,5 @@ def load_demo_buffer(
     t["actions"] = np.clip(t["actions"], -1 + eps, 1 - eps)
     obs_dim, action_dim = t["observations"].shape[1], t["actions"].shape[1]
     buffer = TransitionBuffer(obs_dim, action_dim, len(t["rewards"]) + extra_capacity, device)
-    buffer.add_many(**t, interventions=as_interventions)
+    buffer.add_many(**t, interventions=as_interventions, bc=as_interventions)
     return buffer

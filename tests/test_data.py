@@ -67,11 +67,12 @@ def test_num_demos_keeps_the_first_demos_in_numeric_order(tmp_path):
 
 def _buffer_with(values, capacity, obs_dim=2, action_dim=1):
     """A buffer whose i-th added transition has every field equal to values[i],
-    except the intervention flag, which is 1."""
+    except the intervention and BC flags, which are 1."""
     buffer = TransitionBuffer(obs_dim, action_dim, capacity, torch.device("cpu"))
     for v in values:
         buffer.add(
-            np.full(obs_dim, v), np.full(action_dim, v), v, v, np.full(obs_dim, v), intervention=True
+            np.full(obs_dim, v), np.full(action_dim, v), v, v, np.full(obs_dim, v),
+            intervention=True, bc=True,
         )
     return buffer
 
@@ -89,6 +90,20 @@ def test_fields_round_trip_through_rows():
     np.testing.assert_array_equal(batch.actions[0], [3, 4, 5])
     assert batch.rewards[0] == 6 and batch.masks[0] == 0 and batch.interventions[0] == 1
     np.testing.assert_array_equal(batch.next_observations[0], [7, 8])
+    assert batch.bc[0] == 0
+
+
+def test_bc_labels_set_after_adding_reach_only_those_rows():
+    # Catches PHASE's after-the-fact labels landing on the wrong rows or in
+    # the wrong column (e.g. overwriting next_observation).
+    buffer = TransitionBuffer(2, 1, 4, torch.device("cpu"))
+    rows = [buffer.add(np.full(2, v), [0.5], 0.0, 1.0, np.full(2, v + 1)) for v in range(3)]
+
+    buffer.set_bc(rows[:2])
+
+    batch = buffer.split(buffer.rows[:3])
+    np.testing.assert_array_equal(batch.bc, [1, 1, 0])
+    np.testing.assert_array_equal(batch.next_observations[:, 0], [1, 2, 3])
 
 
 def test_sampling_only_returns_filled_rows():

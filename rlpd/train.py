@@ -1,9 +1,9 @@
 """Trains RLPD on a Robomimic task, optionally with a synthetic human
-intervening and Q-OIL learning from the interventions.
+intervening and Q-OIL or PHASE learning from the interventions.
 
 Usage: python -m rlpd.train --dataset=lift/ph [--flag=value ...]
-Every field of TrainConfig, AgentConfig and HumanConfig is a flag; --help
-lists them.
+Every field of TrainConfig, AgentConfig, HumanConfig and PhaseConfig is a
+flag; --help lists them.
 Each run writes TensorBoard logs, videos and checkpoints to its own folder
 under --log_dir; view them with: tensorboard --logdir runs
 """
@@ -26,9 +26,10 @@ import tqdm
 from torch.utils.tensorboard import SummaryWriter
 
 from rlpd.agent import AgentConfig, RLPDAgent, capture_cuda_graph
-from rlpd.data import TransitionBuffer, load_demo_buffer, sample_mixed
+from rlpd.data import Batch, TransitionBuffer, load_demo_buffer, sample_mixed
 from rlpd.env import DEFAULT_HORIZON, RobomimicEnv, download_dataset, read_env_args, seed_env
 from rlpd.human import HumanConfig, SyntheticHuman, critic_value
+from rlpd.phase import Phase, PhaseConfig
 
 
 @dataclass
@@ -81,9 +82,9 @@ class TrainConfig:
     tqdm: bool = True
 
 
-def parse_config() -> typing.Tuple[TrainConfig, AgentConfig, HumanConfig]:
+def parse_config() -> typing.Tuple[TrainConfig, AgentConfig, HumanConfig, PhaseConfig]:
     parser = argparse.ArgumentParser(description=__doc__)
-    for cls in (TrainConfig, AgentConfig, HumanConfig):
+    for cls in (TrainConfig, AgentConfig, HumanConfig, PhaseConfig):
         hints = typing.get_type_hints(cls)
         for field in dataclasses.fields(cls):
             kind = hints[field.name]
@@ -103,7 +104,7 @@ def parse_config() -> typing.Tuple[TrainConfig, AgentConfig, HumanConfig]:
         # nargs="+" gives lists; the configs hold tuples.
         return cls(**{k: tuple(v) if isinstance(v, list) else v for k, v in values.items()})
 
-    return build(TrainConfig), build(AgentConfig), build(HumanConfig)
+    return build(TrainConfig), build(AgentConfig), build(HumanConfig), build(PhaseConfig)
 
 
 def log_scalars(writer: SummaryWriter, prefix: str, metrics: Mapping, step: int):
@@ -155,14 +156,21 @@ def evaluate(
 
 
 def main():
-    config, agent_config, human_config = parse_config()
+    config, agent_config, human_config, phase_config = parse_config()
     assert 0.0 <= config.offline_ratio < 1.0
     learns_from_interventions = (
-        agent_config.bonus != 0 or agent_config.bc_weight != 0 or agent_config.optimistic_critic
+        agent_config.bonus != 0
+        or agent_config.bc_weight != 0
+        or agent_config.optimistic_critic
+        or phase_config.phase
     )
     if learns_from_interventions and not human_config.corrector:
         # Without interventions these would silently train plain RLPD.
-        raise ValueError("--bonus, --bc_weight and --optimistic_critic need --corrector")
+        raise ValueError("--bonus, --bc_weight, --optimistic_critic and --phase need --corrector")
+    if phase_config.phase and (config.offline_ratio == 0 or config.demos_as_interventions):
+        # PHASE's feature scales, epsilon and D_good start from the demos,
+        # which it uses as RLPD does: in the batches, not cloned.
+        raise ValueError("--phase needs --offline_ratio > 0 and --no-demos_as_interventions")
     torch.manual_seed(config.seed)
     torch.set_float32_matmul_precision("high" if config.tf32 else "highest")
     device = torch.device(config.device)
@@ -189,6 +197,7 @@ def main():
         **dataclasses.asdict(config),
         **dataclasses.asdict(agent_config),
         **dataclasses.asdict(human_config),
+        **dataclasses.asdict(phase_config),
     }
     with open(os.path.join(run_dir, "config.json"), "w") as f:
         json.dump(full_config, f, indent=2)
@@ -205,7 +214,6 @@ def main():
 
     obs_dim = env.observation_space.shape[0]
     action_dim = env.action_space.shape[0]
-    agent = RLPDAgent(obs_dim, action_dim, agent_config, device)
     # The loop below runs max_steps + 1 steps, so every transition fits.
     online = TransitionBuffer(obs_dim, action_dim, config.max_steps + 1, device)
 
@@ -231,9 +239,41 @@ def main():
             dataset_path, config.success_reward, device, config.num_demos,
             as_interventions=config.demos_as_interventions,
         )
+    phase = None
+    if phase_config.phase:
+        demo_batch = demos.split(demos.rows[: len(demos)])
+        # A demo starts after a terminal step or wherever a transition does
+        # not continue the previous one (load_demo_buffer keeps demo order).
+        new_demo = torch.ones_like(demo_batch.masks, dtype=torch.bool)
+        new_demo[1:] = (demo_batch.masks[:-1] == 0) | (
+            demo_batch.next_observations[:-1] != demo_batch.observations[1:]
+        ).any(dim=-1)
+        phase = Phase(
+            phase_config,
+            task=config.dataset.split("/")[0],
+            demo_observations=demo_batch.observations,
+            # At most one state per environment step joins D_good or the support.
+            capacity=config.max_steps + 1,
+            discount=agent_config.discount,
+            demo_ids=new_demo.cumsum(0),
+        )
+        log_scalars(
+            writer,
+            "phase",
+            {
+                "epsilon": phase.epsilon,
+                "demo_spacing": phase.demo_spacing,
+                "cross_demo_spacing": phase.cross_demo_spacing,
+            },
+            0,
+        )
+    agent = RLPDAgent(
+        obs_dim, action_dim, agent_config, device, shaping=phase.shaping if phase else None
+    )
     # Q-OIL's D_int: the intervention transitions, sampled for the BC term.
+    # PHASE instead clones the BC-labeled rows of the actor's own minibatch.
     interventions = None
-    if agent_config.bc_weight > 0:
+    if agent_config.bc_weight > 0 and phase is None:
         if config.demos_as_interventions:
             interventions = load_demo_buffer(
                 dataset_path, config.success_reward, device, config.num_demos,
@@ -243,13 +283,16 @@ def main():
             interventions = TransitionBuffer(obs_dim, action_dim, config.max_steps + 1, device)
 
     def sample_batches(num_demos: int, num_online: int, num_minibatches: int):
-        """Minibatches for the critic and, for the BC term, one batch of
-        intervention transitions (None without BC)."""
+        """Minibatches for the critic and the batch for the BC term (None
+        without BC): Q-OIL's intervention transitions, or for PHASE the last
+        minibatch, which the actor trains on."""
         batch = sample_mixed(demos, online, num_demos, num_online, num_minibatches)
-        intervention_batch = None
+        bc_batch = None
         if interventions is not None:
-            intervention_batch = interventions.split(interventions.sample_rows((config.batch_size,)))
-        return batch, intervention_batch
+            bc_batch = interventions.split(interventions.sample_rows((config.batch_size,)))
+        elif phase is not None:
+            bc_batch = Batch(*(field[-1] for field in batch))
+        return batch, bc_batch
 
     def make_update(num_demos: int, num_online: int):
         def step():
@@ -259,8 +302,8 @@ def main():
 
     def actor_gradient_norms():
         # Run outside the CUDA graph, on a fresh batch like the actor's.
-        batch, intervention_batch = sample_batches(demos_per_minibatch, online_per_minibatch, 1)
-        return agent.actor_gradient_norms(batch.observations[0], intervention_batch)
+        batch, bc_batch = sample_batches(demos_per_minibatch, online_per_minibatch, 1)
+        return agent.actor_gradient_norms(batch.observations[0], bc_batch)
 
     if config.pretrain_steps > 0:
         pretrain_update = make_update(config.batch_size, 0)
@@ -273,8 +316,10 @@ def main():
                 log_scalars(writer, "offline-evaluation", eval_metrics, i)
 
     # Built at the first update, once the buffer has data: recording a CUDA
-    # graph runs real updates.
+    # graph runs real updates. Rebuilt when PHASE's support outgrows the rows
+    # its potential scans, which the recording fixes.
     online_update = None
+    recorded_support_rows = None
     buffer_rows_saved = 0
     episode_intervention_steps = total_intervention_steps = 0
     # Per action dimension, how many intervention actions so far are within
@@ -285,6 +330,39 @@ def main():
     # rate and the success rate of the last 20 training episodes.
     progress_stats = {}
     recent_successes = collections.deque(maxlen=20)
+    # PHASE's bookkeeping. An intervention is a maximal run of human-controlled
+    # steps; its states s_0..s_K and buffer rows are kept until it ends.
+    intervention_states, intervention_rows = [], []
+    # Robot-controlled states this episode since the last intervention: they
+    # join D_good if the episode succeeds.
+    robot_states = []
+    label_counts = collections.Counter()
+    cases = ("on_route", "split", "no_return")
+
+    def finish_intervention(step: int):
+        label = phase.label(np.stack(intervention_states))
+        online.set_bc([row for row, cloned in zip(intervention_rows, label.bc) if cloned])
+        num_actions = len(intervention_rows)
+        label_counts[label.case] += 1
+        label_counts["bc_steps"] += int(label.bc.sum())
+        label_counts["steps"] += num_actions
+        total = sum(label_counts[case] for case in cases)
+        # Cumulative label mix (pilot P1), and this intervention's details.
+        metrics = {f"{case}_fraction": label_counts[case] / total for case in cases}
+        metrics.update(
+            interventions=total,
+            bc_step_fraction=label_counts["bc_steps"] / label_counts["steps"],
+            takeover_potential=label.takeover_potential,
+            good_size=len(phase.good),
+            support_size=len(phase.support),
+        )
+        metrics["shaped_states"] = len(label.centers)
+        if label.case == "split":
+            metrics["switch_fraction"] = label.switch / num_actions
+        log_scalars(writer, "phase", metrics, step)
+        intervention_states.clear()
+        intervention_rows.clear()
+
     progress = tqdm.tqdm(range(config.max_steps + 1), smoothing=0.1, disable=not config.tqdm)
     for i in progress:
         step = i + config.pretrain_steps
@@ -302,22 +380,42 @@ def main():
         # it). It therefore trains on transitions up to the previous step.
         # Running them in turn instead made each step about 27% slower.
         if i >= config.start_training:
-            if online_update is None:
+            support_rows = phase.support.active if phase is not None else None
+            if online_update is None or support_rows != recorded_support_rows:
                 online_update = make_update(demos_per_minibatch, online_per_minibatch)
+                recorded_support_rows = support_rows
             update_info = online_update()
 
         next_observation, reward, terminated, truncated, info = env.step(action)
         # Only true terminations stop bootstrapping; time-limit truncations do not.
         transition = (observation, action, reward, 0.0 if terminated else 1.0, next_observation)
-        online.add(*transition, intervention=intervened)
+        row = online.add(*transition, intervention=intervened)
         if intervened and interventions is not None:
-            interventions.add(*transition, intervention=True)
+            interventions.add(*transition, intervention=True, bc=True)
+        if phase is not None:
+            if intervened:
+                if not intervention_states:
+                    intervention_states.append(observation)
+                intervention_states.append(next_observation)
+                intervention_rows.append(row)
+                robot_states.clear()
+            else:
+                if intervention_states:
+                    # Handback: labeled against D_good as it stands now.
+                    finish_intervention(step)
+                robot_states.append(observation)
         if intervened:
             episode_intervention_steps += 1
             clamped_intervention_actions += np.abs(action) >= clamp_limit
         observation = next_observation
 
         if terminated or truncated:
+            if phase is not None:
+                if intervention_states:
+                    finish_intervention(step)
+                if terminated:
+                    phase.add_good(np.array(robot_states).reshape(-1, obs_dim))
+                robot_states.clear()
             observation, _ = env.reset()
             episode = info["episode"]
             episode_metrics = {
@@ -369,12 +467,15 @@ def main():
                 # Only the rows added since the previous save: full copies at
                 # every save would grow quadratically on disk. The online
                 # buffer holds one row per step and never wraps, so
-                # concatenating the files in step order rebuilds it.
+                # concatenating the files in step order rebuilds it. Rows of
+                # an intervention still in progress wait for the next save,
+                # since PHASE writes their BC labels only when it ends.
+                rows_to_save = intervention_rows[0] if intervention_rows else len(online)
                 torch.save(
-                    online.rows[buffer_rows_saved : len(online)].cpu(),
+                    online.rows[buffer_rows_saved:rows_to_save].cpu(),
                     os.path.join(buffer_dir, f"step_{step:07d}.pt"),
                 )
-                buffer_rows_saved = len(online)
+                buffer_rows_saved = rows_to_save
 
     writer.close()
 

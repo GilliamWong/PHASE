@@ -62,13 +62,14 @@ def _buffer(obs_dim, action_dim, num_rows, masks, seed=0):
 
 
 def _repeated_row_buffer(obs_dim, action_dim, num_rows, device, intervention):
-    """num_rows copies of one random transition with mask 0 (terminal)."""
+    """num_rows copies of one random transition with mask 0 (terminal); an
+    intervention buffer is Q-OIL's D_int, whose rows are all cloned."""
     rng = np.random.default_rng(0)
     obs, next_obs = rng.normal(size=obs_dim), rng.normal(size=obs_dim)
     action = rng.uniform(-1, 1, action_dim)
     buffer = TransitionBuffer(obs_dim, action_dim, num_rows, device)
     for _ in range(num_rows):
-        buffer.add(obs, action, 1.0, 0.0, next_obs, intervention=intervention)
+        buffer.add(obs, action, 1.0, 0.0, next_obs, intervention=intervention, bc=intervention)
     return buffer
 
 

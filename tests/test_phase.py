@@ -1,0 +1,283 @@
+"""Checks PHASE's labeling rule, its potential and shaping, and how the agent
+uses them."""
+
+import math
+
+import numpy as np
+import pytest
+import torch
+
+from rlpd.agent import AgentConfig, RLPDAgent, capture_cuda_graph
+from rlpd.data import TransitionBuffer, sample_mixed
+from rlpd.phase import FeatureSet, Phase, PhaseConfig, can_features, lift_features
+
+OBS_DIM = 19  # Lift's flattened observation
+SMALL = AgentConfig(hidden_dims=(32, 32), num_qs=4, num_min_qs=2)
+
+
+def _lift_observations(cube_from_eef_x):
+    """Lift observations that differ only in the cube-from-end-effector x."""
+    observations = np.zeros((len(cube_from_eef_x), OBS_DIM), np.float32)
+    observations[:, 7] = cube_from_eef_x
+    return observations
+
+
+def _phase(device=torch.device("cpu"), epsilon_multiple=2.0, shaping_scale=1.0, kernel_width_multiple=1.0, **rule):
+    # Demo states at x = 0, 0.1, ..., 1.0: nearest-neighbor spacing 0.1 in x,
+    # so epsilon is 0.2 in x. The other features are constant (std floored).
+    demos = torch.as_tensor(_lift_observations(np.linspace(0.0, 1.0, 11)), device=device)
+    config = PhaseConfig(
+        phase=True,
+        epsilon_multiple=epsilon_multiple,
+        shaping_scale=shaping_scale,
+        kernel_width_multiple=kernel_width_multiple,
+        **rule,
+    )
+    return Phase(config, "lift", demos, capacity=100, discount=0.9)
+
+
+def test_cross_demo_epsilon_uses_the_gap_between_demos():
+    # Catches the cross-demo reference counting neighbors within the same
+    # demo, which would make it the step spacing again.
+    xs = np.concatenate([np.linspace(0.0, 1.0, 11), np.linspace(0.0, 1.0, 11) + 0.04])
+    demos = torch.as_tensor(_lift_observations(xs))
+    ids = torch.tensor([0] * 11 + [1] * 11)
+    config = PhaseConfig(phase=True, epsilon_multiple=1.5, epsilon_reference="cross_demo")
+    phase = Phase(config, "lift", demos, capacity=10, discount=0.9, demo_ids=ids)
+    x_std = float(phase.feature_std[0])
+    # Within a demo, states are 0.1 apart; the other demo runs 0.04 away.
+    np.testing.assert_allclose(phase.cross_demo_spacing * x_std, 0.04, rtol=1e-4)
+    np.testing.assert_allclose(phase.epsilon * x_std, 0.06, rtol=1e-4)
+    same_demo = torch.as_tensor(_lift_observations(np.linspace(0.0, 1.0, 11)))
+    with pytest.raises(ValueError, match="demo_ids"):
+        Phase(config, "lift", same_demo, capacity=10, discount=0.9)
+
+
+def test_lift_features_read_the_documented_observation_slots():
+    # Catches feature slices pointing at the wrong observation entries
+    # (e.g. the absolute end-effector position instead of the relative one).
+    observation = np.arange(OBS_DIM, dtype=np.float32)
+    features = lift_features(torch.as_tensor(observation)).numpy()
+    np.testing.assert_array_equal(features, [7, 8, 9, 17 - 18, 2])
+
+
+def test_can_features_read_the_documented_observation_slots():
+    # Catches slices into Can's 23-dim observation (object-state 0:14,
+    # end-effector position 14:17, quaternion 17:21, fingers 21:23) that point
+    # at the wrong entries, e.g. the gripper-frame relative position at 0:3.
+    observation = np.arange(23, dtype=np.float32)
+    features = can_features(torch.as_tensor(observation)).numpy()
+    np.testing.assert_array_equal(features, [7 - 14, 8 - 15, 9 - 16, 21 - 22, 7, 8, 9])
+
+
+def test_epsilon_is_a_multiple_of_the_demo_spacing_in_normalized_units():
+    phase = _phase(epsilon_multiple=3.0)
+    x_std = np.std(np.linspace(0.0, 1.0, 11), ddof=1)  # torch.std is unbiased
+    np.testing.assert_allclose(phase.demo_spacing, 0.1 / x_std, rtol=1e-5)
+    np.testing.assert_allclose(phase.epsilon, 0.3 / x_std, rtol=1e-5)
+
+
+# Demo states cover x in [0, 1] and epsilon is 0.2, so x is near D_good
+# within (-0.2, 1.2). FR is label_rule="first_return", PS "per_state".
+FR, PS = {}, {"label_rule": "per_state"}
+SHAPE_ON_ROUTE = {"on_route_shape_only": True}
+
+
+@pytest.mark.parametrize(
+    "rule, xs, case, bc, centers",
+    [
+        # Takeover near D_good: clone everything, shape nothing.
+        (FR, [0.55, 3.0, 0.5], "on_route", [1, 1], []),
+        # First return at tau* = 2 (x = 0.95): clone a_0, a_1; shape s_2..s_K,
+        # including the later excursion to x = 2.
+        (FR, [5.0, 3.0, 0.95, 2.0, 0.5], "split", [1, 1, 0, 0], [0.95, 2.0, 0.5]),
+        # Only the handback state returns: tau* = K, one center.
+        (FR, [5.0, 3.0, 0.3], "split", [1, 1], [0.3]),
+        # Never returns: clone everything, shape nothing.
+        (FR, [5.0, 3.0, 4.0], "no_return", [1, 1], []),
+        # Per state: clone actions taken far away (including at x = 2 after
+        # the return); shape only near states, never the takeover state.
+        (PS, [5.0, 3.0, 0.95, 2.0, 0.5], "split", [1, 1, 0, 1], [0.95, 0.5]),
+        (PS, [0.55, 3.0, 0.5], "on_route", [0, 1], [0.5]),
+        # On-route interventions shaped instead of cloned; splits unchanged.
+        (SHAPE_ON_ROUTE, [0.55, 3.0, 0.5], "on_route", [0, 0], [3.0, 0.5]),
+        (SHAPE_ON_ROUTE, [5.0, 3.0, 0.95, 2.0, 0.5], "split", [1, 1, 0, 0], [0.95, 2.0, 0.5]),
+        # Hysteresis 2: one-state touches of D_good do not count as a return...
+        ({"hysteresis_steps": 2}, [5.0, 3.0, 0.95, 2.0, 0.5], "no_return", [1, 1, 1, 1], []),
+        # ...a two-state return does, and a one-state excursion after it stays near.
+        ({"hysteresis_steps": 2}, [5.0, 3.0, 0.95, 0.9, 2.0, 0.5], "split", [1, 1, 0, 0, 0], [0.95, 0.9, 2.0, 0.5]),
+        ({**PS, "hysteresis_steps": 2}, [5.0, 3.0, 0.95, 0.9, 2.0, 0.5], "split", [1, 1, 0, 0, 0], [0.95, 0.9, 2.0, 0.5]),
+    ],
+)
+def test_labeling_rules(rule, xs, case, bc, centers):
+    # Catches an off-by-one in the switch, the takeover state becoming a
+    # shaping center, BC-all cases adding shaping support, or a rule option
+    # cloning or shaping the wrong states.
+    phase = _phase(**rule)
+    label = phase.label(_lift_observations(xs))
+    assert label.case == case
+    np.testing.assert_array_equal(label.bc, np.array(bc, bool))
+    support = phase.support.points[: len(phase.support), 0] * phase.feature_std[0] + phase.feature_mean[0]
+    np.testing.assert_allclose(support.numpy(), centers, rtol=1e-5)
+    np.testing.assert_allclose(np.asarray(xs)[label.centers], centers, rtol=1e-5)
+
+
+def test_short_runs_take_the_side_of_the_run_before():
+    # Catches the hysteresis filter flipping the first run (the takeover's
+    # side) or judging a run by its original rather than its absorbed neighbor.
+    from rlpd.phase import _absorb_short_runs
+
+    flags = np.array([0, 0, 1, 0, 0, 1, 1, 1, 0], bool)
+    np.testing.assert_array_equal(_absorb_short_runs(flags, 3), [0, 0, 0, 0, 0, 1, 1, 1, 1])
+    np.testing.assert_array_equal(_absorb_short_runs(np.array([1, 0, 0, 0], bool), 3), [1, 0, 0, 0])
+    np.testing.assert_array_equal(_absorb_short_runs(flags, 1), flags)
+
+
+def test_on_route_shape_only_is_rejected_with_the_per_state_rule():
+    # per_state already shapes every near state; the combination would be ambiguous.
+    with pytest.raises(ValueError, match="on_route_shape_only"):
+        _phase(label_rule="per_state", on_route_shape_only=True)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU")
+def test_min_distance_is_accurate_with_tf32_on():
+    # Catches the matmul form of the distance running in TF32, whose rounding
+    # would blur distances near epsilon, or losing the far-row sentinel.
+    device = torch.device("cuda")
+    generator = torch.Generator(device).manual_seed(0)
+    points = torch.randn(5000, 5, device=device, generator=generator) * 3
+    queries = points[:512] + 0.01 * torch.randn(512, 5, device=device, generator=generator)
+    feature_set = FeatureSet(8000, 5, device)
+    feature_set.add(points)
+    exact = torch.cdist(queries, points, compute_mode="donot_use_mm_for_euclid_dist").min(-1).values
+
+    precision = torch.get_float32_matmul_precision()
+    torch.set_float32_matmul_precision("high")  # TF32, as training uses
+    try:
+        fast = feature_set.min_distance(queries)
+    finally:
+        torch.set_float32_matmul_precision(precision)
+
+    torch.testing.assert_close(fast, exact, rtol=0, atol=2e-3)
+    assert torch.get_float32_matmul_precision() == precision
+
+
+def test_d_good_grows_and_changes_later_labels():
+    # Catches add_good not reaching the reference set the labels use.
+    phase = _phase()
+    states = _lift_observations([5.0, 3.0])
+    assert phase.label(states).case == "no_return"
+    phase.add_good(_lift_observations([3.0]))
+    assert phase.label(states).case == "split"
+
+
+@pytest.mark.parametrize("kernel_width_multiple", [1.0, 3.0])
+def test_potential_is_a_max_kernel_with_width_sigma(kernel_width_multiple):
+    # Catches a sum instead of a max (density, not coverage), a kernel width
+    # other than sigma = kernel_width_multiple * epsilon, or a nonzero
+    # potential before any support exists.
+    phase = _phase(shaping_scale=2.0, kernel_width_multiple=kernel_width_multiple)
+    x_std = float(phase.feature_std[0])
+    far = _lift_observations([5.0, 3.0])
+    assert float(phase.potential(torch.as_tensor(far[:1]))[0]) == 0.0
+
+    phase.label(_lift_observations([5.0, 3.0, 0.95, 0.95]))  # two centers at 0.95
+    sigma = kernel_width_multiple * phase.epsilon * x_std  # in raw x units
+    queries = torch.as_tensor(_lift_observations([0.95, 0.95 + sigma]))
+    np.testing.assert_allclose(
+        phase.potential(queries).numpy(), [2.0, 2.0 * math.exp(-0.5)], rtol=1e-5
+    )
+
+
+def test_kernel_width_leaves_the_labels_alone():
+    # Catches sigma leaking into the switch rule, which must use epsilon.
+    states = _lift_observations([5.0, 3.0, 0.95, 2.0, 0.5])
+    narrow, wide = [_phase(kernel_width_multiple=m).label(states) for m in (1.0, 4.0)]
+    assert (narrow.case, narrow.switch) == (wide.case, wide.switch)
+    np.testing.assert_array_equal(narrow.bc, wide.bc)
+    np.testing.assert_array_equal(narrow.centers, wide.centers)
+
+
+def test_shaping_drops_the_next_potential_only_at_terminals():
+    # Catches F ignoring the mask (bootstrapping a potential past success) or
+    # zeroing it at timeouts too.
+    phase = _phase()
+    phase.label(_lift_observations([5.0, 3.0, 0.95]))  # center at 0.95
+    s = torch.as_tensor(_lift_observations([5.0, 5.0]))
+    s_next = torch.as_tensor(_lift_observations([0.95, 0.95]))
+    shaping = phase.shaping(s, s_next, masks=torch.tensor([1.0, 0.0]))
+    np.testing.assert_allclose(shaping.numpy(), [0.9, 0.0], atol=1e-6)
+
+
+def test_shaping_enters_the_critic_target_as_extra_reward():
+    # Catches shaping that is computed but never reaches the critic, or that
+    # enters with the wrong sign or discount.
+    buffer = TransitionBuffer(5, 2, 32, torch.device("cpu"))
+    rng = np.random.default_rng(0)
+    for _ in range(32):
+        buffer.add(rng.normal(size=5), rng.uniform(-1, 1, 2), 1.0, 1.0, rng.normal(size=5))
+    shifted = TransitionBuffer(5, 2, 32, torch.device("cpu"))
+    shifted.rows.copy_(buffer.rows)
+    shifted.rows[:, 5 + 2] += 0.7  # reward column
+    shifted._num_added = 32
+    shifted._size.fill_(32)
+
+    def critic_after_update(source, shaping):
+        torch.manual_seed(0)
+        agent = RLPDAgent(5, 2, SMALL, torch.device("cpu"), shaping=shaping)
+        torch.manual_seed(1)
+        agent.update(sample_mixed(None, source, 0, 16, num_minibatches=2))
+        return agent.critic.state_dict()
+
+    shaped = critic_after_update(buffer, lambda s, s_next, masks: torch.full_like(masks, 0.7))
+    plain = critic_after_update(shifted, None)
+    for name, value in shaped.items():
+        torch.testing.assert_close(value, plain[name])
+
+
+def test_bc_is_diluted_by_rows_without_a_label():
+    # Catches BC averaged over the labeled rows only, which would remove
+    # PHASE's decay by dilution and make bc_weight mean something else.
+    config = AgentConfig(hidden_dims=(32, 32), num_qs=4, bc_weight=1.0, bc_loss="mse")
+    agent = RLPDAgent(5, 2, config, torch.device("cpu"))
+    buffer = TransitionBuffer(5, 2, 8, torch.device("cpu"))
+    rows = [buffer.add(np.ones(5), [0.5, -0.5], 0.0, 1.0, np.ones(5)) for _ in range(8)]
+    observations = torch.ones(8, 5)
+
+    buffer.set_bc(rows)
+    all_labeled, _ = agent._actor_loss_terms(observations, buffer.split(buffer.rows))
+    buffer.rows[rows[:6], -1] = 0.0
+    quarter_labeled, _ = agent._actor_loss_terms(observations, buffer.split(buffer.rows))
+
+    torch.testing.assert_close(quarter_labeled["bc"], all_labeled["bc"] / 4)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU")
+def test_graph_replay_sees_support_added_after_recording():
+    # Catches the potential being frozen into the CUDA graph at recording
+    # time, so shaping would stay at its (empty-support) value all run.
+    device = torch.device("cuda")
+    phase = _phase(device)
+    buffer = TransitionBuffer(OBS_DIM, 7, 16, device)
+    for x in np.linspace(0.0, 1.0, 16):
+        observation = _lift_observations([x])[0]
+        buffer.add(observation, np.zeros(7), 0.0, 1.0, observation)
+    agent = RLPDAgent(OBS_DIM, 7, SMALL, device, shaping=phase.shaping)
+    replay = capture_cuda_graph(lambda: agent.update(sample_mixed(None, buffer, 0, 16, 2)))
+
+    assert replay()["shaping_abs"].item() == 0.0
+    phase.label(_lift_observations([5.0, 3.0, 0.5]))
+    assert replay()["shaping_abs"].item() > 0.0
+
+
+def test_scanned_rows_grow_to_cover_the_set():
+    # Catches added points falling outside the rows queries scan, which would
+    # silently drop shaping centers or D_good states once the set grows.
+    feature_set = FeatureSet(5000, 2, torch.device("cpu"))
+    assert feature_set.active == 1024
+    feature_set.add(torch.zeros(1500, 2))
+    feature_set.add(torch.full((1, 2), 7.0))
+    assert feature_set.active == 2048
+    assert feature_set.min_distance(torch.full((1, 2), 7.0)).item() == 0.0
+    feature_set.add(torch.zeros(3000, 2))
+    assert feature_set.active == 5000  # capped at capacity

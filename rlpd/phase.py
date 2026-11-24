@@ -1,0 +1,295 @@
+"""PHASE: split each human intervention into a recovery part, whose actions
+are behavior-cloned, and a cruise part, whose states become centers of a
+shaping potential (PHASE_Algorithmic_Contribution.md, Algorithm).
+
+An intervention is labeled once, when it ends, against D_good: the demo
+states plus the robot-controlled states from which an episode went on to
+succeed with no further intervention. Distances are Euclidean in a few task
+features, each divided by its standard deviation over the demo states.
+"""
+
+from dataclasses import dataclass
+from typing import Callable, Dict, NamedTuple, Optional
+
+import numpy as np
+import torch
+
+# Unfilled rows of a FeatureSet sit here, so they are never a nearest
+# neighbor and contribute exp(-huge) = 0 to the potential.
+_FAR = 1e6
+# Floor on a feature's demo standard deviation, in its raw units (meters),
+# so a near-constant feature cannot make tiny differences look far apart.
+_MIN_FEATURE_STD = 1e-3
+# Queries scan at least this many rows of a FeatureSet (see FeatureSet.active).
+_MIN_ACTIVE_ROWS = 1024
+
+
+@dataclass
+class PhaseConfig:
+    # Label each intervention and train on the labels: BC on recovery actions
+    # (weight --bc_weight, loss --bc_loss) and shaping toward cruise states.
+    phase: bool = False
+    # epsilon, the switch threshold, as a multiple of a demo distance in
+    # feature space, chosen by epsilon_reference:
+    # "demo_spacing": the median distance from a demo state to the nearest
+    #   other demo state, about one control step (usually the same demo's
+    #   next state);
+    # "cross_demo": the median distance to the nearest state of a different
+    #   demo, i.e. how far apart separate good routes run. 2 demo spacings are
+    #   1.3 cross-demo distances on Lift but 0.57 on Can, where they left 81%
+    #   of interventions never back near D_good; 1.3 cross-demo distances
+    #   carry Lift's threshold over to other tasks.
+    epsilon_multiple: float = 2.0
+    epsilon_reference: str = "demo_spacing"
+    # c: the potential's height at a shaping center (the task reward is 10).
+    shaping_scale: float = 1.0
+    # sigma, the potential's kernel width, as a multiple of epsilon. The
+    # write-up ties them (1.0). At epsilon = 2 demo spacings, about two
+    # control steps, the potential then rises from 0 to c within a few steps,
+    # which made the critic's targets jagged; a larger multiple smooths it
+    # without changing the labels.
+    kernel_width_multiple: float = 1.0
+    # Which human actions are cloned and which states become shaping centers:
+    # "first_return" (the write-up): clone up to the first state near D_good,
+    #   shape from there to the handback, even where the human drifts away
+    #   again (on Lift most splits do);
+    # "per_state": clone each action taken far from D_good, and make each
+    #   state near D_good a shaping center.
+    label_rule: str = "first_return"
+    # For label_rule="first_return": interventions whose takeover state is
+    # near D_good are shaped (centers s_1..s_K) instead of cloned in full.
+    on_route_shape_only: bool = False
+    # A run of fewer than this many consecutive states on one side of epsilon
+    # takes the side of the run before it, so brief touches of D_good (or
+    # brief excursions from it) do not switch the labels. 1 is off.
+    hysteresis_steps: int = 1
+
+
+def lift_features(observations: torch.Tensor) -> torch.Tensor:
+    """Lift's task features from flattened observations (env.OBS_KEYS order):
+    the cube-minus-end-effector vector, gripper width and cube height.
+    Relative position, not absolute, since the cube's placement is random."""
+    cube_height = observations[..., 2:3]
+    cube_from_eef = observations[..., 7:10]  # object-state's gripper_to_cube_pos
+    finger_qpos = observations[..., 17:19]
+    gripper_width = finger_qpos[..., :1] - finger_qpos[..., 1:]
+    return torch.cat([cube_from_eef, gripper_width, cube_height], dim=-1)
+
+
+def can_features(observations: torch.Tensor) -> torch.Tensor:
+    """Can's task features, chosen as for Lift: the can-minus-end-effector
+    vector, gripper width, and the can's position, which measures progress
+    toward the target bin (fixed in place, unlike the can's start). Built from
+    world positions: object-state's own relative entries (0:7) are in the
+    gripper's frame and read 0 right after a reset."""
+    can_position = observations[..., 7:10]  # object-state's Can_pos
+    eef_position = observations[..., 14:17]
+    finger_qpos = observations[..., 21:23]
+    gripper_width = finger_qpos[..., :1] - finger_qpos[..., 1:]
+    return torch.cat([can_position - eef_position, gripper_width, can_position], dim=-1)
+
+
+TASK_FEATURES: Dict[str, Callable[[torch.Tensor], torch.Tensor]] = {
+    "lift": lift_features,
+    "can": can_features,
+}
+
+
+class FeatureSet:
+    """A fixed-capacity set of feature vectors on the device, for nearest-
+    neighbor queries. Its tensor never moves, so a CUDA graph that reads it
+    sees later additions.
+
+    Queries scan only the first `active` rows, a power of two (at least
+    _MIN_ACTIVE_ROWS) that covers the filled ones, so their cost follows the
+    set's size rather than its capacity. A CUDA graph fixes the scanned
+    length when it is recorded, so record it again when `active` changes.
+    """
+
+    def __init__(self, capacity: int, dim: int, device: torch.device):
+        self.points = torch.full((capacity, dim), _FAR, device=device)
+        self._squared_norms = (self.points**2).sum(dim=-1)
+        self._size = 0
+        self.active = min(capacity, _MIN_ACTIVE_ROWS)
+
+    def __len__(self) -> int:
+        return self._size
+
+    def add(self, points: torch.Tensor):
+        end = self._size + len(points)
+        if end > len(self.points):
+            # Dropping points would silently change the labels or the potential.
+            raise ValueError(f"FeatureSet is full ({len(self.points)} points)")
+        self.points[self._size : end] = points
+        self._squared_norms[self._size : end] = (points**2).sum(dim=-1)
+        self._size = end
+        while self.active < end:
+            self.active = min(len(self.points), 2 * self.active)
+
+    def min_distance(self, queries: torch.Tensor) -> torch.Tensor:
+        """Distance from each query (rows of a 2-D tensor) to its nearest point;
+        about _FAR when the set is empty. Graph-safe: fixed shapes, no host reads."""
+        # |q - p|^2 = |q|^2 + |p|^2 - 2 q.p, as one matmul over all points:
+        # computing the differences directly was about 50x slower. The matmul
+        # runs in full float32, since TF32's rounding (about 1e-3 of |q||p|)
+        # is large next to the distances near epsilon that decide labels.
+        precision = torch.get_float32_matmul_precision()
+        torch.set_float32_matmul_precision("highest")
+        try:
+            partial = torch.addmm(
+                self._squared_norms[: self.active], queries, self.points[: self.active].T, alpha=-2.0
+            )
+        finally:
+            torch.set_float32_matmul_precision(precision)
+        squared = partial.min(dim=-1).values + (queries**2).sum(dim=-1)
+        return squared.clamp(min=0.0).sqrt()
+
+
+class Label(NamedTuple):
+    """How one intervention of K human actions is used. case says where its
+    states lie: "on_route" (the takeover state is near D_good), "split" (it is
+    not, but a later state is) or "no_return" (no state is)."""
+
+    case: str
+    bc: np.ndarray  # (K,) bool: which human actions are cloned
+    centers: np.ndarray  # indices tau of the states s_tau added as shaping centers
+    # The first state near D_good after the takeover (tau >= 1), else K + 1.
+    switch: int
+    takeover_potential: float  # Phi(s_0) before this intervention's centers are added
+
+
+class Phase:
+    """D_good, the shaping support and the potential, with the labeling rule."""
+
+    def __init__(
+        self,
+        config: PhaseConfig,
+        task: str,
+        demo_observations: torch.Tensor,
+        capacity: int,
+        discount: float,
+        demo_ids: Optional[torch.Tensor] = None,
+    ):
+        """demo_ids gives each demo state's demo (any labels), which
+        epsilon_reference="cross_demo" needs."""
+        if task not in TASK_FEATURES:
+            raise ValueError(f"PHASE has features for {sorted(TASK_FEATURES)}, not {task!r}")
+        if config.label_rule not in ("first_return", "per_state"):
+            raise ValueError(f"unknown label_rule {config.label_rule!r}; use 'first_return' or 'per_state'")
+        if config.on_route_shape_only and config.label_rule != "first_return":
+            # per_state already shapes, and never clones, every state near D_good.
+            raise ValueError("on_route_shape_only applies to label_rule='first_return'")
+        if config.hysteresis_steps < 1:
+            raise ValueError("hysteresis_steps must be at least 1")
+        if config.epsilon_reference not in ("demo_spacing", "cross_demo"):
+            raise ValueError(f"unknown epsilon_reference {config.epsilon_reference!r}")
+        if config.epsilon_reference == "cross_demo" and demo_ids is None:
+            raise ValueError("epsilon_reference='cross_demo' needs demo_ids")
+        self.config = config
+        self._raw_features = TASK_FEATURES[task]
+        self.discount = discount
+        self.shaping_scale = config.shaping_scale
+        demo_features = self._raw_features(demo_observations)
+        # Frozen before training, as are epsilon and c. Centering changes no
+        # distance; it keeps the norms small (raw cube height is about 270
+        # stds from 0) so the matmul form of the distance stays accurate.
+        self.feature_mean = demo_features.mean(dim=0)
+        self.feature_std = demo_features.std(dim=0).clamp(min=_MIN_FEATURE_STD)
+        demo_features = (demo_features - self.feature_mean) / self.feature_std
+        self.demo_spacing = _median_nearest_neighbor_distance(demo_features)
+        self.cross_demo_spacing = None
+        if demo_ids is not None:
+            self.cross_demo_spacing = _median_nearest_neighbor_distance(demo_features, demo_ids)
+        reference = (
+            self.demo_spacing if config.epsilon_reference == "demo_spacing" else self.cross_demo_spacing
+        )
+        if not reference > 0:
+            # epsilon would be 0 (or undefined with a single demo): nothing is
+            # ever near D_good, so every intervention would be cloned in full.
+            raise ValueError(f"PHASE's {config.epsilon_reference} is {reference} in these demos")
+        self.epsilon = config.epsilon_multiple * reference
+        self.kernel_width = config.kernel_width_multiple * self.epsilon
+
+        dim, device = demo_features.shape[1], demo_features.device
+        self.good = FeatureSet(len(demo_features) + capacity, dim, device)
+        self.good.add(demo_features)
+        self.support = FeatureSet(capacity, dim, device)
+
+    def features(self, observations: torch.Tensor) -> torch.Tensor:
+        return (self._raw_features(observations) - self.feature_mean) / self.feature_std
+
+    def potential(self, observations: torch.Tensor) -> torch.Tensor:
+        """Phi(s) = c * max_i exp(-|f(s) - f(s_i)|^2 / (2 sigma^2)) over the
+        shaping support; 0 while it is empty."""
+        distance = self.support.min_distance(self.features(observations))
+        return self.shaping_scale * torch.exp(-0.5 * (distance / self.kernel_width) ** 2)
+
+    def shaping(
+        self, observations: torch.Tensor, next_observations: torch.Tensor, masks: torch.Tensor
+    ) -> torch.Tensor:
+        """F(s, s') = gamma * mask * Phi(s') - Phi(s), from the current support.
+        mask is 0 only at true terminals, so timeouts keep Phi(s')."""
+        potentials = self.potential(torch.cat([observations, next_observations]))
+        potential, next_potential = potentials.split(len(observations))
+        return self.discount * masks * next_potential - potential
+
+    def add_good(self, observations: np.ndarray):
+        """Adds robot-controlled states from which an episode succeeded."""
+        if len(observations):
+            self.good.add(self.features(self._to_device(observations)))
+
+    def label(self, states: np.ndarray) -> Label:
+        """Labels an intervention from its states s_0..s_K (takeover to
+        handback, K + 1 rows) and adds its shaping centers to the support.
+        The takeover state is never a center."""
+        num_actions = len(states) - 1
+        features = self.features(self._to_device(states))
+        near = (self.good.min_distance(features) < self.epsilon).cpu().numpy()
+        near = _absorb_short_runs(near, self.config.hysteresis_steps)
+        takeover_potential = float(self.potential(self._to_device(states[:1]))[0])
+        back_on_route = np.flatnonzero(near[1:]) + 1
+        switch = int(back_on_route[0]) if len(back_on_route) else num_actions + 1
+        case = "on_route" if near[0] else "split" if len(back_on_route) else "no_return"
+        steps = np.arange(num_actions + 1)
+
+        if self.config.label_rule == "per_state":
+            bc, centers = ~near[:num_actions], back_on_route
+        elif case == "on_route" and self.config.on_route_shape_only:
+            bc, centers = np.zeros(num_actions, bool), steps[1:]
+        elif case == "split":
+            bc, centers = steps[:num_actions] < switch, steps[switch:]
+        else:
+            bc, centers = np.ones(num_actions, bool), steps[:0]
+        if len(centers):
+            self.support.add(features[torch.as_tensor(centers, device=features.device)])
+        return Label(case, bc, centers, switch, takeover_potential)
+
+    def _to_device(self, array: np.ndarray) -> torch.Tensor:
+        return torch.as_tensor(array, dtype=torch.float32, device=self.feature_std.device)
+
+
+def _absorb_short_runs(flags: np.ndarray, min_run: int) -> np.ndarray:
+    """flags with each run shorter than min_run, other than the first, set to
+    the value of the run before it (after that run's own absorption)."""
+    out = flags.copy()
+    start = 0
+    for end in range(1, len(flags) + 1):
+        if end == len(flags) or flags[end] != flags[start]:
+            if start > 0 and end - start < min_run:
+                out[start:end] = out[start - 1]
+            start = end
+    return out
+
+
+def _median_nearest_neighbor_distance(
+    points: torch.Tensor, groups: Optional[torch.Tensor] = None
+) -> float:
+    """Median over points of the distance to the nearest other point, or with
+    groups, to the nearest point of another group. Once, before training:
+    exact differences, no precision concerns."""
+    distances = torch.cdist(points, points, compute_mode="donot_use_mm_for_euclid_dist")
+    if groups is None:
+        distances.fill_diagonal_(float("inf"))
+    else:
+        distances.masked_fill_(groups[:, None] == groups[None, :], float("inf"))
+    return distances.min(dim=1).values.median().item()

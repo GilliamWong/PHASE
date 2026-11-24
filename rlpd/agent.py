@@ -1,4 +1,5 @@
-"""RLPD (Ball et al., 2023, https://arxiv.org/abs/2302.02948), with Q-OIL as an option.
+"""RLPD (Ball et al., 2023, https://arxiv.org/abs/2302.02948), with Q-OIL and
+PHASE's reward shaping as options.
 
 RLPD is SAC with three changes: a large critic ensemble with LayerNorm, whose
 targets use the min over a random subset of members (REDQ); many critic
@@ -238,8 +239,16 @@ class EnsembleCritic(nn.Module):
 
 class RLPDAgent(nn.Module):
     def __init__(
-        self, obs_dim: int, action_dim: int, config: AgentConfig, device: torch.device
+        self,
+        obs_dim: int,
+        action_dim: int,
+        config: AgentConfig,
+        device: torch.device,
+        shaping: Optional[Callable[[torch.Tensor, torch.Tensor, torch.Tensor], torch.Tensor]] = None,
     ):
+        """shaping, if given, maps (observations, next_observations, masks)
+        to a shaping reward added to the task reward in the critic targets
+        (PHASE's F). It must be graph-safe, like the rest of update()."""
         super().__init__()
         if not np.float32(1.0 - config.bc_action_eps) < 1.0:
             # 1 - eps would round to 1 in float32, making BC's log-density
@@ -249,6 +258,7 @@ class RLPDAgent(nn.Module):
             raise ValueError(f"unknown bc_loss {config.bc_loss!r}; use 'log_prob' or 'mse'")
         self.config = config
         self.device = device
+        self.shaping = shaping
         self.obs_dim = obs_dim
         self.action_dim = action_dim
         self.target_entropy = (
@@ -313,22 +323,23 @@ class RLPDAgent(nn.Module):
         return action[0].cpu().numpy()
 
     def update(
-        self, batch: Batch, intervention_batch: Optional[Batch] = None
+        self, batch: Batch, bc_batch: Optional[Batch] = None
     ) -> Dict[str, torch.Tensor]:
         """One RLPD step: a critic update per minibatch, then one actor and one
         temperature update on the last minibatch.
 
         batch fields have shape (num_minibatches, minibatch_size, ...).
-        intervention_batch, a (minibatch_size, ...) sample of intervention
-        transitions, is needed when bc_weight > 0. Every operation stays on the
-        device, so this can be recorded as a CUDA graph.
+        bc_batch, a (minibatch_size, ...) batch whose rows with bc = 1 the BC
+        term clones, is needed when bc_weight > 0: a sample of Q-OIL's
+        intervention buffer, or for PHASE the actor's own minibatch. Every
+        operation stays on the device, so this can be recorded as a CUDA graph.
         """
-        if self.config.bc_weight > 0 and intervention_batch is None:
-            raise ValueError("bc_weight > 0 needs an intervention_batch")
+        if self.config.bc_weight > 0 and bc_batch is None:
+            raise ValueError("bc_weight > 0 needs a bc_batch")
         for i in range(batch.rewards.shape[0]):
             minibatch = Batch(*(field[i] for field in batch))
             critic_info = self._update_critic(minibatch)
-        actor_info = self._update_actor(minibatch.observations, intervention_batch)
+        actor_info = self._update_actor(minibatch.observations, bc_batch)
         temp_info = self._update_temperature(actor_info["entropy"])
         return {**critic_info, **actor_info, **temp_info}
 
@@ -343,7 +354,11 @@ class RLPDAgent(nn.Module):
                 members = members[: config.num_min_qs]
             next_q = self.target_critic(batch.next_observations, next_actions, members)
             next_q = next_q.min(dim=0).values
-            target_q = batch.rewards + config.discount * batch.masks * next_q
+            rewards = batch.rewards
+            if self.shaping is not None:
+                shaping = self.shaping(batch.observations, batch.next_observations, batch.masks)
+                rewards = rewards + shaping
+            target_q = rewards + config.discount * batch.masks * next_q
             if config.backup_entropy:
                 target_q -= (
                     config.discount * batch.masks * self.log_temp.exp() * next_log_probs
@@ -365,6 +380,9 @@ class RLPDAgent(nn.Module):
             # current intervention rate; this is their actual share of batches.
             "batch_intervention_fraction": batch.interventions.mean(),
         }
+        if self.shaping is not None:
+            info["shaping"] = shaping.mean()
+            info["shaping_abs"] = shaping.abs().mean()
         loss = critic_loss
         if self.optimistic_critic is not None:
             optimistic_qs = self.optimistic_critic(batch.observations, batch.actions)
@@ -403,7 +421,7 @@ class RLPDAgent(nn.Module):
         return [self.critic, self.optimistic_critic]
 
     def _actor_loss_terms(
-        self, observations: torch.Tensor, intervention_batch: Optional[Batch]
+        self, observations: torch.Tensor, bc_batch: Optional[Batch]
     ) -> Tuple[Dict[str, torch.Tensor], torch.Tensor]:
         """The actor loss split into its weighted terms, which sum to it, and
         the log-probabilities of the sampled actions."""
@@ -413,32 +431,32 @@ class RLPDAgent(nn.Module):
         terms = {"q": -q.mean(), "entropy": (temperature * log_probs).mean()}
         if self.config.bc_weight > 0:
             if self.config.bc_loss == "mse":
-                errors = self.actor.mode(intervention_batch.observations) - intervention_batch.actions
+                errors = self.actor.mode(bc_batch.observations) - bc_batch.actions
                 per_sample = (errors**2).sum(-1)
             else:
-                log_probs = self.actor.log_prob(
-                    intervention_batch.observations,
-                    intervention_batch.actions,
-                    self.config.bc_action_eps,
+                bc_log_probs = self.actor.log_prob(
+                    bc_batch.observations, bc_batch.actions, self.config.bc_action_eps
                 )
                 if self.config.bc_log_prob_cap is not None:
-                    log_probs = log_probs.clamp(max=self.config.bc_log_prob_cap)
-                per_sample = -log_probs
-            # Every stored intervention row has interventions = 1. Before the
-            # first intervention, sampling the empty buffer returns all-zero
-            # rows, which this weight drops.
-            bc_loss = (intervention_batch.interventions * per_sample).mean()
+                    bc_log_probs = bc_log_probs.clamp(max=self.config.bc_log_prob_cap)
+                per_sample = -bc_log_probs
+            # Averaged over the whole batch, not the rows with bc = 1. In Q-OIL's
+            # intervention buffer every row has bc = 1, except the all-zero rows
+            # sampled before the first intervention, which this drops. For
+            # PHASE, BC's effective weight is bc_weight times the BC share of
+            # the batch, which shrinks as data accumulates.
+            bc_loss = (bc_batch.bc * per_sample).mean()
             terms["bc"] = self.config.bc_weight * bc_loss
         return terms, log_probs
 
     def _update_actor(
-        self, observations: torch.Tensor, intervention_batch: Optional[Batch]
+        self, observations: torch.Tensor, bc_batch: Optional[Batch]
     ) -> Dict[str, torch.Tensor]:
         critics = self._critics()
         # The critics are fixed here; this skips computing their parameter gradients.
         for critic in critics:
             critic.requires_grad_(False)
-        terms, log_probs = self._actor_loss_terms(observations, intervention_batch)
+        terms, log_probs = self._actor_loss_terms(observations, bc_batch)
         actor_loss = sum(terms.values())
         self.actor_optimizer.zero_grad(set_to_none=False)
         actor_loss.backward()
@@ -452,10 +470,11 @@ class RLPDAgent(nn.Module):
         }
         if "bc" in terms:
             info["bc_loss"] = terms["bc"].detach() / self.config.bc_weight  # unweighted
+            info["batch_bc_fraction"] = bc_batch.bc.mean()
         return info
 
     def actor_gradient_norms(
-        self, observations: torch.Tensor, intervention_batch: Optional[Batch] = None
+        self, observations: torch.Tensor, bc_batch: Optional[Batch] = None
     ) -> Dict[str, torch.Tensor]:
         """The L2 norm of each actor-loss term's gradient over the actor's
         weights, on one batch: how hard each term pushes the policy. Unlike
@@ -465,7 +484,7 @@ class RLPDAgent(nn.Module):
         critics = self._critics()
         for critic in critics:
             critic.requires_grad_(False)
-        terms, _ = self._actor_loss_terms(observations, intervention_batch)
+        terms, _ = self._actor_loss_terms(observations, bc_batch)
         params = list(self.actor.parameters())
         norms = {}
         for name, term in terms.items():

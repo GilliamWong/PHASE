@@ -194,6 +194,72 @@ Extra TensorBoard metrics:
   each term pushes the policy; unlike loss values, they ignore constants such
   as BC's `log(2 eps)`.
 
+## PHASE
+
+`--phase` (`PhaseConfig`, `rlpd/phase.py`) labels each intervention when it
+ends and trains on the labels, as in `PHASE_Algorithmic_Contribution.md`. It
+needs `--corrector` and demos in the batches, and has features for Lift and
+Can (`TASK_FEATURES` in `rlpd/phase.py`): the object relative to the
+gripper, the gripper's width, and the object relative to the goal (Lift's
+cube height; Can's can position, since its target bin is fixed). For example, on the figure 10 `cap100` setup:
+
+```bash
+python -m rlpd.train --dataset=lift/ph --num_demos=20 --utd_ratio=10     --init_temperature=0.01 --temp_lr=0     --corrector=<corrector checkpoint> --gate=progress     --progress_reference=<reference checkpoint> --progress_threshold=-1.58     --intervention_rate=0 --full_takeover_prob=0 --max_takeover_steps=100     --phase --bc_weight=1.0 --bc_loss=mse --shaping_scale=1.0 --epsilon_multiple=2.0
+```
+
+- An intervention is a maximal run of human-controlled steps. Its states are
+  compared with D_good (the demo states, plus the robot-controlled states
+  after the last handback of each successful episode) in Lift's features:
+  cube-minus-end-effector vector, gripper width and cube height, each
+  standardized over the demo states.
+- epsilon is `--epsilon_multiple` times a median nearest-neighbor distance
+  between demo states, set by `--epsilon_reference`: `demo_spacing` (the
+  default; the nearest other demo state, usually the same demo's next step)
+  or `cross_demo` (the nearest state of a different demo, i.e. how far apart
+  separate good routes run). Logged as `phase/epsilon`, `phase/demo_spacing`
+  and `phase/cross_demo_spacing`. 2 demo spacings equal 1.3 cross-demo
+  distances on Lift but only 0.57 on Can, where they labeled 81% of a HIL
+  run's interventions as never returning (so PHASE cloned 89% of human
+  steps); `--epsilon_reference=cross_demo --epsilon_multiple=1.3` keeps
+  Lift's epsilon (within 1%) and gives Can 50% no-return, 31% splits and 19%
+  on-route.
+- With the default `--label_rule=first_return` (the write-up's rule): if the
+  takeover state is within epsilon of D_good, or no later state is, every
+  action is cloned. Otherwise the actions before the first state within
+  epsilon are cloned, and the states from it to the handback become shaping
+  centers. On Lift, about 90% of such splits leave D_good again after that
+  first return, so over half of the centers end up farther than epsilon from
+  it. Two options change this:
+  - `--label_rule=per_state` clones each action taken farther than epsilon
+    from D_good and makes each later state within epsilon a center;
+  - `--on_route_shape_only` (first-return rule only) shapes interventions
+    whose takeover state is within epsilon (centers s_1..s_K) instead of
+    cloning them.
+  `--hysteresis_steps=m` makes a run of fewer than m consecutive states on
+  one side of epsilon count as the side before it, so brief touches of
+  D_good, or brief excursions from it, do not switch the labels (1, the
+  default, is off). The takeover state is never a center.
+- BC (`--bc_weight`, `--bc_loss`; the write-up's form is `mse`) runs on the
+  BC-labeled rows of the actor's own minibatch and is averaged over the whole
+  minibatch, so its effective weight is λ times the labeled share
+  (`training/batch_bc_fraction`). The same λ is therefore much weaker than
+  Q-OIL's, which samples a full batch of interventions.
+- Shaping adds `F = γ mask Φ(s') - Φ(s)` to the critic's reward, with
+  `Φ(s) = c max_i exp(-|f(s) - f(s_i)|² / 2σ²)` over the centers,
+  `c = --shaping_scale` and `σ = --kernel_width_multiple × ε` (logged as
+  `training/shaping`, `training/shaping_abs`). The write-up ties σ to ε
+  (multiple 1). On Lift that made Φ rise from 0 to c within a few control
+  steps: with `c = 1`, the critic's loss was about 9 times HIL's, its Q
+  overshot the largest possible return and the policy's entropy fell from
+  about -3.5 to -7, in shaping-only runs as in full PHASE.
+
+Per intervention, `phase/` logs the cumulative label mix (`on_route_fraction`,
+`split_fraction`, `no_return_fraction`, `bc_step_fraction`), the number of
+centers it added (`shaped_states`), each split's `switch_fraction` (the first
+return's step over K), Φ at the takeover state, and the
+sizes of D_good and the support. The replay buffer's last column holds the BC
+labels.
+
 ## Evaluating checkpoints
 
 Training's evaluations use few episodes (10 gives a standard error of up to
@@ -241,8 +307,9 @@ configuration.
 | File | Contents |
 | --- | --- |
 | `rlpd/agent.py` | `AgentConfig`; the tanh-Gaussian actor; the critic ensemble; `RLPDAgent.update` (critic, actor and temperature losses, with Q-OIL's optional optimistic critic, bonus and BC term); loading checkpoints; `capture_cuda_graph` |
-| `rlpd/data.py` | `TransitionBuffer` (replay buffer on the GPU, with an intervention flag per transition); Robomimic demo loading; `sample_mixed` (the 50/50 demo/online batches) |
+| `rlpd/data.py` | `TransitionBuffer` (replay buffer on the GPU, with an intervention flag and a BC label per transition); Robomimic demo loading; `sample_mixed` (the 50/50 demo/online batches) |
 | `rlpd/env.py` | `RobomimicEnv`, a robosuite task as a Gymnasium env with the sparse success reward; dataset download |
+| `rlpd/phase.py` | `PhaseConfig`; PHASE's task features, D_good and shaping support (`FeatureSet`), labeling rule and potential (see [PHASE](#phase)) |
 | `rlpd/human.py` | `HumanConfig` and `SyntheticHuman`: the gate and the corrector that take over during training |
 | `rlpd/train.py` | `TrainConfig` and flags, the training loop, evaluation, logging |
 | `scripts/evaluate_checkpoints.py` | Re-evaluates a run's saved checkpoints on many episodes (see [Evaluating checkpoints](#evaluating-checkpoints)) |
