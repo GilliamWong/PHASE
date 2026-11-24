@@ -311,6 +311,20 @@ operator from the MH population, and training logs each one's cumulative
 human steps as `training/corrector<i>_steps`. With one checkpoint, runs are
 unchanged.
 
+`--keyboard_threshold=t` and `--hold_steps=k` turn any corrector into a
+keyboard-style teleoperator, applied to every human action alike: arm axes
+become -1, 0 or +1 (0 where the corrector's |action| is below t), the
+gripper becomes -1 or +1, and each command is held for k steps before the
+human decides again. Both are off by default.
+
+`scripts/evaluate_takeovers.py` calibrates a corrector where it actually
+acts: an early learner checkpoint runs until the progress gate fires, the
+corrector controls the rest of the episode, and the share of takeovers it
+rescues is reported. On Lift, operator clones rescued 0.02-0.40 of takeovers
+from these states, far below their success from fresh starts (0.34-0.66),
+while the RL corrector rescued 0.47 (0.64 from fresh starts): clones of clean
+demos recover poorly.
+
 ## Saved runs
 
 Git holds each run's metrics under `runs/<run>/`: `config.json`, the

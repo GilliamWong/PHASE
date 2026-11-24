@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from rlpd.human import HumanConfig, SyntheticHuman
+from rlpd.human import HumanConfig, SyntheticHuman, keyboard_action
 
 HUMAN_ACTION = np.array([0.5])
 
@@ -93,6 +93,39 @@ def test_each_takeover_is_by_one_corrector_picked_at_random():
         takeovers.append(actions[0])
     counts = {n: takeovers.count(n) for n in names}
     assert all(60 < c < 140 for c in counts.values()), counts
+
+
+def test_keyboard_action_presses_full_keys_with_a_dead_zone():
+    # Catches a dead zone in the wrong direction, a non-binary gripper, or
+    # the gripper being treated as an arm axis.
+    action = np.array([0.9, -0.2, -0.6, 0.0, 0.3, -1.0, 0.1], dtype=np.float32)
+    np.testing.assert_array_equal(keyboard_action(action, 0.3), [1, 0, -1, 0, 1, -1, 1])
+    assert keyboard_action(action, 0.3).dtype == np.float32
+
+
+class CountingCorrector:
+    def __init__(self):
+        self.calls = 0
+
+    def act(self, observation, deterministic):
+        self.calls += 1
+        return np.array([0.1 * self.calls, -0.5])
+
+
+def test_held_commands_repeat_and_reset_with_each_takeover():
+    # Catches the human re-deciding every step despite hold_steps, a held
+    # command leaking into the next takeover, or quantization being skipped.
+    corrector = CountingCorrector()
+    human = _human([corrector], intervention_rate=1.0, full_takeover_prob=0.0,
+                   min_takeover_steps=5, max_takeover_steps=5, hold_steps=3)
+    actions = [human.act(np.zeros(1)) for _ in range(5)]
+    assert corrector.calls == 2  # decisions at steps 0 and 3
+    assert all((a == actions[0]).all() for a in actions[:3]) and (actions[3] != actions[0]).any()
+    human.act(np.zeros(1))  # a new takeover starts: decides afresh
+    assert corrector.calls == 3
+
+    keyboard = _human([CountingCorrector()], intervention_rate=1.0, keyboard_threshold=0.5)
+    np.testing.assert_array_equal(keyboard.act(np.zeros(1)), [0.0, -1.0])
 
 
 def test_one_corrector_keeps_the_random_stream():

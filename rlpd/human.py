@@ -45,6 +45,22 @@ class HumanConfig:
     # success rate describes the actions it gives; --no-corrector_deterministic
     # samples from its policy instead (the paper does not say which it used).
     corrector_deterministic: bool = True
+    # Keyboard-style teleoperation, applied to every corrector action alike
+    # (the write-up's synthetic human; 0 and 1 are off). keyboard_threshold:
+    # each arm axis becomes -1, 0 or +1 (0 where the corrector's |action| is
+    # below it), as full-speed key presses, and the gripper (last dimension)
+    # becomes -1 or +1. hold_steps: each command is kept for that many steps,
+    # as a held key, before the human decides again.
+    keyboard_threshold: float = 0.0
+    hold_steps: int = 1
+
+
+def keyboard_action(action: np.ndarray, threshold: float) -> np.ndarray:
+    """action as key presses: arm axes at -1, 0 or +1 (0 below threshold in
+    magnitude), the gripper (last entry) at -1 or +1."""
+    arm, gripper = action[:-1], action[-1:]
+    keys = np.sign(arm) * (np.abs(arm) >= threshold)
+    return np.concatenate([keys, np.where(gripper >= 0, 1.0, -1.0)]).astype(action.dtype)
 
 
 def critic_value(agent: RLPDAgent) -> Callable[[np.ndarray], float]:
@@ -76,6 +92,8 @@ class SyntheticHuman:
             raise ValueError("need 1 <= min_takeover_steps <= max_takeover_steps")
         if not correctors:
             raise ValueError("SyntheticHuman needs at least one corrector")
+        if not 0.0 <= config.keyboard_threshold < 1.0 or config.hold_steps < 1:
+            raise ValueError("need 0 <= keyboard_threshold < 1 and hold_steps >= 1")
         self._config = config
         self._correctors = list(correctors)
         # Index of the corrector of the current (or last) takeover.
@@ -85,9 +103,12 @@ class SyntheticHuman:
         # V of the last k + 1 observations this episode, for gate=progress.
         self._values = collections.deque(maxlen=config.progress_window + 1)
         self._takeover_steps_left = 0.0
+        self._held_action = None
+        self._held_steps_left = 0
 
     def reset(self):
         self._takeover_steps_left = 0.0
+        self._held_steps_left = 0
         self._values.clear()
 
     def act(self, observation: np.ndarray) -> Optional[np.ndarray]:
@@ -100,6 +121,7 @@ class SyntheticHuman:
             # the random stream (and results) they had before this option.
             if len(self._correctors) > 1:
                 self.active_corrector = int(self._rng.integers(len(self._correctors)))
+            self._held_steps_left = 0  # a new takeover decides afresh
             if self._rng.random() < config.full_takeover_prob:
                 self._takeover_steps_left = math.inf  # until reset()
             else:
@@ -109,8 +131,16 @@ class SyntheticHuman:
         if self._takeover_steps_left == 0:
             return None
         self._takeover_steps_left -= 1
+        if self._held_steps_left > 0:
+            self._held_steps_left -= 1
+            return self._held_action
         corrector = self._correctors[self.active_corrector]
-        return corrector.act(observation, deterministic=config.corrector_deterministic)
+        action = corrector.act(observation, deterministic=config.corrector_deterministic)
+        if config.keyboard_threshold > 0:
+            action = keyboard_action(action, config.keyboard_threshold)
+        self._held_action = action
+        self._held_steps_left = config.hold_steps - 1
+        return action
 
     def _takeover_prob(self) -> float:
         config = self._config

@@ -41,6 +41,8 @@ def rescue_rate(args, corrector_path: str) -> dict:
         progress_threshold=args.progress_threshold,
         full_takeover_prob=1.0,  # the corrector keeps control once it takes over
         corrector_deterministic=args.corrector_deterministic,
+        keyboard_threshold=args.keyboard_threshold,
+        hold_steps=args.hold_steps,
     )
     value = critic_value(RLPDAgent.from_checkpoint(args.progress_reference, device))
     takeovers, rescues, steps_to_success = 0, 0, []
@@ -69,6 +71,8 @@ def rescue_rate(args, corrector_path: str) -> dict:
     return {
         "corrector": corrector_path,
         "deterministic": args.corrector_deterministic,
+        "keyboard_threshold": args.keyboard_threshold,
+        "hold_steps": args.hold_steps,
         "episodes": args.episodes,
         "takeover_share": takeovers / args.episodes,
         "rescue_rate": rescues / takeovers if takeovers else float("nan"),
@@ -86,6 +90,8 @@ def main():
     parser.add_argument("--progress_reference", required=True)
     parser.add_argument("--progress_threshold", type=float, default=-1.58)
     parser.add_argument("--corrector_deterministic", action="store_true", help="mean actions (default: sampled)")
+    parser.add_argument("--keyboard_threshold", type=float, default=0.0, help="see HumanConfig")
+    parser.add_argument("--hold_steps", type=int, default=1, help="see HumanConfig")
     parser.add_argument("--episodes", type=int, default=50)
     parser.add_argument("--seed", type=int, default=1000)
     parser.add_argument("--threads", type=int, default=2)
