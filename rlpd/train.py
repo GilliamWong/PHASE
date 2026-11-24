@@ -221,14 +221,15 @@ def main():
 
     human = None
     if human_config.corrector:
-        corrector = RLPDAgent.from_checkpoint(human_config.corrector, device)
-        if (corrector.obs_dim, corrector.action_dim) != (obs_dim, action_dim):
-            raise ValueError(f"{human_config.corrector} was trained on a different task")
+        correctors = [RLPDAgent.from_checkpoint(path, device) for path in human_config.corrector]
+        for path, corrector in zip(human_config.corrector, correctors):
+            if (corrector.obs_dim, corrector.action_dim) != (obs_dim, action_dim):
+                raise ValueError(f"{path} was trained on a different task")
         value = None
         if human_config.gate == "progress":
             reference = RLPDAgent.from_checkpoint(human_config.progress_reference, device)
             value = critic_value(reference)
-        human = SyntheticHuman(human_config, corrector, np.random.default_rng(config.seed), value)
+        human = SyntheticHuman(human_config, correctors, np.random.default_rng(config.seed), value)
         human.reset()
     demos_per_minibatch = int(config.batch_size * config.offline_ratio)
     online_per_minibatch = config.batch_size - demos_per_minibatch
@@ -325,6 +326,8 @@ def main():
     recorded_support_rows = None
     buffer_rows_saved = 0
     episode_intervention_steps = total_intervention_steps = 0
+    # Human steps so far by each corrector, logged when there are several.
+    corrector_steps = np.zeros(len(human_config.corrector), dtype=np.int64)
     # Per action dimension, how many intervention actions so far are within
     # bc_action_eps of +-1, where BC clamps them (see Actor.log_prob).
     clamped_intervention_actions = np.zeros(action_dim)
@@ -409,6 +412,7 @@ def main():
                 robot_states.append(observation)
         if intervened:
             episode_intervention_steps += 1
+            corrector_steps[human.active_corrector] += 1
             clamped_intervention_actions += np.abs(action) >= clamp_limit
         observation = next_observation
 
@@ -435,6 +439,9 @@ def main():
                     intervention_fraction=episode_intervention_steps / episode["l"],
                     total_intervention_steps=total_intervention_steps,
                 )
+                if len(corrector_steps) > 1:
+                    for index, steps in enumerate(corrector_steps):
+                        episode_metrics[f"corrector{index}_steps"] = steps
                 if total_intervention_steps > 0:
                     clamped = clamped_intervention_actions / total_intervention_steps
                     episode_metrics["intervention_clamped_fraction"] = clamped.mean()

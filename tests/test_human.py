@@ -13,10 +13,12 @@ class FixedCorrector:
         return HUMAN_ACTION
 
 
-def _human(**overrides):
-    config = HumanConfig(corrector="unused", **overrides)
+def _human(correctors=None, **overrides):
+    config = HumanConfig(corrector=("unused",), **overrides)
     # The value of an observation is its first entry.
-    return SyntheticHuman(config, FixedCorrector(), np.random.default_rng(0), lambda o: o[0])
+    return SyntheticHuman(
+        config, correctors or [FixedCorrector()], np.random.default_rng(0), lambda o: o[0]
+    )
 
 
 def test_progress_gate_fires_when_value_falls_over_the_window():
@@ -59,6 +61,53 @@ def test_takeovers_last_the_sampled_length_or_until_reset():
 def test_corrector_acts_with_its_mean_unless_told_to_sample():
     # Catches --no-corrector_deterministic being ignored, or the default changing.
     for deterministic in (True, False):
-        human = _human(intervention_rate=1.0, corrector_deterministic=deterministic)
+        corrector = FixedCorrector()
+        human = _human([corrector], intervention_rate=1.0, corrector_deterministic=deterministic)
         human.act(np.zeros(1))
-        assert human._corrector.deterministic is deterministic
+        assert corrector.deterministic is deterministic
+
+
+class NamedCorrector:
+    def __init__(self, name):
+        self.name = name
+
+    def act(self, observation, deterministic):
+        return self.name
+
+
+def test_each_takeover_is_by_one_corrector_picked_at_random():
+    # Catches correctors switching within a takeover, one corrector never
+    # being picked, or active_corrector disagreeing with who acted.
+    names = ["a", "b", "c"]
+    human = _human(
+        [NamedCorrector(n) for n in names],
+        intervention_rate=1.0,
+        full_takeover_prob=0.0,
+        min_takeover_steps=5,
+        max_takeover_steps=5,
+    )
+    takeovers = []
+    for _ in range(300):
+        actions = [human.act(np.zeros(1)) for _ in range(5)]
+        assert len(set(actions)) == 1 and actions[0] == names[human.active_corrector]
+        takeovers.append(actions[0])
+    counts = {n: takeovers.count(n) for n in names}
+    assert all(60 < c < 140 for c in counts.values()), counts
+
+
+def test_one_corrector_keeps_the_random_stream():
+    # Catches the multi-corrector draw shifting single-corrector runs, whose
+    # takeover times would then differ from runs made before the option.
+    def takeover_steps(human):
+        return [human.act(np.zeros(1)) is not None for _ in range(2000)]
+
+    config = dict(intervention_rate=0.05, full_takeover_prob=0.0, min_takeover_steps=2, max_takeover_steps=9)
+    expected_rng = np.random.default_rng(0)
+    expected, left = [], 0
+    for _ in range(2000):
+        if left == 0 and expected_rng.random() < 0.05:
+            expected_rng.random()  # the full-takeover draw
+            left = int(expected_rng.integers(2, 10))
+        expected.append(left > 0)
+        left = max(left - 1, 0)
+    assert takeover_steps(_human(**config)) == expected

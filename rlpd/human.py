@@ -9,7 +9,7 @@ the actions until it hands control back.
 import collections
 import math
 from dataclasses import dataclass
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence, Tuple
 
 import numpy as np
 import torch
@@ -19,9 +19,11 @@ from rlpd.agent import RLPDAgent
 
 @dataclass
 class HumanConfig:
-    # Checkpoint (a run's checkpoints/step_<step>.pt) of the agent that takes
-    # over. Empty means no interventions: plain RLPD training.
-    corrector: str = ""
+    # Checkpoint(s) (a run's checkpoints/step_<step>.pt) of the agent that
+    # takes over. With several, each takeover is by one picked uniformly at
+    # random, e.g. a population of operator-cloned humans
+    # (scripts/train_operator_bc.py). Empty means no interventions: plain RLPD.
+    corrector: Tuple[str, ...] = ()
     # When to take over, checked at every step the learner controls:
     # "random" with probability intervention_rate; "progress" (Q-OIL's PAM)
     # also with stall_intervention_prob when progress has stalled.
@@ -62,7 +64,7 @@ class SyntheticHuman:
     def __init__(
         self,
         config: HumanConfig,
-        corrector: RLPDAgent,
+        correctors: Sequence[RLPDAgent],
         rng: np.random.Generator,
         value: Optional[Callable[[np.ndarray], float]] = None,
     ):
@@ -72,8 +74,12 @@ class SyntheticHuman:
             raise ValueError("gate=progress needs a value function (--progress_reference)")
         if not 1 <= config.min_takeover_steps <= config.max_takeover_steps:
             raise ValueError("need 1 <= min_takeover_steps <= max_takeover_steps")
+        if not correctors:
+            raise ValueError("SyntheticHuman needs at least one corrector")
         self._config = config
-        self._corrector = corrector
+        self._correctors = list(correctors)
+        # Index of the corrector of the current (or last) takeover.
+        self.active_corrector = 0
         self._rng = rng
         self._value = value
         # V of the last k + 1 observations this episode, for gate=progress.
@@ -90,6 +96,10 @@ class SyntheticHuman:
         if config.gate == "progress":
             self._values.append(self._value(observation))
         if self._takeover_steps_left == 0 and self._rng.random() < self._takeover_prob():
+            # Drawn only with several correctors, so one-corrector runs keep
+            # the random stream (and results) they had before this option.
+            if len(self._correctors) > 1:
+                self.active_corrector = int(self._rng.integers(len(self._correctors)))
             if self._rng.random() < config.full_takeover_prob:
                 self._takeover_steps_left = math.inf  # until reset()
             else:
@@ -99,7 +109,8 @@ class SyntheticHuman:
         if self._takeover_steps_left == 0:
             return None
         self._takeover_steps_left -= 1
-        return self._corrector.act(observation, deterministic=config.corrector_deterministic)
+        corrector = self._correctors[self.active_corrector]
+        return corrector.act(observation, deterministic=config.corrector_deterministic)
 
     def _takeover_prob(self) -> float:
         config = self._config

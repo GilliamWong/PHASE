@@ -302,6 +302,14 @@ It trains on the CPU and saves checkpoints every `--checkpoint_interval`
 (10,000) steps; pick one by its success with sampled actions, since
 validation log-likelihood is dominated by a few saturated gripper actions.
 The MH and PH datasets use the same environment configuration.
+`--filter=all` pools every operator's demos into one policy; where operators
+solve a step differently, its mean action averages them.
+
+`--corrector` takes several checkpoints (`--corrector a.pt b.pt ...`); each
+takeover is then by one of them picked uniformly at random, e.g. a random
+operator from the MH population, and training logs each one's cumulative
+human steps as `training/corrector<i>_steps`. With one checkpoint, runs are
+unchanged.
 
 ## Saved runs
 

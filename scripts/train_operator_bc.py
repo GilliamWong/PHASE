@@ -50,7 +50,10 @@ def validation_metrics(agent: RLPDAgent, observations, actions) -> dict:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", required=True, help="a multi-human dataset, e.g. lift/mh")
-    parser.add_argument("--filter", required=True, help="an operator or group mask, e.g. better_operator_1")
+    parser.add_argument(
+        "--filter", required=True,
+        help="an operator or group mask, e.g. better_operator_1; 'all' pools every operator's demos",
+    )
     parser.add_argument("--steps", type=int, default=30_000)
     parser.add_argument("--batch_size", type=int, default=256)
     parser.add_argument("--lr", type=float, default=3e-4)
@@ -68,7 +71,9 @@ def main():
     path = download_dataset(args.dataset)
     splits = {}
     for split in ("train", "valid"):
-        buffer = load_demo_buffer(path, 10.0, device, filter_key=f"{args.filter}_{split}")
+        # The datasets' own "train"/"valid" masks cover every operator.
+        mask = split if args.filter == "all" else f"{args.filter}_{split}"
+        buffer = load_demo_buffer(path, 10.0, device, filter_key=mask)
         splits[split] = buffer.split(buffer.rows[: len(buffer)])
     train, valid = splits["train"], splits["valid"]
 
