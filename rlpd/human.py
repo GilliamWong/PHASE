@@ -122,6 +122,9 @@ class SyntheticHuman:
             if len(self._correctors) > 1:
                 self.active_corrector = int(self._rng.integers(len(self._correctors)))
             self._held_steps_left = 0  # a new takeover decides afresh
+            corrector = self._correctors[self.active_corrector]
+            if hasattr(corrector, "reset"):
+                corrector.reset()  # recurrent correctors start each takeover fresh
             if self._rng.random() < config.full_takeover_prob:
                 self._takeover_steps_left = math.inf  # until reset()
             else:

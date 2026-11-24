@@ -25,6 +25,7 @@ import torch
 from rlpd.agent import RLPDAgent
 from rlpd.env import download_dataset, read_env_args
 from rlpd.human import HumanConfig, SyntheticHuman, critic_value
+from rlpd.operator import load_corrector
 from rlpd.train import TrainConfig, make_env
 
 
@@ -32,7 +33,7 @@ def rescue_rate(args, corrector_path: str) -> dict:
     device = torch.device("cpu")
     env = make_env(read_env_args(download_dataset(args.dataset)), TrainConfig(dataset=args.dataset))
     learner = RLPDAgent.from_checkpoint(args.learner, device)
-    corrector = RLPDAgent.from_checkpoint(corrector_path, device)
+    corrector = load_corrector(corrector_path, device)
     config = HumanConfig(
         corrector=(corrector_path,),
         gate="progress",

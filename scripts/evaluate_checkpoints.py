@@ -27,7 +27,7 @@ import re
 
 import torch
 
-from rlpd.agent import RLPDAgent
+from rlpd.operator import load_corrector
 from rlpd.env import download_dataset, read_env_args, seed_env
 from rlpd.train import TrainConfig, evaluate, make_env
 
@@ -49,7 +49,7 @@ def evaluate_checkpoint(job) -> dict:
     config = load_train_config(run_dir)
     env = make_env(read_env_args(download_dataset(config.dataset)), config)
     seed_env(env, seed)
-    agent = RLPDAgent.from_checkpoint(path, torch.device("cpu"))
+    agent = load_corrector(path, torch.device("cpu"))
     metrics = evaluate(agent, env, episodes, deterministic=deterministic)
     success = float(metrics["success"])
     env.close()

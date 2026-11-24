@@ -29,6 +29,7 @@ from rlpd.agent import AgentConfig, RLPDAgent, capture_cuda_graph
 from rlpd.data import Batch, TransitionBuffer, load_demo_buffer, sample_mixed
 from rlpd.env import DEFAULT_HORIZON, RobomimicEnv, download_dataset, read_env_args, seed_env
 from rlpd.human import HumanConfig, SyntheticHuman, critic_value
+from rlpd.operator import load_corrector
 from rlpd.phase import Phase, PhaseConfig
 
 
@@ -138,6 +139,8 @@ def evaluate(
     for episode in range(num_episodes):
         record = video_path is not None and episode == 0
         observation, _ = env.reset()
+        if hasattr(agent, "reset"):
+            agent.reset()  # recurrent policies (rlpd/operator.py) start each episode fresh
         if record:
             frames.append(env.render())
         done = False
@@ -221,7 +224,7 @@ def main():
 
     human = None
     if human_config.corrector:
-        correctors = [RLPDAgent.from_checkpoint(path, device) for path in human_config.corrector]
+        correctors = [load_corrector(path, device) for path in human_config.corrector]
         for path, corrector in zip(human_config.corrector, correctors):
             if (corrector.obs_dim, corrector.action_dim) != (obs_dim, action_dim):
                 raise ValueError(f"{path} was trained on a different task")
