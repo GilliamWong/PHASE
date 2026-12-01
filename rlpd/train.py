@@ -393,6 +393,12 @@ def main():
         if i >= config.start_training:
             support_rows = phase.support.active if phase is not None else None
             if online_update is None or support_rows != recorded_support_rows:
+                if online_update is not None and use_cuda_graph:
+                    # The old graph's memory is freed when it is replaced; let
+                    # its last (asynchronous) replay finish first. A Colab run
+                    # hit an illegal memory access around such a re-recording.
+                    torch.cuda.synchronize()
+                    online_update = None
                 online_update = make_update(demos_per_minibatch, online_per_minibatch)
                 recorded_support_rows = support_rows
             update_info = online_update()
