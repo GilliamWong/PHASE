@@ -9,11 +9,22 @@
 # Reuses SESSION if it exists, else creates it with --gpu GPU. Polls every 5
 # minutes (which keeps the session alive), downloads results.tgz to OUT_DIR
 # when every job is done, or a partial one on a failure or after MAX_HOURS
-# (default 12).
-S=$1; GPU=$2; JOBS=$3; N=$4; P=$5; OUT=$6; MAX_HOURS=${MAX_HOURS:-12}
+# (default 12). NEW_ATTEMPTS (default 10) bounds the tries to create the
+# session (Colab refuses a second GPU session on some accounts). Each driver
+# keeps its own colab session state in OUT, so parallel drivers cannot
+# overwrite each other's records.
+S=$1; GPU=$2; JOBS=$3; N=$4; P=$5; OUT=$6; MAX_HOURS=${MAX_HOURS:-12}; NEW_ATTEMPTS=${NEW_ATTEMPTS:-10}
 HERE=$(cd "$(dirname "$0")" && pwd)
 D=$OUT/exec_$S
 mkdir -p "$D"
+# A wrapper on PATH, since `timeout colab ...` would bypass a shell function.
+COLAB_BIN=$(command -v colab || echo "$HOME/.local/bin/colab")
+[ -x "$COLAB_BIN" ] || { echo "no colab CLI found"; exit 1; }
+printf '#!/bin/bash
+exec %s --config %s "$@"
+' "$COLAB_BIN" "$OUT/colab_state.json" > "$D/colab"
+chmod +x "$D/colab"
+export PATH="$D:$PATH"
 cat > "$D/status.py" <<'PY'
 import os, subprocess
 def read(name):
@@ -74,7 +85,7 @@ fetch() {
 finish() { echo "$(date +%T) $1"; fetch "${2:-results_partial.tgz}"; timeout 120 colab stop -s "$S" < /dev/null; echo "$(date +%T) stopped $S"; exit "${3:-1}"; }
 
 if ! timeout 120 colab sessions < /dev/null 2>&1 | grep -q "$S"; then
-  for attempt in $(seq 1 10); do
+  for attempt in $(seq 1 "$NEW_ATTEMPTS"); do
     timeout 300 colab new -s "$S" --gpu "$GPU" < /dev/null > "$D/new.out" 2>&1; tail -n 1 "$D/new.out"
     X "$D/mkdir.py" | grep -q "$GPU" && break
     sleep 120
@@ -99,7 +110,8 @@ deadline=$(( $(date +%s) + MAX_HOURS * 3600 ))
 while true; do
   sleep 300
   status=$(X "$D/status.py")
-  echo "$status" | grep -q "appears to be lost\|Session not found" && { echo "$(date +%T) SESSION LOST"; exit 1; }
+  # Stop it anyway, in case only the local record was lost and the VM still runs.
+  echo "$status" | grep -q "appears to be lost\|Session not found" && { echo "$(date +%T) SESSION LOST"; timeout 120 colab stop -s "$S" < /dev/null; exit 1; }
   done_count=$(echo "$status" | awk '/^DONE/ {print $2}'); failed=$(echo "$status" | awk '/^FAILED/ {print $2}')
   echo "$(date +%T) ${done_count:-?}/$total done, ${failed:-?} failed | $(echo "$status" | grep -v '^[A-Z]* ' | tr '\n' ' ')"
   [ "${failed:-0}" -gt 0 ] 2>/dev/null && X "$D/tail.py" | sed 's/^/  vm| /'
