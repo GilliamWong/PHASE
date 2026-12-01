@@ -282,6 +282,25 @@ actor's own minibatch, so its strength is diluted like PHASE's; with
 `training/bc_mean_weight` and `training/bc_upweighted_fraction` (over the
 batch's intervention rows).
 
+## Running on Colab
+
+`scripts/colab_driver.sh` runs a job list on a Colab GPU VM through the
+[`colab` CLI](https://pypi.org/project/google-colab-cli/) (in WSL), then
+brings the run folders back and stops the VM:
+
+```bash
+git archive --format=tar.gz -o pkg/code.tgz HEAD rlpd scripts tests requirements.txt SETUP.md
+tar -czf pkg/assets.tgz runs/<corrector run>/checkpoints/step_<step>.pt ...   # every checkpoint the jobs name
+bash scripts/colab_driver.sh <session> L4 jobs.txt <runs at once> pkg pkg/out
+```
+
+Each line of `jobs.txt` is `run_name|seed|flags`, with the flags of
+`python -m rlpd.train`. On the VM, `scripts/colab_vm.sh` installs the
+requirements (keeping Colab's torch), runs the jobs with one simulator core
+each, and packs the new run folders and their logs into `results.tgz`, which
+the driver downloads to `pkg/out` when every job has finished (or partially,
+on a failure or after `MAX_HOURS`, 12 by default).
+
 ## Evaluating checkpoints
 
 Training's evaluations use few episodes (10 gives a standard error of up to
