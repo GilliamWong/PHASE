@@ -280,7 +280,11 @@ as good, and actions the critics disagree on count as worse. It runs on the
 actor's own minibatch, so its strength is diluted like PHASE's; with
 `--phase`, PHASE's labels then only choose shaping centers. Logged as
 `training/bc_mean_weight` and `training/bc_upweighted_fraction` (over the
-batch's intervention rows).
+batch's intervention rows). The weights are not normalized, so the total
+amount of BC can fall well below cloning every intervention (early on, the
+critics disagree and the penalty lowers them); `--bc_normalize_weights`
+rescales them to average 1 over the intervention rows, a matched-amount
+control that only changes which actions get the BC.
 
 ## Running on Colab
 

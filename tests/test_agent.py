@@ -1,5 +1,7 @@
 """Checks the RLPD agent's math, its Q-OIL options and its CUDA-graph update."""
 
+import dataclasses
+
 import numpy as np
 import pytest
 import torch
@@ -223,6 +225,28 @@ def test_advantage_weights_follow_the_pessimistic_ensemble_advantage():
     pessimistic = advantages.mean(0) - advantages.std(0, ddof=1)
     expected = np.minimum(np.exp(pessimistic / 0.5), 3.0) * (np.arange(64) % 2 == 0)
     np.testing.assert_allclose(weights.numpy(), expected, rtol=1e-5, atol=1e-6)
+
+
+def test_normalized_advantage_weights_average_one_over_interventions():
+    # Catches the matched-amount control changing the total amount of BC
+    # (its weights must average 1 over intervention rows) or its ranking.
+    torch.manual_seed(0)
+    config = AgentConfig(hidden_dims=(32, 32), num_qs=4, bc_weight=1.0, bc_loss="mse",
+                         bc_weighting="advantage", bc_normalize_weights=True)
+    agent = RLPDAgent(5, 2, config, torch.device("cpu"))
+    buffer = TransitionBuffer(5, 2, 64, torch.device("cpu"))
+    rng = np.random.default_rng(0)
+    for i in range(64):
+        buffer.add(rng.normal(size=5), rng.uniform(-1, 1, 2), 0.0, 1.0, rng.normal(size=5), intervention=i % 3 > 0)
+    batch = buffer.split(buffer.rows)
+
+    weights = agent.bc_weights(batch).numpy()
+    flags = batch.interventions.numpy() == 1
+    np.testing.assert_allclose(weights[flags].mean(), 1.0, rtol=1e-5)
+    assert (weights[~flags] == 0).all()
+    unnormalized = RLPDAgent(5, 2, dataclasses.replace(config, bc_normalize_weights=False), torch.device("cpu"))
+    unnormalized.load_state_dict(agent.state_dict())
+    np.testing.assert_array_equal(np.argsort(unnormalized.bc_weights(batch).numpy()[flags]), np.argsort(weights[flags]))
 
 
 def test_label_weighting_keeps_the_bc_column():

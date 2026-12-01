@@ -96,6 +96,11 @@ class AgentConfig:
     bc_temperature: float = 1.0
     bc_weight_max: float = 20.0
     bc_agreement_k: float = 1.0
+    # With bc_weighting="advantage": rescale the weights to average 1 over
+    # the batch's intervention rows, so the total amount of BC matches
+    # cloning every intervention and only its allocation between actions
+    # differs (a matched-amount control).
+    bc_normalize_weights: bool = False
 
 
 def _tanh_gaussian_log_prob(
@@ -480,10 +485,13 @@ class RLPDAgent(nn.Module):
                 observations, self.actor.mode(observations)
             )
             pessimistic = advantages.mean(dim=0) - self.config.bc_agreement_k * advantages.std(dim=0)
-            weights = torch.exp(pessimistic / self.config.bc_temperature).clamp(
+            weights = bc_batch.interventions * torch.exp(pessimistic / self.config.bc_temperature).clamp(
                 max=self.config.bc_weight_max
             )
-        return bc_batch.interventions * weights
+            if self.config.bc_normalize_weights:
+                mean_weight = weights.sum() / bc_batch.interventions.sum().clamp(min=1)
+                weights = weights / mean_weight.clamp(min=1e-6)
+        return weights
 
     def _update_actor(
         self, observations: torch.Tensor, bc_batch: Optional[Batch]
