@@ -9,7 +9,7 @@ import torch
 
 from rlpd.agent import AgentConfig, RLPDAgent, capture_cuda_graph
 from rlpd.data import TransitionBuffer, sample_mixed
-from rlpd.phase import FeatureSet, Phase, PhaseConfig, can_features, lift_features
+from rlpd.phase import FeatureSet, Phase, PhaseConfig, can_features, lift_features, square_features
 
 OBS_DIM = 19  # Lift's flattened observation
 SMALL = AgentConfig(hidden_dims=(32, 32), num_qs=4, num_min_qs=2)
@@ -68,6 +68,21 @@ def test_can_features_read_the_documented_observation_slots():
     observation = np.arange(23, dtype=np.float32)
     features = can_features(torch.as_tensor(observation)).numpy()
     np.testing.assert_array_equal(features, [7 - 14, 8 - 15, 9 - 16, 21 - 22, 7, 8, 9])
+
+
+def test_square_features_read_positions_and_the_nut_yaw():
+    # Catches the wrong observation slots, a quaternion read in w x y z order
+    # (robosuite's is x y z w), or a yaw that does not treat 90-degree turns
+    # of the square nut alike.
+    observation = np.zeros(23, dtype=np.float32)
+    observation[7:10] = [0.1, 0.2, 0.9]  # nut position
+    observation[14:17] = [0.0, 0.5, 1.0]  # end effector
+    observation[21:23] = [0.03, -0.02]  # fingers
+    for yaw in (0.3, 0.3 + np.pi / 2, 0.3 - np.pi):
+        observation[10:14] = [0.0, 0.0, np.sin(yaw / 2), np.cos(yaw / 2)]
+        features = square_features(torch.as_tensor(observation)).numpy()
+        np.testing.assert_allclose(features[:7], [0.1, -0.3, -0.1, 0.05, 0.1, 0.2, 0.9], atol=1e-6)
+        np.testing.assert_allclose(features[7:], [np.cos(1.2), np.sin(1.2)], atol=1e-5)
 
 
 def test_epsilon_is_a_multiple_of_the_demo_spacing_in_normalized_units():

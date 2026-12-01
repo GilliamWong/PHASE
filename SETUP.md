@@ -198,10 +198,12 @@ Extra TensorBoard metrics:
 
 `--phase` (`PhaseConfig`, `rlpd/phase.py`) labels each intervention when it
 ends and trains on the labels, as in `PHASE_Algorithmic_Contribution.md`. It
-needs `--corrector` and demos in the batches, and has features for Lift and
-Can (`TASK_FEATURES` in `rlpd/phase.py`): the object relative to the
+needs `--corrector` and demos in the batches, and has features for Lift, Can
+and Square (`TASK_FEATURES` in `rlpd/phase.py`): the object relative to the
 gripper, the gripper's width, and the object relative to the goal (Lift's
-cube height; Can's can position, since its target bin is fixed). For example, on the figure 10 `cap100` setup:
+cube height; Can's can position, since its target bin is fixed; Square's nut
+position and its rotation about the vertical axis as cos and sin of 4 times
+the yaw, since the peg is fixed and its hole square). For example, on the figure 10 `cap100` setup:
 
 ```bash
 python -m rlpd.train --dataset=lift/ph --num_demos=20 --utd_ratio=10     --init_temperature=0.01 --temp_lr=0     --corrector=<corrector checkpoint> --gate=progress     --progress_reference=<reference checkpoint> --progress_threshold=-1.58     --intervention_rate=0 --full_takeover_prob=0 --max_takeover_steps=100     --phase --bc_weight=1.0 --bc_loss=mse --shaping_scale=1.0 --epsilon_multiple=2.0
@@ -265,6 +267,20 @@ centers it added (`shaped_states`), each split's `switch_fraction` (the first
 return's step over K), Φ at the takeover state, and the
 sizes of D_good and the support. The replay buffer's last column holds the BC
 labels.
+
+### Advantage-weighted BC
+
+`--bc_weighting=advantage` (with `--bc_weight` > 0) clones every human
+action, weighted by how much better the critic rates it than the policy's
+own action: weight `min(exp(A / --bc_temperature), --bc_weight_max)` with
+`A = mean_i(A_i) - --bc_agreement_k * std_i(A_i)` over the critic ensemble's
+members, recomputed at every update (as in AWAC; a hard Q-filter as the
+temperature goes to 0). BC thus fades where the learner's own action is rated
+as good, and actions the critics disagree on count as worse. It runs on the
+actor's own minibatch, so its strength is diluted like PHASE's; with
+`--phase`, PHASE's labels then only choose shaping centers. Logged as
+`training/bc_mean_weight` and `training/bc_upweighted_fraction` (over the
+batch's intervention rows).
 
 ## Evaluating checkpoints
 

@@ -12,6 +12,9 @@ SMALL = AgentConfig(hidden_dims=(32, 32), num_qs=4, num_min_qs=2)
 SMALL_QOIL = AgentConfig(
     hidden_dims=(32, 32), num_qs=4, num_min_qs=2, bonus=0.5, optimistic_critic=True, bc_weight=0.1
 )
+SMALL_AW = AgentConfig(
+    hidden_dims=(32, 32), num_qs=4, num_min_qs=2, bc_weight=1.0, bc_loss="mse", bc_weighting="advantage"
+)
 
 
 def test_log_prob_matches_change_of_variables_reference():
@@ -198,6 +201,38 @@ def test_mse_bc_fits_the_mean_action_and_leaves_the_std_alone():
     assert agent.actor_gradient_norms(torch.randn(16, 5), batch)["actor_grad_norm_bc"] > 0
 
 
+def test_advantage_weights_follow_the_pessimistic_ensemble_advantage():
+    # Catches weights computed from the wrong actions or critic, a missing
+    # ensemble penalty or cap, or BC reaching rows that are not interventions.
+    torch.manual_seed(0)
+    config = AgentConfig(hidden_dims=(32, 32), num_qs=4, bc_weight=1.0, bc_loss="mse",
+                         bc_weighting="advantage", bc_temperature=0.5, bc_weight_max=3.0, bc_agreement_k=1.0)
+    agent = RLPDAgent(5, 2, config, torch.device("cpu"))
+    buffer = TransitionBuffer(5, 2, 64, torch.device("cpu"))
+    rng = np.random.default_rng(0)
+    for i in range(64):
+        buffer.add(rng.normal(size=5), rng.uniform(-1, 1, 2), 0.0, 1.0, rng.normal(size=5), intervention=i % 2 == 0)
+    batch = buffer.split(buffer.rows)
+
+    weights = agent.bc_weights(batch)
+
+    with torch.no_grad():
+        q_human = agent.critic(batch.observations, batch.actions).numpy()
+        q_policy = agent.critic(batch.observations, agent.actor.mode(batch.observations)).numpy()
+    advantages = q_human - q_policy  # (members, rows)
+    pessimistic = advantages.mean(0) - advantages.std(0, ddof=1)
+    expected = np.minimum(np.exp(pessimistic / 0.5), 3.0) * (np.arange(64) % 2 == 0)
+    np.testing.assert_allclose(weights.numpy(), expected, rtol=1e-5, atol=1e-6)
+
+
+def test_label_weighting_keeps_the_bc_column():
+    # Catches the default mode changing which rows Q-OIL and PHASE clone.
+    agent = RLPDAgent(5, 2, SMALL_QOIL, torch.device("cpu"))
+    buffer = _repeated_row_buffer(5, 2, 8, torch.device("cpu"), intervention=True)
+    batch = buffer.split(buffer.rows)
+    torch.testing.assert_close(agent.bc_weights(batch), batch.bc)
+
+
 def test_bc_action_eps_below_float32_resolution_is_rejected():
     # Catches an eps whose 1 - eps rounds to 1 in float32, which would make
     # BC's log-density infinite and the actor NaN partway through a run.
@@ -253,7 +288,7 @@ def test_slimmed_checkpoints_act_the_same_and_reject_missing_actor_weights(tmp_p
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU")
-@pytest.mark.parametrize("config", [SMALL, SMALL_QOIL], ids=["rlpd", "qoil"])
+@pytest.mark.parametrize("config", [SMALL, SMALL_QOIL, SMALL_AW], ids=["rlpd", "qoil", "advantage_bc"])
 def test_cuda_graph_replay_matches_eager_updates(config):
     # Catches replays that do not really update: tensors captured by value,
     # Adam's step count frozen on the host, or the target critic not tracked.

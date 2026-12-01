@@ -81,6 +81,21 @@ class AgentConfig:
     # pre-tanh target (atanh(1 - eps), about 6.1 at 1e-5) and so the BC
     # gradient; the paper does not say how it handles them.
     bc_action_eps: float = 1e-5
+    # Which human actions BC clones, and how strongly:
+    # "label": the rows with bc = 1 (Q-OIL's interventions, PHASE's labels),
+    #   each with weight 1;
+    # "advantage": every intervention row, with weight
+    #   min(exp(A / bc_temperature), bc_weight_max), where A is the critic's
+    #   advantage of the human action over the policy's own (mean) action,
+    #   recomputed at every update, so BC fades where the learner's action is
+    #   rated as good (AWAC/AWR; a hard Q-filter as bc_temperature -> 0).
+    #   A is pessimistic: mean_i(A_i) - bc_agreement_k * std_i(A_i) over the
+    #   critic ensemble's members, so actions the critics disagree on (early,
+    #   or far from the data) are cloned less.
+    bc_weighting: str = "label"
+    bc_temperature: float = 1.0
+    bc_weight_max: float = 20.0
+    bc_agreement_k: float = 1.0
 
 
 def _tanh_gaussian_log_prob(
@@ -256,6 +271,10 @@ class RLPDAgent(nn.Module):
             raise ValueError(f"bc_action_eps={config.bc_action_eps} is too small for float32")
         if config.bc_loss not in ("log_prob", "mse"):
             raise ValueError(f"unknown bc_loss {config.bc_loss!r}; use 'log_prob' or 'mse'")
+        if config.bc_weighting not in ("label", "advantage"):
+            raise ValueError(f"unknown bc_weighting {config.bc_weighting!r}; use 'label' or 'advantage'")
+        if config.bc_temperature <= 0 or config.bc_weight_max <= 0:
+            raise ValueError("bc_temperature and bc_weight_max must be positive")
         self.config = config
         self.device = device
         self.shaping = shaping
@@ -440,14 +459,31 @@ class RLPDAgent(nn.Module):
                 if self.config.bc_log_prob_cap is not None:
                     bc_log_probs = bc_log_probs.clamp(max=self.config.bc_log_prob_cap)
                 per_sample = -bc_log_probs
-            # Averaged over the whole batch, not the rows with bc = 1. In Q-OIL's
+            # Averaged over the whole batch, not the cloned rows. In Q-OIL's
             # intervention buffer every row has bc = 1, except the all-zero rows
             # sampled before the first intervention, which this drops. For
             # PHASE, BC's effective weight is bc_weight times the BC share of
             # the batch, which shrinks as data accumulates.
-            bc_loss = (bc_batch.bc * per_sample).mean()
+            bc_loss = (self.bc_weights(bc_batch) * per_sample).mean()
             terms["bc"] = self.config.bc_weight * bc_loss
         return terms, log_probs
+
+    def bc_weights(self, bc_batch: Batch) -> torch.Tensor:
+        """Each row's weight in the BC term (see AgentConfig.bc_weighting)."""
+        if self.config.bc_weighting == "label":
+            return bc_batch.bc
+        with torch.no_grad():
+            critic = self._critics()[-1]
+            observations = bc_batch.observations
+            # Per ensemble member: the human action's Q minus the policy's.
+            advantages = critic(observations, bc_batch.actions) - critic(
+                observations, self.actor.mode(observations)
+            )
+            pessimistic = advantages.mean(dim=0) - self.config.bc_agreement_k * advantages.std(dim=0)
+            weights = torch.exp(pessimistic / self.config.bc_temperature).clamp(
+                max=self.config.bc_weight_max
+            )
+        return bc_batch.interventions * weights
 
     def _update_actor(
         self, observations: torch.Tensor, bc_batch: Optional[Batch]
@@ -470,7 +506,19 @@ class RLPDAgent(nn.Module):
         }
         if "bc" in terms:
             info["bc_loss"] = terms["bc"].detach() / self.config.bc_weight  # unweighted
-            info["batch_bc_fraction"] = bc_batch.bc.mean()
+            if self.config.bc_weighting == "label":
+                info["batch_bc_fraction"] = bc_batch.bc.mean()
+            else:
+                flags = bc_batch.interventions
+                weights = self.bc_weights(bc_batch)
+                num_flagged = flags.sum().clamp(min=1)
+                info.update(
+                    batch_bc_fraction=flags.mean(),
+                    # Over the intervention rows: the mean BC weight and the
+                    # share cloned more strongly than uniform BC would.
+                    bc_mean_weight=weights.sum() / num_flagged,
+                    bc_upweighted_fraction=(flags * (weights > 1)).sum() / num_flagged,
+                )
         return info
 
     def actor_gradient_norms(

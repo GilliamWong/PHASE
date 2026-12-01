@@ -278,9 +278,11 @@ def main():
         obs_dim, action_dim, agent_config, device, shaping=phase.shaping if phase else None
     )
     # Q-OIL's D_int: the intervention transitions, sampled for the BC term.
-    # PHASE instead clones the BC-labeled rows of the actor's own minibatch.
+    # PHASE and advantage-weighted BC instead clone rows of the actor's own
+    # minibatch: PHASE's labeled ones, or every intervention, weighted.
+    weighs_by_advantage = agent_config.bc_weighting == "advantage"
     interventions = None
-    if agent_config.bc_weight > 0 and phase is None:
+    if agent_config.bc_weight > 0 and phase is None and not weighs_by_advantage:
         if config.demos_as_interventions:
             interventions = load_demo_buffer(
                 dataset_path, config.success_reward, device, config.num_demos,
@@ -297,7 +299,7 @@ def main():
         bc_batch = None
         if interventions is not None:
             bc_batch = interventions.split(interventions.sample_rows((config.batch_size,)))
-        elif phase is not None:
+        elif phase is not None or weighs_by_advantage:
             bc_batch = Batch(*(field[-1] for field in batch))
         return batch, bc_batch
 

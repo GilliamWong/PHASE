@@ -96,9 +96,36 @@ def can_features(observations: torch.Tensor) -> torch.Tensor:
     return torch.cat([can_position - eef_position, gripper_width, can_position], dim=-1)
 
 
+def square_features(observations: torch.Tensor) -> torch.Tensor:
+    """Square's task features, chosen as for Lift and Can: the
+    nut-minus-end-effector vector, gripper width, and the nut relative to its
+    goal, the fixed square peg: its position and its rotation about the
+    vertical axis, as cos and sin of 4 times the yaw (the hole is square, so
+    turns by 90 degrees fit alike). Built from world positions; the
+    observation layout is Can's (object-state 0:14 with SquareNut_pos at
+    7:10 and SquareNut_quat, x y z w, at 10:14; end effector 14:17;
+    fingers 21:23)."""
+    nut_position = observations[..., 7:10]
+    x, y, z, w = observations[..., 10:14].unbind(-1)
+    yaw = torch.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
+    eef_position = observations[..., 14:17]
+    finger_qpos = observations[..., 21:23]
+    gripper_width = finger_qpos[..., :1] - finger_qpos[..., 1:]
+    return torch.cat(
+        [
+            nut_position - eef_position,
+            gripper_width,
+            nut_position,
+            torch.stack([torch.cos(4 * yaw), torch.sin(4 * yaw)], dim=-1),
+        ],
+        dim=-1,
+    )
+
+
 TASK_FEATURES: Dict[str, Callable[[torch.Tensor], torch.Tensor]] = {
     "lift": lift_features,
     "can": can_features,
+    "square": square_features,
 }
 
 
