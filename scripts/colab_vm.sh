@@ -1,7 +1,9 @@
 #!/bin/bash
 # Runs on a Colab VM (driven by scripts/colab_driver.sh), in /content/w:
 #   bash colab_vm.sh setup          unpack code.tgz and assets.tgz, install requirements
-#   bash colab_vm.sh run JOBS N     run the "name|seed|flags" lines of JOBS, N at a time
+#   bash colab_vm.sh run JOBS N [TAG]   run the "name|seed|flags" lines of JOBS, N at a time
+#                                   (with TAG, logging to run_TAG.log and done_TAG.txt, so
+#                                   several job lists can run side by side)
 #   bash colab_vm.sh pack NAME      tar the new run folders and logs into NAME.partNNN (200 MB parts)
 # setup.log and run.log end with SETUP DONE / ALL DONE (or SETUP FAILED); each
 # finished job appends "name seed exit <code>" to done.txt. Uploads arrive as
@@ -27,7 +29,7 @@ setup)
   } > setup.log 2>&1
   ;;
 run)
-  JOBS=$2; N=$3
+  JOBS=$2; N=$3; SUFFIX=${4:+_$4}
   mkdir -p logs
   # One core per run for the simulator; the networks run on the GPU.
   export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONUNBUFFERED=1
@@ -37,21 +39,21 @@ run)
     while IFS='|' read -r name seed flags; do
       [ -z "$name" ] && continue
       ( python -m rlpd.train $flags --seed=$seed --run_name=$name --log_dir=runs > logs/${name}_s$seed.log 2>&1
-        echo "$name $seed exit $?" >> done.txt ) &
+        echo "$name $seed exit $?" >> done$SUFFIX.txt ) &
       echo "$(date +%T) start $name $seed"
       running=$((running + 1))
       if [ "$running" -ge "$N" ]; then wait -n; running=$((running - 1)); fi
     done < "$JOBS"
     wait
     echo "ALL DONE"
-  } > run.log 2>&1
+  } > run$SUFFIX.log 2>&1
   ;;
 pack)
   # The run folders made on this VM (not the assets' corrector runs), and
   # logs, in parts small enough for `colab download`.
   rm -f "$2".part*
   new_runs=$(comm -23 <(find runs -mindepth 1 -maxdepth 1 -type d | sort) <(tar -tzf assets.tgz | cut -d/ -f1-2 | sort -u))
-  tar -czf "$2" $new_runs logs done.txt run.log 2>/dev/null
+  tar -czf "$2" $new_runs logs done*.txt run*.log 2>/dev/null
   split -b 200M -d -a 3 "$2" "$2.part" && rm "$2"
   ls "$2".part*
   ;;
