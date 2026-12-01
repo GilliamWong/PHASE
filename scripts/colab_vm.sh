@@ -50,7 +50,8 @@ pack)
   # The run folders made on this VM (not the assets' corrector runs), and
   # logs, in parts small enough for `colab download`.
   rm -f "$2".part*
-  tar -czf "$2" $(find runs -mindepth 1 -maxdepth 1 -type d -newer assets.tgz) logs done.txt run.log 2>/dev/null
+  new_runs=$(comm -23 <(find runs -mindepth 1 -maxdepth 1 -type d | sort) <(tar -tzf assets.tgz | cut -d/ -f1-2 | sort -u))
+  tar -czf "$2" $new_runs logs done.txt run.log 2>/dev/null
   split -b 200M -d -a 3 "$2" "$2.part" && rm "$2"
   ls "$2".part*
   ;;
