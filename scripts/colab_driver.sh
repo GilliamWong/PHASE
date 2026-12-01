@@ -54,11 +54,22 @@ print(subprocess.run("cd /content/w && tail -n 5 setup.log run.log 2>/dev/null; 
 PY
 
 X() { for attempt in 1 2 3 4 5 6; do reply=$(timeout 200 colab exec -s "$S" --timeout 150 -f "$1" < /dev/null 2>&1); echo "$reply" | grep -q "Connection was lost" || { echo "$reply"; return 0; }; sleep 15; done; echo "GAVE UP $1"; return 1; }
-up() { for attempt in 1 2 3; do timeout 900 colab upload -s "$S" "$1" "$2" < /dev/null > /dev/null 2>&1 && return 0; sleep 10; done; echo "FAILED upload $1"; return 1; }
+up1() { for attempt in 1 2 3; do timeout 900 colab upload -s "$S" "$1" "$2" < /dev/null > /dev/null 2>&1 && return 0; sleep 10; done; echo "FAILED upload $1"; return 1; }
+# Large files go up as 50 MB parts (the CLI fails on big ones); setup joins them.
+up() {
+  if [ "$(stat -c %s "$1")" -le 50000000 ]; then up1 "$1" "$2"; return; fi
+  rm -rf "$D/split" && mkdir -p "$D/split" && split -b 50M -d -a 2 "$1" "$D/split/$(basename "$2").part"
+  for part in "$D"/split/*; do up1 "$part" "$(dirname "$2")/$(basename "$part")" || return 1; done
+}
 fetch() {
-  X "$D/pack.py" | tail -1
-  timeout 1800 colab download -s "$S" /content/w/results.tgz "$OUT/$1.part" < /dev/null > /dev/null 2>&1 \
-    && mv "$OUT/$1.part" "$OUT/$1" && echo "$(date +%T) downloaded $OUT/$1" || echo "$(date +%T) FAILED download"
+  parts=$(X "$D/pack.py" | grep -o 'results.tgz.part[0-9]*')
+  rm -rf "$OUT/parts" && mkdir -p "$OUT/parts"
+  for part in $parts; do
+    timeout 1800 colab download -s "$S" "/content/w/$part" "$OUT/parts/$part" < /dev/null > /dev/null 2>&1 \
+      || { echo "$(date +%T) FAILED download $part"; return 1; }
+  done
+  [ -n "$parts" ] && cat "$OUT"/parts/results.tgz.part* > "$OUT/$1" && rm -rf "$OUT/parts" \
+    && echo "$(date +%T) downloaded $OUT/$1 ($(du -h "$OUT/$1" | cut -f1))" || echo "$(date +%T) FAILED download"
 }
 finish() { echo "$(date +%T) $1"; fetch "${2:-results_partial.tgz}"; timeout 120 colab stop -s "$S" < /dev/null; echo "$(date +%T) stopped $S"; exit "${3:-1}"; }
 

@@ -2,12 +2,18 @@
 # Runs on a Colab VM (driven by scripts/colab_driver.sh), in /content/w:
 #   bash colab_vm.sh setup          unpack code.tgz and assets.tgz, install requirements
 #   bash colab_vm.sh run JOBS N     run the "name|seed|flags" lines of JOBS, N at a time
+#   bash colab_vm.sh pack NAME      tar the new run folders and logs into NAME.partNNN (200 MB parts)
 # setup.log and run.log end with SETUP DONE / ALL DONE (or SETUP FAILED); each
-# finished job appends "name seed exit <code>" to done.txt.
+# finished job appends "name seed exit <code>" to done.txt. Uploads arrive as
+# FILE.partNN pieces when large (the colab CLI fails on big files); setup
+# joins them first.
 cd /content/w || exit 1
 case "$1" in
 setup)
   {
+    for parts in $(ls *.part[0-9][0-9] 2>/dev/null | sed 's/\.part[0-9][0-9]$//' | sort -u); do
+      cat "$parts".part[0-9][0-9] > "$parts" && rm "$parts".part[0-9][0-9]
+    done
     tar -xzf code.tgz && tar -xzf assets.tgz || { echo "SETUP FAILED: unpack"; exit 1; }
     sed -i 's/\r$//' requirements.txt
     # Colab's own torch is kept; the rest pinned as in requirements.txt.
@@ -41,8 +47,11 @@ run)
   } > run.log 2>&1
   ;;
 pack)
-  # The run folders made on this VM (not the assets' corrector runs), and logs.
-  tar -czf "$2" $(cd /content/w && find runs -mindepth 1 -maxdepth 1 -type d -newer assets.tgz) logs done.txt run.log 2>/dev/null
-  ls -la "$2"
+  # The run folders made on this VM (not the assets' corrector runs), and
+  # logs, in parts small enough for `colab download`.
+  rm -f "$2".part*
+  tar -czf "$2" $(find runs -mindepth 1 -maxdepth 1 -type d -newer assets.tgz) logs done.txt run.log 2>/dev/null
+  split -b 200M -d -a 3 "$2" "$2.part" && rm "$2"
+  ls "$2".part*
   ;;
 esac
