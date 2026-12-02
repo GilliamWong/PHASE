@@ -99,28 +99,47 @@ def test_update_runs_and_is_finite(config):
     assert action.shape == (2,) and np.all(np.abs(action) <= 1)
 
 
-@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU")
-def test_parallel_streams_match_running_critics_one_by_one():
-    # Catches missing stream synchronization: Q-values or gradients read
-    # before a critic's stream has finished writing them.
+@pytest.mark.parametrize("layer_norm", [True, False])
+def test_batched_critic_matches_running_members_one_by_one(layer_norm):
+    # Catches the batched forward mixing up members or layers (e.g. one
+    # member's weights applied to another's activations, or LayerNorm's
+    # affine parameters dropped), in the Q-values or in the gradients that
+    # train each member and the actor.
     torch.manual_seed(0)
-    critic = EnsembleCritic(5, 2, (64, 64), num_qs=4, layer_norm=True, parallel_streams=True).cuda()
-    obs, actions = torch.randn(32, 5, device="cuda"), torch.randn(32, 2, device="cuda")
+    critic = EnsembleCritic(5, 2, (64, 64), num_qs=4, layer_norm=layer_norm)
+    for p in critic.parameters():  # LayerNorm starts at the identity; move it
+        p.data.add_(0.1 * torch.randn_like(p))
+    obs = torch.randn(32, 5)
+    actions = torch.randn(32, 2, requires_grad=True)
 
-    parallel_q = critic(obs, actions)
-    parallel_q.square().sum().backward()
-    # Dropping the first autograd graph lets the second backward pass build
-    # fresh gradient-accumulation nodes on its own stream.
-    parallel_q = parallel_q.detach()
-    parallel_grads = [p.grad.clone() for p in critic.parameters()]
+    batched_q = critic(obs, actions)
+    batched_q.square().sum().backward()
+    batched_grads = [p.grad.clone() for p in critic.parameters()]
+    batched_action_grad = actions.grad.clone()
     critic.zero_grad()
+    actions.grad = None
     x = torch.cat([obs, actions], dim=-1)
     serial_q = torch.stack([member(x) for member in critic.critics]).squeeze(-1)
     serial_q.square().sum().backward()
 
-    torch.testing.assert_close(parallel_q, serial_q, rtol=0, atol=0)
-    for parallel_grad, p in zip(parallel_grads, critic.parameters()):
-        torch.testing.assert_close(parallel_grad, p.grad, rtol=0, atol=0)
+    torch.testing.assert_close(batched_q, serial_q)
+    torch.testing.assert_close(batched_action_grad, actions.grad)
+    for batched_grad, p in zip(batched_grads, critic.parameters()):
+        torch.testing.assert_close(batched_grad, p.grad)
+    members = torch.tensor([2, 0])
+    torch.testing.assert_close(critic(obs, actions, members), serial_q[members])
+
+
+def test_checkpoints_saving_the_removed_streams_option_still_load(tmp_path):
+    # Catches evaluate_checkpoints failing on every run saved while
+    # AgentConfig had critic_parallel_streams (2026-11 to 2026-12).
+    agent = RLPDAgent(5, 2, SMALL, torch.device("cpu"))
+    checkpoint = agent.checkpoint()
+    checkpoint["config"]["critic_parallel_streams"] = False
+    torch.save(checkpoint, tmp_path / "step.pt")
+    loaded = RLPDAgent.from_checkpoint(str(tmp_path / "step.pt"), torch.device("cpu"))
+    obs = torch.randn(3, 5)
+    torch.testing.assert_close(loaded.actor(obs)[0], agent.actor(obs)[0])
 
 
 def test_decoupling_keeps_the_bonus_out_of_earlier_states():
@@ -329,18 +348,6 @@ def test_label_eligibility_restricts_advantage_weights_to_bc_labels():
     buffer.set_bc(rows[:5])
     weights = agent.bc_weights(buffer.split(buffer.rows)).numpy()
     assert (weights[:5] > 0).all() and (weights[5:] == 0).all()
-
-
-@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU")
-def test_sequential_and_parallel_critics_give_the_same_values():
-    # Catches the crash workaround (critic_parallel_streams=False) changing
-    # the Q-values, which would make its runs incomparable with earlier ones.
-    torch.manual_seed(0)
-    parallel = EnsembleCritic(5, 2, (64, 64), num_qs=4, layer_norm=True, parallel_streams=True).cuda()
-    sequential = copy.deepcopy(parallel)
-    sequential.parallel_streams = False
-    obs, actions = torch.randn(32, 5, device="cuda"), torch.randn(32, 2, device="cuda")
-    torch.testing.assert_close(sequential(obs, actions), parallel(obs, actions), rtol=0, atol=0)
 
 
 def test_label_weighting_keeps_the_bc_column():

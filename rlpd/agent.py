@@ -17,7 +17,7 @@ import copy
 import dataclasses
 import math
 from dataclasses import dataclass
-from functools import lru_cache, partial
+from functools import partial
 from typing import Callable, Dict, Optional, Sequence, Tuple
 
 import numpy as np
@@ -43,12 +43,6 @@ class AgentConfig:
     num_qs: int = 10  # critic ensemble size
     num_min_qs: Optional[int] = 2  # members in each target's min; None uses all
     critic_layer_norm: bool = True
-    # Run the critic ensemble's members side by side on their own CUDA streams
-    # (about 2.3x faster updates for one run on an idle GPU) instead of one
-    # after another. Off by default: several runs sharing a Colab L4 crashed
-    # with illegal memory accesses inside the graphed update, and the streams
-    # are the main suspect. The Q-values are the same either way.
-    critic_parallel_streams: bool = False
     init_temperature: float = 1.0
     target_entropy: Optional[float] = None  # None means -action_dim / 2
     # Off for sparse rewards, as RLPD does for Adroit: with it on, the entropy
@@ -230,19 +224,16 @@ def _critic_mlp(in_dim: int, hidden_dims: Sequence[int], layer_norm: bool) -> nn
     return nn.Sequential(*layers)
 
 
-@lru_cache(maxsize=None)
-def _side_streams(device: torch.device, count: int) -> Tuple[torch.cuda.Stream, ...]:
-    # Kept outside the critic so the critic can be deep-copied (streams cannot).
-    return tuple(torch.cuda.Stream(device) for _ in range(count))
-
-
 class EnsembleCritic(nn.Module):
-    """num_qs independent Q(s, a) networks.
+    """num_qs independent Q(s, a) networks, evaluated together.
 
-    With parallel_streams, on a GPU each critic runs on its own CUDA stream.
-    The networks are small, so running them one after another leaves most of
-    an otherwise idle GPU unused; side by side, the full update is about 2.3x
-    faster. (See AgentConfig.critic_parallel_streams for why it is optional.)
+    Each member is its own nn.Sequential, which fixes the parameters and the
+    checkpoint layout. forward stacks the members' parameters layer by layer
+    and runs each layer for all members at once (one batched matrix multiply
+    per Linear). The networks are small, so one after another they leave most
+    of the GPU idle: ten runs sharing a Colab L4 trained at less than half
+    the speed. CUDA streams per member were as fast, but are the main suspect
+    in illegal-memory-access crashes on that L4.
     """
 
     def __init__(
@@ -252,10 +243,8 @@ class EnsembleCritic(nn.Module):
         hidden_dims: Sequence[int],
         num_qs: int,
         layer_norm: bool,
-        parallel_streams: bool = False,
     ):
         super().__init__()
-        self.parallel_streams = parallel_streams
         self.critics = nn.ModuleList(
             _critic_mlp(obs_dim + action_dim, hidden_dims, layer_norm) for _ in range(num_qs)
         )
@@ -266,37 +255,28 @@ class EnsembleCritic(nn.Module):
         actions: torch.Tensor,
         members: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
-        """Returns Q-values of shape (num_qs, batch).
+        """Returns Q-values of shape (num_qs, batch), as running each member
+        on its own would (up to floating-point rounding).
 
         members optionally selects a subset of the critics by index; all of
         them are still computed.
         """
         x = torch.cat([observations, actions], dim=-1)
-        if x.is_cuda and self.parallel_streams:
-            outputs = self._run_on_parallel_streams(x)
-        else:
-            outputs = [critic(x) for critic in self.critics]
-        q = torch.stack(outputs).squeeze(-1)
+        h = x.expand(len(self.critics), *x.shape)  # (num_qs, batch, features)
+        for layers in zip(*self.critics):  # the same layer of every member
+            if isinstance(layers[0], nn.Linear):
+                weight = torch.stack([layer.weight for layer in layers])  # (num_qs, out, in)
+                bias = torch.stack([layer.bias for layer in layers])
+                h = torch.baddbmm(bias.unsqueeze(1), h, weight.transpose(1, 2))
+            elif isinstance(layers[0], nn.LayerNorm):
+                h = F.layer_norm(h, layers[0].normalized_shape, eps=layers[0].eps)
+                scale = torch.stack([layer.weight for layer in layers])
+                shift = torch.stack([layer.bias for layer in layers])
+                h = h * scale.unsqueeze(1) + shift.unsqueeze(1)
+            else:  # ReLU
+                h = layers[0](h)
+        q = h.squeeze(-1)
         return q if members is None else q[members]
-
-    def _run_on_parallel_streams(self, x: torch.Tensor) -> list:
-        # Autograd runs each critic's backward pass on the stream of its
-        # forward pass, so the backward passes also run side by side.
-        main = torch.cuda.current_stream(x.device)
-        streams = _side_streams(x.device, len(self.critics))
-        outputs = []
-        for critic, stream in zip(self.critics, streams):
-            stream.wait_stream(main)
-            with torch.cuda.stream(stream):
-                # x was allocated on the main stream; this stops its memory
-                # being reused while this stream may still be reading it.
-                x.record_stream(stream)
-                outputs.append(critic(x))
-        for stream in streams:
-            main.wait_stream(stream)
-        for output in outputs:
-            output.record_stream(main)
-        return outputs
 
 
 class RLPDAgent(nn.Module):
@@ -335,16 +315,14 @@ class RLPDAgent(nn.Module):
 
         self.actor = Actor(obs_dim, action_dim, config.hidden_dims)
         self.critic = EnsembleCritic(
-            obs_dim, action_dim, config.hidden_dims, config.num_qs, config.critic_layer_norm,
-            config.critic_parallel_streams,
+            obs_dim, action_dim, config.hidden_dims, config.num_qs, config.critic_layer_norm
         )
         self.target_critic = copy.deepcopy(self.critic).requires_grad_(False)
         # Q-OIL's optimistic critic. Its targets come from the task critic's
         # target network, so it has no target network of its own.
         self.optimistic_critic = (
             EnsembleCritic(
-                obs_dim, action_dim, config.hidden_dims, config.num_qs, config.critic_layer_norm,
-                config.critic_parallel_streams,
+                obs_dim, action_dim, config.hidden_dims, config.num_qs, config.critic_layer_norm
             )
             if config.optimistic_critic
             else None
@@ -387,7 +365,11 @@ class RLPDAgent(nn.Module):
         scripts/slim_runs.py to the actor ("actor_only") load the actor and
         temperature only; their critics stay at initialization."""
         checkpoint = torch.load(path, map_location=device)
-        config = AgentConfig(**checkpoint["config"])
+        saved = dict(checkpoint["config"])
+        # Removed option (the critic now always batches its members); runs
+        # from 2026-11 and 2026-12 saved it. It did not change the values.
+        saved.pop("critic_parallel_streams", None)
+        config = AgentConfig(**saved)
         agent = cls(checkpoint["obs_dim"], checkpoint["action_dim"], config, device)
         if checkpoint.get("actor_only"):
             missing, unexpected = agent.load_state_dict(checkpoint["model"], strict=False)

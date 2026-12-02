@@ -421,12 +421,15 @@ configuration.
 | `scripts/imitation_analysis.py` | At the states where the human acted (from a run's saved buffer), how far each checkpoint's mean action is from the corrector's and from a converged expert's: closer to the corrector than to the expert means imitation. `python -m scripts.imitation_analysis runs/<glob> --expert <checkpoint>` |
 | `scripts/summarize_runs.py` | One row per run from its TensorBoard logs: success averaged over training (Q-OIL's Fig. 10 metric), steps to 80% success, intervention share, critic gap and actor gradient norms. Compare runs with the same `--max_steps` and `--eval_interval`. `python -m scripts.summarize_runs runs/pilot_*` |
 
-The critic ensemble's members run one after another by default.
-`--critic_parallel_streams` runs them on separate CUDA streams, about 2.3x
-faster updates for a single run on an idle GPU, with the same Q-values; it was
-the default until several runs sharing a Colab L4 (driver 580, torch 2.14.1)
-crashed with illegal memory accesses inside the graphed update, and the
-streams are the main suspect.
+The critic ensemble's members are computed together: each layer of all ten
+members is one batched matrix multiply (`EnsembleCritic.forward`), with the
+same Q-values as running them one by one, up to rounding. Members kept as
+separate `nn.Sequential`s, so checkpoints are unchanged. Run one after
+another, ten runs sharing a Colab L4 trained at less than half the speed.
+The earlier option to run members on separate CUDA streams was as fast but
+was removed: runs sharing that L4 (driver 580, torch 2.14.1) crashed with
+illegal memory accesses inside the graphed update, and the streams were the
+main suspect.
 
 ### The CUDA graph, and what it means for new losses
 
