@@ -17,6 +17,8 @@ S=$1; GPU=$2; JOBS=$3; N=$4; P=$5; OUT=$6; MAX_HOURS=${MAX_HOURS:-12}; NEW_ATTEM
 HERE=$(cd "$(dirname "$0")" && pwd)
 D=$OUT/exec_$S
 mkdir -p "$D"
+# How nvidia-smi names the GPU of each --gpu type (G4 is an RTX PRO 6000).
+case "$GPU" in G4) GPU_NAME="RTX PRO 6000" ;; *) GPU_NAME=$GPU ;; esac
 # A wrapper on PATH, since `timeout colab ...` would bypass a shell function.
 COLAB_BIN=$(command -v colab || echo "$HOME/.local/bin/colab")
 [ -x "$COLAB_BIN" ] || { echo "no colab CLI found"; exit 1; }
@@ -87,11 +89,11 @@ finish() { echo "$(date +%T) $1"; fetch "${2:-results_partial.tgz}"; timeout 120
 if ! timeout 120 colab sessions < /dev/null 2>&1 | grep -q "$S"; then
   for attempt in $(seq 1 "$NEW_ATTEMPTS"); do
     timeout 300 colab new -s "$S" --gpu "$GPU" < /dev/null > "$D/new.out" 2>&1; tail -n 1 "$D/new.out"
-    X "$D/mkdir.py" | grep -q "$GPU" && break
+    X "$D/mkdir.py" | grep -q "$GPU_NAME" && break
     sleep 120
   done
 fi
-X "$D/mkdir.py" | grep -q "$GPU" || { echo "$(date +%T) no $GPU session"; timeout 120 colab stop -s "$S" < /dev/null; exit 1; }
+X "$D/mkdir.py" | grep -q "$GPU_NAME" || { echo "$(date +%T) no $GPU session"; timeout 120 colab stop -s "$S" < /dev/null; exit 1; }
 echo "$(date +%T) session $S: $(X "$D/mkdir.py" | tr '\n' ' ')"
 for f in "$P/code.tgz" "$P/assets.tgz" "$HERE/colab_vm.sh"; do up "$f" "/content/w/$(basename "$f")" || finish "FAILED upload"; done
 up "$JOBS" /content/w/jobs.txt || finish "FAILED upload"
