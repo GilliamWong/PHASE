@@ -22,6 +22,12 @@ SMALL_META = AgentConfig(
     hidden_dims=(32, 32), num_qs=4, num_min_qs=2, bc_weight=1.0, bc_loss="mse", bc_weighting="meta",
     meta_hidden_dims=(16,),
 )
+SMALL_META_SHAPING = dataclasses.replace(SMALL_META, meta_shaping=True)
+
+
+def _potential(observations):
+    """A stand-in for PHASE's kernel potential: in (0, 1], highest at 0."""
+    return torch.exp(-0.1 * observations.square().sum(-1))
 
 
 def test_log_prob_matches_change_of_variables_reference():
@@ -322,8 +328,81 @@ def test_meta_gradient_matches_a_finite_difference():
     numeric = (objective(b0 + h) - objective(b0 - h)) / (2 * h)
     with torch.no_grad():
         bias.fill_(b0)
-    agent._update_allocator(batch, held_out)  # meta_lr = 0: fills the gradient only
+    agent._update_meta(batch, batch, held_out)  # meta_lr = 0: fills the gradient only
     np.testing.assert_allclose(-bias.grad.item(), numeric, rtol=1e-4, atol=1e-9)
+
+
+def test_learned_shaping_starts_as_fixed_shaping_at_the_initial_scale():
+    # Catches the learned scale entering F wrongly (e.g. scaling only one of
+    # Phi(s), Phi(s'), or starting away from shaping_scale_init), which
+    # would make the full meta version differ from PHASE at c = 0.2 before
+    # it has learned anything.
+    agent = RLPDAgent(5, 2, SMALL_META_SHAPING, torch.device("cpu"), potential=_potential)
+    batch = _mixed_buffer()
+    c = SMALL_META_SHAPING.shaping_scale_init
+    expected = (SMALL_META_SHAPING.discount * batch.masks * c * _potential(batch.next_observations)
+                - c * _potential(batch.observations))
+    with torch.no_grad():
+        torch.testing.assert_close(agent._shaping_reward(batch), expected)
+
+
+def test_shaping_meta_gradient_matches_a_finite_difference():
+    # Catches a shaping-scale gradient that does not pass through the virtual
+    # critic step and then the virtual actor step (e.g. detached targets, or
+    # an actor step that ignores the virtual critic): it must match the change
+    # in the critic's value after real gradient steps on copies of the critic
+    # and actor, with the same random draws for the critic targets.
+    config = dataclasses.replace(SMALL_META_SHAPING, meta_lr=0.0, meta_inner_lr=0.05)
+    agent = RLPDAgent(5, 2, config, torch.device("cpu"), potential=_potential).double()
+    batch = _mixed_buffer()
+    batch = type(batch)(*(field.double() for field in batch))
+    held_out = torch.randn(32, 5, dtype=torch.float64)
+    bias = agent.shaping_net[-1].bias
+
+    def objective(b):
+        with torch.no_grad():
+            bias.fill_(b)
+        critic, actor = copy.deepcopy(agent.critic), copy.deepcopy(agent.actor)
+        torch.manual_seed(1)
+        with torch.no_grad():
+            targets = agent._task_targets(batch) + agent._shaping_reward(batch)
+        td_loss = ((critic(batch.observations, batch.actions) - targets) ** 2).mean()
+        grads = torch.autograd.grad(td_loss, list(critic.parameters()))
+        with torch.no_grad():
+            for param, grad in zip(critic.parameters(), grads):
+                param -= config.meta_inner_lr * grad
+        weights = agent.bc_weights(batch)
+        mean, _ = actor(batch.observations)
+        loss = (config.bc_weight * (weights * ((torch.tanh(mean) - batch.actions) ** 2).sum(-1)).mean()
+                - critic(batch.observations, torch.tanh(mean)).mean())
+        grads = torch.autograd.grad(loss, list(actor.parameters()), allow_unused=True)
+        with torch.no_grad():
+            for param, grad in zip(actor.parameters(), grads):
+                if grad is not None:
+                    param -= config.meta_inner_lr * grad
+            return agent.critic(held_out, actor.mode(held_out)).mean().item()
+
+    b0, h = bias.item(), 1e-4
+    numeric = (objective(b0 + h) - objective(b0 - h)) / (2 * h)
+    with torch.no_grad():
+        bias.fill_(b0)
+    torch.manual_seed(1)
+    agent._update_meta(batch, batch, held_out)  # meta_lr = 0: fills the gradient only
+    assert numeric != 0
+    np.testing.assert_allclose(-bias.grad.item(), numeric, rtol=1e-4, atol=1e-9)
+
+
+def test_meta_shaping_needs_a_potential_to_train_but_not_to_load(tmp_path):
+    # Catches a meta-shaping agent training without shaping (silently plain
+    # meta-BC), and evaluation scripts failing to load its checkpoints.
+    agent = RLPDAgent(5, 2, SMALL_META_SHAPING, torch.device("cpu"))
+    batch = _mixed_buffer()
+    stacked = type(batch)(*(field[None] for field in batch))
+    with pytest.raises(ValueError, match="potential"):
+        agent.update(stacked, batch)
+    torch.save(agent.checkpoint(), tmp_path / "step.pt")
+    loaded = RLPDAgent.from_checkpoint(str(tmp_path / "step.pt"), torch.device("cpu"))
+    torch.testing.assert_close(loaded.shaping_net[-1].bias, agent.shaping_net[-1].bias)
 
 
 def test_meta_update_runs_and_reports_the_objective():
@@ -333,6 +412,10 @@ def test_meta_update_runs_and_reports_the_objective():
     stacked = type(batch)(*(field[None].expand(3, *field.shape) for field in batch))
     info = agent.update(stacked, batch)
     assert {"meta_objective", "bc_mean_weight", "bc_weight_std"} <= set(info)
+    shaped = RLPDAgent(5, 2, SMALL_META_SHAPING, torch.device("cpu"), potential=_potential)
+    info = shaped.update(stacked, batch)
+    assert {"meta_objective", "shaping_scale_mean", "shaping", "bc_mean_weight"} <= set(info)
+    assert all(torch.isfinite(v) for v in info.values())
     assert all(torch.isfinite(v) for v in info.values())
 
 
@@ -414,7 +497,9 @@ def test_slimmed_checkpoints_act_the_same_and_reject_missing_actor_weights(tmp_p
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU")
 @pytest.mark.parametrize(
-    "config", [SMALL, SMALL_QOIL, SMALL_AW, SMALL_META], ids=["rlpd", "qoil", "advantage_bc", "meta_bc"]
+    "config",
+    [SMALL, SMALL_QOIL, SMALL_AW, SMALL_META, SMALL_META_SHAPING],
+    ids=["rlpd", "qoil", "advantage_bc", "meta_bc", "meta_shaping"],
 )
 def test_cuda_graph_replay_matches_eager_updates(config):
     # Catches replays that do not really update: tensors captured by value,
@@ -427,8 +512,9 @@ def test_cuda_graph_replay_matches_eager_updates(config):
     buffer = _repeated_row_buffer(obs_dim, action_dim, 64, device, intervention=True)
 
     torch.manual_seed(0)
-    eager = RLPDAgent(obs_dim, action_dim, config, device)
-    graphed = RLPDAgent(obs_dim, action_dim, config, device)
+    potential = _potential if config.meta_shaping else None
+    eager = RLPDAgent(obs_dim, action_dim, config, device, potential=potential)
+    graphed = RLPDAgent(obs_dim, action_dim, config, device, potential=potential)
     graphed.load_state_dict(eager.state_dict())
 
     def step(agent):

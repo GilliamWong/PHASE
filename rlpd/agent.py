@@ -117,6 +117,21 @@ class AgentConfig:
     meta_lr: float = 3e-4
     meta_inner_lr: float = 3e-4
     meta_hidden_dims: Tuple[int, ...] = (64, 64)
+    # With bc_weighting="meta" and PHASE: also learn where and how strongly
+    # to shape. A second small network gives each state a shaping scale
+    # c(s) in (0, shaping_scale_max), starting at shaping_scale_init, and the
+    # potential becomes c(s) * Phi(s) (PHASE's kernel with --shaping_scale=1).
+    # A function of the state only is still a potential, so the optimal policy
+    # is unchanged. The meta step then also takes a virtual critic step on
+    # the shaped TD loss before the virtual actor step, which now includes the
+    # critic's Q as well as the weighted BC term, and the outer objective (the
+    # current critic's value of the updated actor) trains both networks. The
+    # shaped critic can grade actions because potential shaping shifts every
+    # action's value at a state by the same Phi(s), so no task-only critic is
+    # needed. The allocator also sees Phi(s) and each row's PHASE label.
+    meta_shaping: bool = False
+    shaping_scale_max: float = 1.0
+    shaping_scale_init: float = 0.2
 
 
 def _tanh_gaussian_log_prob(
@@ -224,6 +239,20 @@ def _critic_mlp(in_dim: int, hidden_dims: Sequence[int], layer_norm: bool) -> nn
     return nn.Sequential(*layers)
 
 
+def _meta_network(in_dim: int, hidden_dims: Sequence[int], initial_fraction: float) -> nn.Sequential:
+    """A ReLU MLP to one logit, whose sigmoid is initial_fraction for every
+    input at first (zero last-layer weights); the meta-learned BC weights and
+    shaping scales are a maximum times that sigmoid."""
+    layers, width = [], in_dim
+    for hidden in hidden_dims:
+        layers += [nn.Linear(width, hidden), nn.ReLU()]
+        width = hidden
+    last = nn.Linear(width, 1)
+    nn.init.zeros_(last.weight)
+    nn.init.constant_(last.bias, math.log(initial_fraction / (1.0 - initial_fraction)))
+    return nn.Sequential(*layers, last)
+
+
 class EnsembleCritic(nn.Module):
     """num_qs independent Q(s, a) networks, evaluated together.
 
@@ -287,10 +316,14 @@ class RLPDAgent(nn.Module):
         config: AgentConfig,
         device: torch.device,
         shaping: Optional[Callable[[torch.Tensor, torch.Tensor, torch.Tensor], torch.Tensor]] = None,
+        potential: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
     ):
         """shaping, if given, maps (observations, next_observations, masks)
         to a shaping reward added to the task reward in the critic targets
-        (PHASE's F). It must be graph-safe, like the rest of update()."""
+        (PHASE's F). With meta_shaping, potential maps observations to PHASE's
+        Phi(s) instead, and the agent forms F from its learned scale. Both
+        must be graph-safe, like the rest of update(). Neither is needed to
+        act, so from_checkpoint passes neither."""
         super().__init__()
         if not np.float32(1.0 - config.bc_action_eps) < 1.0:
             # 1 - eps would round to 1 in float32, making BC's log-density
@@ -304,9 +337,16 @@ class RLPDAgent(nn.Module):
             raise ValueError(f"unknown bc_eligibility {config.bc_eligibility!r}; use 'interventions' or 'labels'")
         if config.bc_temperature <= 0 or config.bc_weight_max <= 0:
             raise ValueError("bc_temperature and bc_weight_max must be positive")
+        if config.meta_shaping:
+            if config.bc_weighting != "meta" or config.optimistic_critic or shaping is not None:
+                raise ValueError("meta_shaping needs bc_weighting='meta', no optimistic critic, "
+                                 "and a potential instead of a fixed shaping")
+            if not 0 < config.shaping_scale_init < config.shaping_scale_max:
+                raise ValueError("meta_shaping needs 0 < shaping_scale_init < shaping_scale_max")
         self.config = config
         self.device = device
         self.shaping = shaping
+        self.potential = potential
         self.obs_dim = obs_dim
         self.action_dim = action_dim
         self.target_entropy = (
@@ -328,17 +368,18 @@ class RLPDAgent(nn.Module):
             else None
         )
         self.log_temp = nn.Parameter(torch.tensor(math.log(config.init_temperature)))
-        self.allocator = None
+        self.allocator = self.shaping_net = None
         if config.bc_weighting == "meta":
-            layers, width = [], obs_dim + action_dim + 2
-            for hidden in config.meta_hidden_dims:
-                layers += [nn.Linear(width, hidden), nn.ReLU()]
-                width = hidden
-            last = nn.Linear(width, 1)
+            # Inputs: state, human action, the advantage's mean and spread over
+            # the critics, and with meta_shaping also Phi(s) and the PHASE label.
+            width = obs_dim + action_dim + 2 + (2 if config.meta_shaping else 0)
             # Weight bc_weight_max * sigmoid(z): start at exactly 1 everywhere.
-            nn.init.zeros_(last.weight)
-            nn.init.constant_(last.bias, -math.log(config.bc_weight_max - 1.0))
-            self.allocator = nn.Sequential(*layers, last)
+            self.allocator = _meta_network(width, config.meta_hidden_dims, 1.0 / config.bc_weight_max)
+        if config.meta_shaping:
+            # Inputs: state and Phi(s). Scale shaping_scale_max * sigmoid(z).
+            self.shaping_net = _meta_network(
+                obs_dim + 1, config.meta_hidden_dims, config.shaping_scale_init / config.shaping_scale_max
+            )
         self.to(device)
 
         # capturable keeps Adam's step count on the GPU, so steps can be
@@ -356,7 +397,10 @@ class RLPDAgent(nn.Module):
         if self.allocator is not None:
             if config.bc_weight_max <= 1.0:
                 raise ValueError("bc_weighting='meta' needs bc_weight_max > 1 (weights start at 1)")
-            self.allocator_optimizer = adam(self.allocator.parameters(), lr=config.meta_lr)
+            meta_params = list(self.allocator.parameters())
+            if self.shaping_net is not None:
+                meta_params += list(self.shaping_net.parameters())
+            self.allocator_optimizer = adam(meta_params, lr=config.meta_lr)
 
     @classmethod
     def from_checkpoint(cls, path: str, device: torch.device) -> "RLPDAgent":
@@ -403,18 +447,23 @@ class RLPDAgent(nn.Module):
         """
         if self.config.bc_weight > 0 and bc_batch is None:
             raise ValueError("bc_weight > 0 needs a bc_batch")
+        if self.shaping_net is not None and self.potential is None:
+            raise ValueError("meta_shaping needs the agent built with a potential")
         for i in range(batch.rewards.shape[0]):
             minibatch = Batch(*(field[i] for field in batch))
             critic_info = self._update_critic(minibatch)
         meta_info = {}
         if self.allocator is not None:
             # Held-out states: the first minibatch, when there are several.
-            meta_info = self._update_allocator(bc_batch, batch.observations[0])
+            meta_info = self._update_meta(minibatch, bc_batch, batch.observations[0])
         actor_info = self._update_actor(minibatch.observations, bc_batch)
         temp_info = self._update_temperature(actor_info["entropy"])
         return {**critic_info, **meta_info, **actor_info, **temp_info}
 
-    def _update_critic(self, batch: Batch) -> Dict[str, torch.Tensor]:
+    def _task_targets(self, batch: Batch) -> torch.Tensor:
+        """r + gamma * mask * (the min over a random subset of target-critic
+        members at a sampled next action), without shaping or bonus; no
+        gradient."""
         config = self.config
         with torch.no_grad():
             next_actions, next_log_probs = self.actor.sample(batch.next_observations)
@@ -425,15 +474,39 @@ class RLPDAgent(nn.Module):
                 members = members[: config.num_min_qs]
             next_q = self.target_critic(batch.next_observations, next_actions, members)
             next_q = next_q.min(dim=0).values
-            rewards = batch.rewards
-            if self.shaping is not None:
-                shaping = self.shaping(batch.observations, batch.next_observations, batch.masks)
-                rewards = rewards + shaping
-            target_q = rewards + config.discount * batch.masks * next_q
+            target_q = batch.rewards + config.discount * batch.masks * next_q
             if config.backup_entropy:
                 target_q -= (
                     config.discount * batch.masks * self.log_temp.exp() * next_log_probs
                 )
+        return target_q
+
+    def _shaping_scales(self, observations: torch.Tensor, potentials: torch.Tensor) -> torch.Tensor:
+        """meta_shaping's scale c(s) of each state, with gradient to the network."""
+        inputs = torch.cat([observations, potentials[:, None]], dim=-1)
+        return self.config.shaping_scale_max * torch.sigmoid(self.shaping_net(inputs).squeeze(-1))
+
+    def _shaping_reward(self, batch: Batch) -> Optional[torch.Tensor]:
+        """PHASE's F(s, s') = gamma * mask * Phi(s') - Phi(s) for each row, with
+        Phi scaled by the learned c(s) under meta_shaping (with gradient to
+        it); None without shaping."""
+        if self.shaping_net is None:
+            if self.shaping is None:
+                return None
+            return self.shaping(batch.observations, batch.next_observations, batch.masks)
+        states = torch.cat([batch.observations, batch.next_observations])
+        raw = self.potential(states)
+        scaled = self._shaping_scales(states, raw) * raw
+        potential, next_potential = scaled.split(len(batch.observations))
+        return self.config.discount * batch.masks * next_potential - potential
+
+    def _update_critic(self, batch: Batch) -> Dict[str, torch.Tensor]:
+        config = self.config
+        target_q = self._task_targets(batch)
+        with torch.no_grad():
+            shaping = self._shaping_reward(batch)
+            if shaping is not None:
+                target_q = target_q + shaping
             bonus = config.bonus * batch.interventions
             if self.optimistic_critic is None:
                 # Without decoupling the bonus goes into the single critic and
@@ -451,7 +524,7 @@ class RLPDAgent(nn.Module):
             # current intervention rate; this is their actual share of batches.
             "batch_intervention_fraction": batch.interventions.mean(),
         }
-        if self.shaping is not None:
+        if shaping is not None:
             info["shaping"] = shaping.mean()
             info["shaping_abs"] = shaping.abs().mean()
         loss = critic_loss
@@ -529,33 +602,61 @@ class RLPDAgent(nn.Module):
     def _allocator_weights(self, bc_batch: Batch) -> torch.Tensor:
         """The allocator's weight for each row, with gradient to its weights."""
         advantages = self._advantages(bc_batch)
-        inputs = torch.cat(
-            [bc_batch.observations, bc_batch.actions, advantages.mean(0)[:, None], advantages.std(0)[:, None]],
-            dim=-1,
-        )
-        return self.config.bc_weight_max * torch.sigmoid(self.allocator(inputs).squeeze(-1))
+        inputs = [bc_batch.observations, bc_batch.actions, advantages.mean(0)[:, None], advantages.std(0)[:, None]]
+        if self.shaping_net is not None:
+            # Where PHASE would clone or shape: closeness to the shaping
+            # support, and the row's recovery label.
+            inputs += [self.potential(bc_batch.observations)[:, None], bc_batch.bc[:, None]]
+        logits = self.allocator(torch.cat(inputs, dim=-1)).squeeze(-1)
+        return self.config.bc_weight_max * torch.sigmoid(logits)
 
-    def _update_allocator(self, bc_batch: Batch, held_out: torch.Tensor) -> Dict[str, torch.Tensor]:
-        """One meta-gradient step on the allocator (see AgentConfig)."""
+    def _update_meta(self, batch: Batch, bc_batch: Batch, held_out: torch.Tensor) -> Dict[str, torch.Tensor]:
+        """One meta-gradient step on the allocator, and under meta_shaping on
+        the shaping-scale network (see AgentConfig). batch is the critic
+        minibatch the actor trains on; held_out are other states."""
+        config = self.config
         critic = self._critics()[-1]
-        critic.requires_grad_(False)
-        params = dict(self.actor.named_parameters())
+        actor_params = dict(self.actor.named_parameters())
         weights = self._eligible(bc_batch) * self._allocator_weights(bc_batch)
-        mean, std = torch.func.functional_call(self.actor, params, (bc_batch.observations,))
-        per_sample = _bc_per_sample(self.config, mean, std, bc_batch.actions)
-        inner = self.config.bc_weight * (weights * per_sample).mean()
-        grads = torch.autograd.grad(inner, list(params.values()), create_graph=True, allow_unused=True)
-        virtual = {
-            name: param if grad is None else param - self.config.meta_inner_lr * grad
-            for (name, param), grad in zip(params.items(), grads)
+        mean, std = torch.func.functional_call(self.actor, actor_params, (bc_batch.observations,))
+        inner = config.bc_weight * (weights * _bc_per_sample(config, mean, std, bc_batch.actions)).mean()
+        info = {}
+        if self.shaping_net is None:
+            critic.requires_grad_(False)
+        else:
+            # A virtual critic step on the shaped TD loss, so the shaping
+            # scales reach the objective through the critic the actor follows.
+            critic_params = dict(critic.named_parameters())
+            targets = self._task_targets(batch) + self._shaping_reward(batch)
+            qs = torch.func.functional_call(critic, critic_params, (batch.observations, batch.actions))
+            td_loss = ((qs - targets) ** 2).mean()
+            critic_grads = torch.autograd.grad(td_loss, list(critic_params.values()), create_graph=True)
+            virtual_critic = {
+                name: param - config.meta_inner_lr * grad
+                for (name, param), grad in zip(critic_params.items(), critic_grads)
+            }
+            policy_mean, _ = torch.func.functional_call(self.actor, actor_params, (batch.observations,))
+            virtual_q = torch.func.functional_call(
+                critic, virtual_critic, (batch.observations, torch.tanh(policy_mean))
+            )
+            inner = inner - virtual_q.mean()
+            with torch.no_grad():
+                scales = self._shaping_scales(batch.observations, self.potential(batch.observations))
+            info.update(shaping_scale_mean=scales.mean(), shaping_scale_std=scales.std())
+        grads = torch.autograd.grad(inner, list(actor_params.values()), create_graph=True, allow_unused=True)
+        virtual_actor = {
+            name: param if grad is None else param - config.meta_inner_lr * grad
+            for (name, param), grad in zip(actor_params.items(), grads)
         }
-        virtual_mean, _ = torch.func.functional_call(self.actor, virtual, (held_out,))
+        virtual_mean, _ = torch.func.functional_call(self.actor, virtual_actor, (held_out,))
         objective = critic(held_out, torch.tanh(virtual_mean)).mean()
+        meta_params = [p for group in self.allocator_optimizer.param_groups for p in group["params"]]
         self.allocator_optimizer.zero_grad(set_to_none=False)
-        (-objective).backward(inputs=list(self.allocator.parameters()))
+        # inputs= leaves the critic's and actor's own gradients untouched.
+        (-objective).backward(inputs=meta_params)
         self.allocator_optimizer.step()
         critic.requires_grad_(True)
-        return {"meta_objective": objective.detach()}
+        return {"meta_objective": objective.detach(), **info}
 
     def bc_weights(self, bc_batch: Batch) -> torch.Tensor:
         """Each row's weight in the BC term (see AgentConfig.bc_weighting)."""

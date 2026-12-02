@@ -302,6 +302,22 @@ mean action on held-out states (the first critic minibatch); logged as
 targets, it cannot raise that value by changing them; it learns which human
 actions are worth imitating for the critic's judgment of the policy.
 
+`--meta_shaping` (with `--bc_weighting=meta --phase --shaping_scale=1`) also
+learns where and how strongly to shape: full PHASE with both choices learned.
+A second small network gives each state a scale c(s) in (0,
+`--shaping_scale_max`), starting at `--shaping_scale_init` (0.2, the value
+tuned by hand), and the potential becomes c(s) * Phi(s). It depends on the
+state only, so it is still a potential and keeps the optimal policy. The meta
+step first takes a virtual critic step on the shaped TD loss, then a virtual
+actor step on that critic's Q plus the weighted BC, and the outer objective is
+the current critic's value of the result; it trains both networks. No
+task-only critic is needed: potential shaping shifts every action's value at a
+state by the same Phi(s), so the shaped critic ranks actions as a task critic
+would. The allocator also sees Phi(s) and the row's PHASE label, so it can
+learn PHASE's clone-far, shape-near split instead of having it imposed. Logged
+as `training/shaping_scale_mean` and `_std` (over the critic minibatch's
+states). The extra virtual critic step costs about a third more compute.
+
 ## Running on Colab
 
 `scripts/colab_driver.sh` runs a job list on a Colab GPU VM through the

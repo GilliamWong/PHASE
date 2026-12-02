@@ -175,6 +175,11 @@ def main():
     if agent_config.bc_eligibility == "labels" and not phase_config.phase:
         # Without PHASE no row is BC-labeled, so nothing would be cloned.
         raise ValueError("--bc_eligibility=labels needs --phase")
+    if agent_config.meta_shaping and not (phase_config.phase and phase_config.shaping_scale == 1.0):
+        # The learned scale multiplies PHASE's potential, so without PHASE
+        # there is nothing to shape, and another --shaping_scale would
+        # silently rescale its range and starting value.
+        raise ValueError("--meta_shaping needs --phase and --shaping_scale=1")
     if phase_config.phase and (config.offline_ratio == 0 or config.demos_as_interventions):
         # PHASE's feature scales, epsilon and D_good start from the demos,
         # which it uses as RLPD does: in the batches, not cloned.
@@ -277,9 +282,13 @@ def main():
             },
             0,
         )
-    agent = RLPDAgent(
-        obs_dim, action_dim, agent_config, device, shaping=phase.shaping if phase else None
-    )
+    if agent_config.meta_shaping:
+        # The agent forms F from PHASE's potential and its learned scale.
+        agent = RLPDAgent(obs_dim, action_dim, agent_config, device, potential=phase.potential)
+    else:
+        agent = RLPDAgent(
+            obs_dim, action_dim, agent_config, device, shaping=phase.shaping if phase else None
+        )
     # Q-OIL's D_int: the intervention transitions, sampled for the BC term.
     # PHASE and advantage-weighted BC instead clone rows of the actor's own
     # minibatch: PHASE's labeled ones, or every intervention, weighted.
