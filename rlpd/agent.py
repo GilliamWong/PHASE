@@ -43,6 +43,12 @@ class AgentConfig:
     num_qs: int = 10  # critic ensemble size
     num_min_qs: Optional[int] = 2  # members in each target's min; None uses all
     critic_layer_norm: bool = True
+    # Run the critic ensemble's members side by side on their own CUDA streams
+    # (about 2.3x faster updates for one run on an idle GPU) instead of one
+    # after another. Off by default: several runs sharing a Colab L4 crashed
+    # with illegal memory accesses inside the graphed update, and the streams
+    # are the main suspect. The Q-values are the same either way.
+    critic_parallel_streams: bool = False
     init_temperature: float = 1.0
     target_entropy: Optional[float] = None  # None means -action_dim / 2
     # Off for sparse rewards, as RLPD does for Adroit: with it on, the entropy
@@ -101,6 +107,10 @@ class AgentConfig:
     # cloning every intervention and only its allocation between actions
     # differs (a matched-amount control).
     bc_normalize_weights: bool = False
+    # Which rows advantage or meta weighting may clone: "interventions" (every
+    # human action) or "labels" (the rows with bc = 1, i.e. PHASE's recovery
+    # actions, so the critic can only veto or boost those).
+    bc_eligibility: str = "interventions"
     # bc_weighting="meta": a small network (the allocator) gives each
     # intervention row its BC weight, in (0, bc_weight_max) and about 1 at
     # first, from the state, the human action and the critic ensemble's
@@ -229,9 +239,10 @@ def _side_streams(device: torch.device, count: int) -> Tuple[torch.cuda.Stream, 
 class EnsembleCritic(nn.Module):
     """num_qs independent Q(s, a) networks.
 
-    On a GPU each critic runs on its own CUDA stream. The networks are small,
-    so running them one after another leaves most of the GPU idle; side by
-    side, the full update is about 2.3x faster.
+    With parallel_streams, on a GPU each critic runs on its own CUDA stream.
+    The networks are small, so running them one after another leaves most of
+    an otherwise idle GPU unused; side by side, the full update is about 2.3x
+    faster. (See AgentConfig.critic_parallel_streams for why it is optional.)
     """
 
     def __init__(
@@ -241,8 +252,10 @@ class EnsembleCritic(nn.Module):
         hidden_dims: Sequence[int],
         num_qs: int,
         layer_norm: bool,
+        parallel_streams: bool = False,
     ):
         super().__init__()
+        self.parallel_streams = parallel_streams
         self.critics = nn.ModuleList(
             _critic_mlp(obs_dim + action_dim, hidden_dims, layer_norm) for _ in range(num_qs)
         )
@@ -259,7 +272,7 @@ class EnsembleCritic(nn.Module):
         them are still computed.
         """
         x = torch.cat([observations, actions], dim=-1)
-        if x.is_cuda:
+        if x.is_cuda and self.parallel_streams:
             outputs = self._run_on_parallel_streams(x)
         else:
             outputs = [critic(x) for critic in self.critics]
@@ -307,6 +320,8 @@ class RLPDAgent(nn.Module):
             raise ValueError(f"unknown bc_loss {config.bc_loss!r}; use 'log_prob' or 'mse'")
         if config.bc_weighting not in ("label", "advantage", "meta"):
             raise ValueError(f"unknown bc_weighting {config.bc_weighting!r}; use 'label', 'advantage' or 'meta'")
+        if config.bc_eligibility not in ("interventions", "labels"):
+            raise ValueError(f"unknown bc_eligibility {config.bc_eligibility!r}; use 'interventions' or 'labels'")
         if config.bc_temperature <= 0 or config.bc_weight_max <= 0:
             raise ValueError("bc_temperature and bc_weight_max must be positive")
         self.config = config
@@ -320,14 +335,16 @@ class RLPDAgent(nn.Module):
 
         self.actor = Actor(obs_dim, action_dim, config.hidden_dims)
         self.critic = EnsembleCritic(
-            obs_dim, action_dim, config.hidden_dims, config.num_qs, config.critic_layer_norm
+            obs_dim, action_dim, config.hidden_dims, config.num_qs, config.critic_layer_norm,
+            config.critic_parallel_streams,
         )
         self.target_critic = copy.deepcopy(self.critic).requires_grad_(False)
         # Q-OIL's optimistic critic. Its targets come from the task critic's
         # target network, so it has no target network of its own.
         self.optimistic_critic = (
             EnsembleCritic(
-                obs_dim, action_dim, config.hidden_dims, config.num_qs, config.critic_layer_norm
+                obs_dim, action_dim, config.hidden_dims, config.num_qs, config.critic_layer_norm,
+                config.critic_parallel_streams,
             )
             if config.optimistic_critic
             else None
@@ -523,6 +540,10 @@ class RLPDAgent(nn.Module):
                 observations, self.actor.mode(observations)
             )
 
+    def _eligible(self, bc_batch: Batch) -> torch.Tensor:
+        """1 on the rows advantage or meta weighting may clone, else 0."""
+        return bc_batch.interventions if self.config.bc_eligibility == "interventions" else bc_batch.bc
+
     def _allocator_weights(self, bc_batch: Batch) -> torch.Tensor:
         """The allocator's weight for each row, with gradient to its weights."""
         advantages = self._advantages(bc_batch)
@@ -537,7 +558,7 @@ class RLPDAgent(nn.Module):
         critic = self._critics()[-1]
         critic.requires_grad_(False)
         params = dict(self.actor.named_parameters())
-        weights = bc_batch.interventions * self._allocator_weights(bc_batch)
+        weights = self._eligible(bc_batch) * self._allocator_weights(bc_batch)
         mean, std = torch.func.functional_call(self.actor, params, (bc_batch.observations,))
         per_sample = _bc_per_sample(self.config, mean, std, bc_batch.actions)
         inner = self.config.bc_weight * (weights * per_sample).mean()
@@ -560,15 +581,16 @@ class RLPDAgent(nn.Module):
             return bc_batch.bc
         if self.config.bc_weighting == "meta":
             with torch.no_grad():
-                return bc_batch.interventions * self._allocator_weights(bc_batch)
+                return self._eligible(bc_batch) * self._allocator_weights(bc_batch)
         with torch.no_grad():
             advantages = self._advantages(bc_batch)
             pessimistic = advantages.mean(dim=0) - self.config.bc_agreement_k * advantages.std(dim=0)
-            weights = bc_batch.interventions * torch.exp(pessimistic / self.config.bc_temperature).clamp(
+            eligible = self._eligible(bc_batch)
+            weights = eligible * torch.exp(pessimistic / self.config.bc_temperature).clamp(
                 max=self.config.bc_weight_max
             )
             if self.config.bc_normalize_weights:
-                mean_weight = weights.sum() / bc_batch.interventions.sum().clamp(min=1)
+                mean_weight = weights.sum() / eligible.sum().clamp(min=1)
                 weights = weights / mean_weight.clamp(min=1e-6)
         return weights
 
@@ -596,7 +618,7 @@ class RLPDAgent(nn.Module):
             if self.config.bc_weighting == "label":
                 info["batch_bc_fraction"] = bc_batch.bc.mean()
             else:
-                flags = bc_batch.interventions
+                flags = self._eligible(bc_batch)
                 weights = self.bc_weights(bc_batch)
                 num_flagged = flags.sum().clamp(min=1)
                 mean_weight = weights.sum() / num_flagged

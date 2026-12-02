@@ -172,6 +172,9 @@ def main():
     if learns_from_interventions and not human_config.corrector:
         # Without interventions these would silently train plain RLPD.
         raise ValueError("--bonus, --bc_weight, --optimistic_critic and --phase need --corrector")
+    if agent_config.bc_eligibility == "labels" and not phase_config.phase:
+        # Without PHASE no row is BC-labeled, so nothing would be cloned.
+        raise ValueError("--bc_eligibility=labels needs --phase")
     if phase_config.phase and (config.offline_ratio == 0 or config.demos_as_interventions):
         # PHASE's feature scales, epsilon and D_good start from the demos,
         # which it uses as RLPD does: in the batches, not cloned.

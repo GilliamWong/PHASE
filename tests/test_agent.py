@@ -104,7 +104,7 @@ def test_parallel_streams_match_running_critics_one_by_one():
     # Catches missing stream synchronization: Q-values or gradients read
     # before a critic's stream has finished writing them.
     torch.manual_seed(0)
-    critic = EnsembleCritic(5, 2, (64, 64), num_qs=4, layer_norm=True).cuda()
+    critic = EnsembleCritic(5, 2, (64, 64), num_qs=4, layer_norm=True, parallel_streams=True).cuda()
     obs, actions = torch.randn(32, 5, device="cuda"), torch.randn(32, 2, device="cuda")
 
     parallel_q = critic(obs, actions)
@@ -315,6 +315,32 @@ def test_meta_update_runs_and_reports_the_objective():
     info = agent.update(stacked, batch)
     assert {"meta_objective", "bc_mean_weight", "bc_weight_std"} <= set(info)
     assert all(torch.isfinite(v) for v in info.values())
+
+
+def test_label_eligibility_restricts_advantage_weights_to_bc_labels():
+    # Catches advantage weighting cloning human actions that PHASE did not
+    # label as recovery, when told to stay within the labels.
+    config = dataclasses.replace(SMALL_AW, bc_eligibility="labels")
+    agent = RLPDAgent(5, 2, config, torch.device("cpu"))
+    buffer = TransitionBuffer(5, 2, 16, torch.device("cpu"))
+    rng = np.random.default_rng(0)
+    rows = [buffer.add(rng.normal(size=5), rng.uniform(-1, 1, 2), 0.0, 1.0, rng.normal(size=5), intervention=True)
+            for _ in range(16)]
+    buffer.set_bc(rows[:5])
+    weights = agent.bc_weights(buffer.split(buffer.rows)).numpy()
+    assert (weights[:5] > 0).all() and (weights[5:] == 0).all()
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU")
+def test_sequential_and_parallel_critics_give_the_same_values():
+    # Catches the crash workaround (critic_parallel_streams=False) changing
+    # the Q-values, which would make its runs incomparable with earlier ones.
+    torch.manual_seed(0)
+    parallel = EnsembleCritic(5, 2, (64, 64), num_qs=4, layer_norm=True, parallel_streams=True).cuda()
+    sequential = copy.deepcopy(parallel)
+    sequential.parallel_streams = False
+    obs, actions = torch.randn(32, 5, device="cuda"), torch.randn(32, 2, device="cuda")
+    torch.testing.assert_close(sequential(obs, actions), parallel(obs, actions), rtol=0, atol=0)
 
 
 def test_label_weighting_keeps_the_bc_column():

@@ -287,6 +287,10 @@ rescales them to average 1 over the intervention rows, a matched-amount
 control that only changes which actions get the BC. `training/bc_weight_std`
 logs the weights' spread over those rows.
 
+`--bc_eligibility=labels` (with `--phase`) restricts advantage or meta
+weighting to PHASE's BC-labeled (recovery) actions instead of every human
+action, so the critic can only veto or boost the actions PHASE would clone.
+
 `--bc_weighting=meta` learns the weights instead. A small network (the
 allocator, `--meta_hidden_dims`) maps each intervention row's state, human
 action and the critic ensemble's advantage of it (mean and spread) to a
@@ -416,6 +420,13 @@ configuration.
 | `scripts/aggregate_runs.py` | One row per experiment (all seeds of a run name): success averaged over training, from the 100-episode checkpoint re-evaluation when present, with a 95% CI over seeds. `python -m scripts.aggregate_runs "runs/f10_*"` |
 | `scripts/imitation_analysis.py` | At the states where the human acted (from a run's saved buffer), how far each checkpoint's mean action is from the corrector's and from a converged expert's: closer to the corrector than to the expert means imitation. `python -m scripts.imitation_analysis runs/<glob> --expert <checkpoint>` |
 | `scripts/summarize_runs.py` | One row per run from its TensorBoard logs: success averaged over training (Q-OIL's Fig. 10 metric), steps to 80% success, intervention share, critic gap and actor gradient norms. Compare runs with the same `--max_steps` and `--eval_interval`. `python -m scripts.summarize_runs runs/pilot_*` |
+
+The critic ensemble's members run one after another by default.
+`--critic_parallel_streams` runs them on separate CUDA streams, about 2.3x
+faster updates for a single run on an idle GPU, with the same Q-values; it was
+the default until several runs sharing a Colab L4 (driver 580, torch 2.14.1)
+crashed with illegal memory accesses inside the graphed update, and the
+streams are the main suspect.
 
 ### The CUDA graph, and what it means for new losses
 
