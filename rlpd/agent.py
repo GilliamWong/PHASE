@@ -130,6 +130,13 @@ class AgentConfig:
     # action's value at a state by the same Phi(s), so no task-only critic is
     # needed. The allocator also sees Phi(s) and each row's PHASE label.
     meta_shaping: bool = False
+    # With meta_shaping: whether the networks get PHASE's hints, i.e. the
+    # allocator Phi(s) and each row's PHASE label, and the shaping network
+    # Phi(s). Without them both see only what plain meta-BC sees (the state,
+    # and for the allocator the human action and its advantages); with
+    # --shape_all_interventions nothing from the rule or D_good then reaches
+    # training, and the split is left entirely to the meta-gradient.
+    meta_hints: bool = True
     shaping_scale_max: float = 1.0
     shaping_scale_init: float = 0.2
 
@@ -371,14 +378,17 @@ class RLPDAgent(nn.Module):
         self.allocator = self.shaping_net = None
         if config.bc_weighting == "meta":
             # Inputs: state, human action, the advantage's mean and spread over
-            # the critics, and with meta_shaping also Phi(s) and the PHASE label.
-            width = obs_dim + action_dim + 2 + (2 if config.meta_shaping else 0)
+            # the critics, and with PHASE's hints also Phi(s) and the label.
+            hinted = config.meta_shaping and config.meta_hints
+            width = obs_dim + action_dim + 2 + (2 if hinted else 0)
             # Weight bc_weight_max * sigmoid(z): start at exactly 1 everywhere.
             self.allocator = _meta_network(width, config.meta_hidden_dims, 1.0 / config.bc_weight_max)
         if config.meta_shaping:
-            # Inputs: state and Phi(s). Scale shaping_scale_max * sigmoid(z).
+            # Inputs: state, and Phi(s) with hints. Scale shaping_scale_max * sigmoid(z).
             self.shaping_net = _meta_network(
-                obs_dim + 1, config.meta_hidden_dims, config.shaping_scale_init / config.shaping_scale_max
+                obs_dim + (1 if config.meta_hints else 0),
+                config.meta_hidden_dims,
+                config.shaping_scale_init / config.shaping_scale_max,
             )
         self.to(device)
 
@@ -483,7 +493,7 @@ class RLPDAgent(nn.Module):
 
     def _shaping_scales(self, observations: torch.Tensor, potentials: torch.Tensor) -> torch.Tensor:
         """meta_shaping's scale c(s) of each state, with gradient to the network."""
-        inputs = torch.cat([observations, potentials[:, None]], dim=-1)
+        inputs = torch.cat([observations, potentials[:, None]], dim=-1) if self.config.meta_hints else observations
         return self.config.shaping_scale_max * torch.sigmoid(self.shaping_net(inputs).squeeze(-1))
 
     def _shaping_reward(self, batch: Batch) -> Optional[torch.Tensor]:
@@ -603,7 +613,7 @@ class RLPDAgent(nn.Module):
         """The allocator's weight for each row, with gradient to its weights."""
         advantages = self._advantages(bc_batch)
         inputs = [bc_batch.observations, bc_batch.actions, advantages.mean(0)[:, None], advantages.std(0)[:, None]]
-        if self.shaping_net is not None:
+        if self.shaping_net is not None and self.config.meta_hints:
             # Where PHASE would clone or shape: closeness to the shaping
             # support, and the row's recovery label.
             inputs += [self.potential(bc_batch.observations)[:, None], bc_batch.bc[:, None]]

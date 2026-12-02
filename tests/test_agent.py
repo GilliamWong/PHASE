@@ -392,6 +392,27 @@ def test_shaping_meta_gradient_matches_a_finite_difference():
     np.testing.assert_allclose(-bias.grad.item(), numeric, rtol=1e-4, atol=1e-9)
 
 
+def test_without_hints_the_networks_ignore_phase_labels_and_potential():
+    # Catches the no-hint arm still reading PHASE's label or Phi(s), which
+    # would hand it the rule's split it is meant to find by itself.
+    config = dataclasses.replace(SMALL_META_SHAPING, meta_hints=False)
+    torch.manual_seed(0)
+    agent = RLPDAgent(5, 2, config, torch.device("cpu"), potential=_potential)
+    for net in (agent.allocator, agent.shaping_net):  # move off the uniform start
+        with torch.no_grad():
+            net[-1].weight.normal_()
+    batch = _mixed_buffer()
+    relabeled = batch._replace(bc=1 - batch.bc)
+    weights = agent.bc_weights(batch)
+    assert weights.std() > 0
+    torch.testing.assert_close(agent.bc_weights(relabeled), weights)
+    agent.potential = lambda observations: torch.zeros(len(observations))
+    torch.testing.assert_close(agent.bc_weights(batch), weights)
+    with torch.no_grad():
+        scales = agent._shaping_scales(batch.observations, torch.rand(len(batch.observations)))
+        torch.testing.assert_close(agent._shaping_scales(batch.observations, torch.zeros(len(batch.observations))), scales)
+
+
 def test_meta_shaping_needs_a_potential_to_train_but_not_to_load(tmp_path):
     # Catches a meta-shaping agent training without shaping (silently plain
     # meta-BC), and evaluation scripts failing to load its checkpoints.
