@@ -1,5 +1,6 @@
 """Checks the RLPD agent's math, its Q-OIL options and its CUDA-graph update."""
 
+import copy
 import dataclasses
 
 import numpy as np
@@ -16,6 +17,10 @@ SMALL_QOIL = AgentConfig(
 )
 SMALL_AW = AgentConfig(
     hidden_dims=(32, 32), num_qs=4, num_min_qs=2, bc_weight=1.0, bc_loss="mse", bc_weighting="advantage"
+)
+SMALL_META = AgentConfig(
+    hidden_dims=(32, 32), num_qs=4, num_min_qs=2, bc_weight=1.0, bc_loss="mse", bc_weighting="meta",
+    meta_hidden_dims=(16,),
 )
 
 
@@ -249,6 +254,69 @@ def test_normalized_advantage_weights_average_one_over_interventions():
     np.testing.assert_array_equal(np.argsort(unnormalized.bc_weights(batch).numpy()[flags]), np.argsort(weights[flags]))
 
 
+def _mixed_buffer(num_rows=64, seed=0):
+    buffer = TransitionBuffer(5, 2, num_rows, torch.device("cpu"))
+    rng = np.random.default_rng(seed)
+    for i in range(num_rows):
+        buffer.add(rng.normal(size=5), rng.uniform(-1, 1, 2), 0.0, 1.0, rng.normal(size=5), intervention=i % 2 == 0)
+    return buffer.split(buffer.rows)
+
+
+def test_allocator_weights_start_at_one_on_interventions_only():
+    # Catches an allocator that starts away from uniform BC (so the meta
+    # version would differ from BC-all before learning anything) or weights
+    # reaching rows that are not interventions.
+    agent = RLPDAgent(5, 2, SMALL_META, torch.device("cpu"))
+    weights = agent.bc_weights(_mixed_buffer()).numpy()
+    np.testing.assert_allclose(weights[::2], 1.0, rtol=1e-6)
+    assert (weights[1::2] == 0).all()
+
+
+def test_meta_gradient_matches_a_finite_difference():
+    # Catches a meta-gradient that does not differentiate through the
+    # virtual actor step (e.g. a detached BC gradient) or evaluates the wrong
+    # states: the allocator's gradient must match the change in the critic's
+    # value after a real gradient step on a copy of the actor.
+    torch.manual_seed(0)
+    config = dataclasses.replace(SMALL_META, meta_lr=0.0, meta_inner_lr=0.05)
+    agent = RLPDAgent(5, 2, config, torch.device("cpu")).double()
+    batch = _mixed_buffer()
+    batch = type(batch)(*(field.double() for field in batch))
+    held_out = torch.randn(32, 5, dtype=torch.float64)
+    bias = agent.allocator[-1].bias
+
+    def objective(b):
+        with torch.no_grad():
+            bias.fill_(b)
+        actor = copy.deepcopy(agent.actor)
+        weights = agent.bc_weights(batch)
+        mean, std = actor(batch.observations)
+        loss = config.bc_weight * (weights * ((torch.tanh(mean) - batch.actions) ** 2).sum(-1)).mean()
+        grads = torch.autograd.grad(loss, list(actor.parameters()), allow_unused=True)
+        with torch.no_grad():
+            for param, grad in zip(actor.parameters(), grads):
+                if grad is not None:
+                    param -= config.meta_inner_lr * grad
+            return agent.critic(held_out, actor.mode(held_out)).mean().item()
+
+    b0, h = bias.item(), 1e-4
+    numeric = (objective(b0 + h) - objective(b0 - h)) / (2 * h)
+    with torch.no_grad():
+        bias.fill_(b0)
+    agent._update_allocator(batch, held_out)  # meta_lr = 0: fills the gradient only
+    np.testing.assert_allclose(-bias.grad.item(), numeric, rtol=1e-4, atol=1e-9)
+
+
+def test_meta_update_runs_and_reports_the_objective():
+    # Catches the meta step breaking the ordinary update or its logging.
+    agent = RLPDAgent(5, 2, SMALL_META, torch.device("cpu"))
+    batch = _mixed_buffer()
+    stacked = type(batch)(*(field[None].expand(3, *field.shape) for field in batch))
+    info = agent.update(stacked, batch)
+    assert {"meta_objective", "bc_mean_weight", "bc_weight_std"} <= set(info)
+    assert all(torch.isfinite(v) for v in info.values())
+
+
 def test_label_weighting_keeps_the_bc_column():
     # Catches the default mode changing which rows Q-OIL and PHASE clone.
     agent = RLPDAgent(5, 2, SMALL_QOIL, torch.device("cpu"))
@@ -312,7 +380,9 @@ def test_slimmed_checkpoints_act_the_same_and_reject_missing_actor_weights(tmp_p
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU")
-@pytest.mark.parametrize("config", [SMALL, SMALL_QOIL, SMALL_AW], ids=["rlpd", "qoil", "advantage_bc"])
+@pytest.mark.parametrize(
+    "config", [SMALL, SMALL_QOIL, SMALL_AW, SMALL_META], ids=["rlpd", "qoil", "advantage_bc", "meta_bc"]
+)
 def test_cuda_graph_replay_matches_eager_updates(config):
     # Catches replays that do not really update: tensors captured by value,
     # Adam's step count frozen on the host, or the target critic not tracked.

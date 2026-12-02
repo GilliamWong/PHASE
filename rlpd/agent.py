@@ -101,6 +101,18 @@ class AgentConfig:
     # cloning every intervention and only its allocation between actions
     # differs (a matched-amount control).
     bc_normalize_weights: bool = False
+    # bc_weighting="meta": a small network (the allocator) gives each
+    # intervention row its BC weight, in (0, bc_weight_max) and about 1 at
+    # first, from the state, the human action and the critic ensemble's
+    # advantage of it (mean and spread). It is trained by a one-step
+    # meta-gradient: a virtual actor step on the weighted BC loss (step size
+    # meta_inner_lr) should raise the critic's value of the policy's mean
+    # action on other states (the first critic minibatch). The critic's
+    # targets never depend on the allocator, so it cannot raise the objective
+    # by changing them.
+    meta_lr: float = 3e-4
+    meta_inner_lr: float = 3e-4
+    meta_hidden_dims: Tuple[int, ...] = (64, 64)
 
 
 def _tanh_gaussian_log_prob(
@@ -114,6 +126,23 @@ def _tanh_gaussian_log_prob(
     # log(1 - tanh(x)^2), in a form that stays finite for large |x|.
     log_det_jacobian = 2.0 * (math.log(2.0) - x - F.softplus(-2.0 * x))
     return gaussian_log_prob - log_det_jacobian.sum(-1)
+
+
+def _bc_per_sample(
+    config: AgentConfig, mean: torch.Tensor, std: torch.Tensor, actions: torch.Tensor
+) -> torch.Tensor:
+    """Each row's BC loss (see AgentConfig.bc_loss) for an actor output of
+    pre-tanh mean and std and the given (human) actions."""
+    if config.bc_loss == "mse":
+        return ((torch.tanh(mean) - actions) ** 2).sum(-1)
+    # As Actor.log_prob, from the outputs, so the meta-gradient can take
+    # them from a functional call with virtual weights.
+    eps = config.bc_action_eps
+    x = torch.atanh(actions.clamp(-1.0 + eps, 1.0 - eps))
+    log_probs = _tanh_gaussian_log_prob(x, (x - mean) / std, std)
+    if config.bc_log_prob_cap is not None:
+        log_probs = log_probs.clamp(max=config.bc_log_prob_cap)
+    return -log_probs
 
 
 class Actor(nn.Module):
@@ -276,8 +305,8 @@ class RLPDAgent(nn.Module):
             raise ValueError(f"bc_action_eps={config.bc_action_eps} is too small for float32")
         if config.bc_loss not in ("log_prob", "mse"):
             raise ValueError(f"unknown bc_loss {config.bc_loss!r}; use 'log_prob' or 'mse'")
-        if config.bc_weighting not in ("label", "advantage"):
-            raise ValueError(f"unknown bc_weighting {config.bc_weighting!r}; use 'label' or 'advantage'")
+        if config.bc_weighting not in ("label", "advantage", "meta"):
+            raise ValueError(f"unknown bc_weighting {config.bc_weighting!r}; use 'label', 'advantage' or 'meta'")
         if config.bc_temperature <= 0 or config.bc_weight_max <= 0:
             raise ValueError("bc_temperature and bc_weight_max must be positive")
         self.config = config
@@ -304,6 +333,17 @@ class RLPDAgent(nn.Module):
             else None
         )
         self.log_temp = nn.Parameter(torch.tensor(math.log(config.init_temperature)))
+        self.allocator = None
+        if config.bc_weighting == "meta":
+            layers, width = [], obs_dim + action_dim + 2
+            for hidden in config.meta_hidden_dims:
+                layers += [nn.Linear(width, hidden), nn.ReLU()]
+                width = hidden
+            last = nn.Linear(width, 1)
+            # Weight bc_weight_max * sigmoid(z): start at exactly 1 everywhere.
+            nn.init.zeros_(last.weight)
+            nn.init.constant_(last.bias, -math.log(config.bc_weight_max - 1.0))
+            self.allocator = nn.Sequential(*layers, last)
         self.to(device)
 
         # capturable keeps Adam's step count on the GPU, so steps can be
@@ -318,6 +358,10 @@ class RLPDAgent(nn.Module):
             critic_params += list(self.optimistic_critic.parameters())
         self.critic_optimizer = adam(critic_params, lr=config.critic_lr)
         self.temp_optimizer = adam([self.log_temp], lr=config.temp_lr)
+        if self.allocator is not None:
+            if config.bc_weight_max <= 1.0:
+                raise ValueError("bc_weighting='meta' needs bc_weight_max > 1 (weights start at 1)")
+            self.allocator_optimizer = adam(self.allocator.parameters(), lr=config.meta_lr)
 
     @classmethod
     def from_checkpoint(cls, path: str, device: torch.device) -> "RLPDAgent":
@@ -363,9 +407,13 @@ class RLPDAgent(nn.Module):
         for i in range(batch.rewards.shape[0]):
             minibatch = Batch(*(field[i] for field in batch))
             critic_info = self._update_critic(minibatch)
+        meta_info = {}
+        if self.allocator is not None:
+            # Held-out states: the first minibatch, when there are several.
+            meta_info = self._update_allocator(bc_batch, batch.observations[0])
         actor_info = self._update_actor(minibatch.observations, bc_batch)
         temp_info = self._update_temperature(actor_info["entropy"])
-        return {**critic_info, **actor_info, **temp_info}
+        return {**critic_info, **meta_info, **actor_info, **temp_info}
 
     def _update_critic(self, batch: Batch) -> Dict[str, torch.Tensor]:
         config = self.config
@@ -454,16 +502,8 @@ class RLPDAgent(nn.Module):
         temperature = self.log_temp.exp().detach()
         terms = {"q": -q.mean(), "entropy": (temperature * log_probs).mean()}
         if self.config.bc_weight > 0:
-            if self.config.bc_loss == "mse":
-                errors = self.actor.mode(bc_batch.observations) - bc_batch.actions
-                per_sample = (errors**2).sum(-1)
-            else:
-                bc_log_probs = self.actor.log_prob(
-                    bc_batch.observations, bc_batch.actions, self.config.bc_action_eps
-                )
-                if self.config.bc_log_prob_cap is not None:
-                    bc_log_probs = bc_log_probs.clamp(max=self.config.bc_log_prob_cap)
-                per_sample = -bc_log_probs
+            mean, std = self.actor(bc_batch.observations)
+            per_sample = _bc_per_sample(self.config, mean, std, bc_batch.actions)
             # Averaged over the whole batch, not the cloned rows. In Q-OIL's
             # intervention buffer every row has bc = 1, except the all-zero rows
             # sampled before the first intervention, which this drops. For
@@ -473,17 +513,56 @@ class RLPDAgent(nn.Module):
             terms["bc"] = self.config.bc_weight * bc_loss
         return terms, log_probs
 
+    def _advantages(self, bc_batch: Batch) -> torch.Tensor:
+        """Per critic member (rows of the result), each row's Q of the human
+        action minus Q of the policy's mean action; no gradient."""
+        with torch.no_grad():
+            critic = self._critics()[-1]
+            observations = bc_batch.observations
+            return critic(observations, bc_batch.actions) - critic(
+                observations, self.actor.mode(observations)
+            )
+
+    def _allocator_weights(self, bc_batch: Batch) -> torch.Tensor:
+        """The allocator's weight for each row, with gradient to its weights."""
+        advantages = self._advantages(bc_batch)
+        inputs = torch.cat(
+            [bc_batch.observations, bc_batch.actions, advantages.mean(0)[:, None], advantages.std(0)[:, None]],
+            dim=-1,
+        )
+        return self.config.bc_weight_max * torch.sigmoid(self.allocator(inputs).squeeze(-1))
+
+    def _update_allocator(self, bc_batch: Batch, held_out: torch.Tensor) -> Dict[str, torch.Tensor]:
+        """One meta-gradient step on the allocator (see AgentConfig)."""
+        critic = self._critics()[-1]
+        critic.requires_grad_(False)
+        params = dict(self.actor.named_parameters())
+        weights = bc_batch.interventions * self._allocator_weights(bc_batch)
+        mean, std = torch.func.functional_call(self.actor, params, (bc_batch.observations,))
+        per_sample = _bc_per_sample(self.config, mean, std, bc_batch.actions)
+        inner = self.config.bc_weight * (weights * per_sample).mean()
+        grads = torch.autograd.grad(inner, list(params.values()), create_graph=True, allow_unused=True)
+        virtual = {
+            name: param if grad is None else param - self.config.meta_inner_lr * grad
+            for (name, param), grad in zip(params.items(), grads)
+        }
+        virtual_mean, _ = torch.func.functional_call(self.actor, virtual, (held_out,))
+        objective = critic(held_out, torch.tanh(virtual_mean)).mean()
+        self.allocator_optimizer.zero_grad(set_to_none=False)
+        (-objective).backward(inputs=list(self.allocator.parameters()))
+        self.allocator_optimizer.step()
+        critic.requires_grad_(True)
+        return {"meta_objective": objective.detach()}
+
     def bc_weights(self, bc_batch: Batch) -> torch.Tensor:
         """Each row's weight in the BC term (see AgentConfig.bc_weighting)."""
         if self.config.bc_weighting == "label":
             return bc_batch.bc
+        if self.config.bc_weighting == "meta":
+            with torch.no_grad():
+                return bc_batch.interventions * self._allocator_weights(bc_batch)
         with torch.no_grad():
-            critic = self._critics()[-1]
-            observations = bc_batch.observations
-            # Per ensemble member: the human action's Q minus the policy's.
-            advantages = critic(observations, bc_batch.actions) - critic(
-                observations, self.actor.mode(observations)
-            )
+            advantages = self._advantages(bc_batch)
             pessimistic = advantages.mean(dim=0) - self.config.bc_agreement_k * advantages.std(dim=0)
             weights = bc_batch.interventions * torch.exp(pessimistic / self.config.bc_temperature).clamp(
                 max=self.config.bc_weight_max
@@ -520,11 +599,14 @@ class RLPDAgent(nn.Module):
                 flags = bc_batch.interventions
                 weights = self.bc_weights(bc_batch)
                 num_flagged = flags.sum().clamp(min=1)
+                mean_weight = weights.sum() / num_flagged
                 info.update(
                     batch_bc_fraction=flags.mean(),
-                    # Over the intervention rows: the mean BC weight and the
-                    # share cloned more strongly than uniform BC would.
-                    bc_mean_weight=weights.sum() / num_flagged,
+                    # Over the intervention rows: the BC weights' mean and
+                    # spread, and the share cloned more strongly than uniform
+                    # BC would.
+                    bc_mean_weight=mean_weight,
+                    bc_weight_std=((flags * (weights - mean_weight) ** 2).sum() / num_flagged).sqrt(),
                     bc_upweighted_fraction=(flags * (weights > 1)).sum() / num_flagged,
                 )
         return info

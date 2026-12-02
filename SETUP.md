@@ -284,7 +284,19 @@ batch's intervention rows). The weights are not normalized, so the total
 amount of BC can fall well below cloning every intervention (early on, the
 critics disagree and the penalty lowers them); `--bc_normalize_weights`
 rescales them to average 1 over the intervention rows, a matched-amount
-control that only changes which actions get the BC.
+control that only changes which actions get the BC. `training/bc_weight_std`
+logs the weights' spread over those rows.
+
+`--bc_weighting=meta` learns the weights instead. A small network (the
+allocator, `--meta_hidden_dims`) maps each intervention row's state, human
+action and the critic ensemble's advantage of it (mean and spread) to a
+weight in (0, `--bc_weight_max`), starting at 1. At each update it takes one
+meta-gradient step (`--meta_lr`): a virtual actor step on the weighted BC
+loss (`--meta_inner_lr`) should raise the critic's value of the policy's
+mean action on held-out states (the first critic minibatch); logged as
+`training/meta_objective`. Because the allocator never changes the critic's
+targets, it cannot raise that value by changing them; it learns which human
+actions are worth imitating for the critic's judgment of the policy.
 
 ## Running on Colab
 

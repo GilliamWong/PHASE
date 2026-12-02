@@ -280,7 +280,7 @@ def main():
     # Q-OIL's D_int: the intervention transitions, sampled for the BC term.
     # PHASE and advantage-weighted BC instead clone rows of the actor's own
     # minibatch: PHASE's labeled ones, or every intervention, weighted.
-    weighs_by_advantage = agent_config.bc_weighting == "advantage"
+    weighs_by_advantage = agent_config.bc_weighting in ("advantage", "meta")
     interventions = None
     if agent_config.bc_weight > 0 and phase is None and not weighs_by_advantage:
         if config.demos_as_interventions:
