@@ -139,6 +139,12 @@ class AgentConfig:
     meta_hints: bool = True
     shaping_scale_max: float = 1.0
     shaping_scale_init: float = 0.2
+    # The shaping network's meta learning rate; None uses meta_lr. 0 keeps
+    # c(s) at shaping_scale_init everywhere while everything else about
+    # meta_shaping stays the same (the allocator's inputs and its meta step,
+    # which still sees the critic's Q): the control that isolates learning
+    # the shaping strength from shaping at a fixed strength.
+    shaping_meta_lr: Optional[float] = None
 
 
 def _tanh_gaussian_log_prob(
@@ -407,10 +413,11 @@ class RLPDAgent(nn.Module):
         if self.allocator is not None:
             if config.bc_weight_max <= 1.0:
                 raise ValueError("bc_weighting='meta' needs bc_weight_max > 1 (weights start at 1)")
-            meta_params = list(self.allocator.parameters())
+            groups = [{"params": list(self.allocator.parameters())}]
             if self.shaping_net is not None:
-                meta_params += list(self.shaping_net.parameters())
-            self.allocator_optimizer = adam(meta_params, lr=config.meta_lr)
+                shaping_lr = config.meta_lr if config.shaping_meta_lr is None else config.shaping_meta_lr
+                groups.append({"params": list(self.shaping_net.parameters()), "lr": shaping_lr})
+            self.allocator_optimizer = adam(groups, lr=config.meta_lr)
 
     @classmethod
     def from_checkpoint(cls, path: str, device: torch.device) -> "RLPDAgent":

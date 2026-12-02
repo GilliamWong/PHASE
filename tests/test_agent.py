@@ -413,6 +413,23 @@ def test_without_hints_the_networks_ignore_phase_labels_and_potential():
         torch.testing.assert_close(agent._shaping_scales(batch.observations, torch.zeros(len(batch.observations))), scales)
 
 
+def test_zero_shaping_meta_lr_keeps_the_scale_fixed_but_trains_the_allocator():
+    # Catches the fixed-shaping control drifting from shaping_scale_init (so
+    # it would not isolate learning the shaping) or freezing the BC weights too.
+    config = dataclasses.replace(SMALL_META_SHAPING, shaping_meta_lr=0.0, meta_lr=1e-2)
+    agent = RLPDAgent(5, 2, config, torch.device("cpu"), potential=_potential)
+    shaping_before = [p.detach().clone() for p in agent.shaping_net.parameters()]
+    allocator_before = [p.detach().clone() for p in agent.allocator.parameters()]
+    batch = _mixed_buffer()
+    stacked = type(batch)(*(field[None].expand(3, *field.shape) for field in batch))
+    for _ in range(3):
+        info = agent.update(stacked, batch)
+    for before, after in zip(shaping_before, agent.shaping_net.parameters()):
+        torch.testing.assert_close(after, before, rtol=0, atol=0)
+    assert any(not torch.equal(b, a) for b, a in zip(allocator_before, agent.allocator.parameters()))
+    torch.testing.assert_close(info["shaping_scale_mean"], torch.tensor(config.shaping_scale_init))
+
+
 def test_meta_shaping_needs_a_potential_to_train_but_not_to_load(tmp_path):
     # Catches a meta-shaping agent training without shaping (silently plain
     # meta-BC), and evaluation scripts failing to load its checkpoints.
