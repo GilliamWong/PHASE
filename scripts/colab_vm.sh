@@ -38,8 +38,15 @@ run)
     running=0
     while IFS='|' read -r name seed flags; do
       [ -z "$name" ] && continue
+      # A crashed run is retried once from scratch (its log as _try2); runs
+      # on a shared Colab GPU have crashed with illegal memory accesses.
       ( python -m rlpd.train $flags --seed=$seed --run_name=$name --log_dir=runs > logs/${name}_s$seed.log 2>&1
-        echo "$name $seed exit $?" >> done$SUFFIX.txt ) &
+        code=$?
+        if [ $code -ne 0 ]; then
+          python -m rlpd.train $flags --seed=$seed --run_name=$name --log_dir=runs > logs/${name}_s${seed}_try2.log 2>&1
+          code=$?
+        fi
+        echo "$name $seed exit $code" >> done$SUFFIX.txt ) &
       echo "$(date +%T) start $name $seed"
       running=$((running + 1))
       if [ "$running" -ge "$N" ]; then wait -n; running=$((running - 1)); fi
