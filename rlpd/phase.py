@@ -70,6 +70,12 @@ class PhaseConfig:
     # takes the side of the run before it, so brief touches of D_good (or
     # brief excursions from it) do not switch the labels. 1 is off.
     hysteresis_steps: int = 1
+    # Every state after the takeover becomes a shaping center, whatever the
+    # rule; the BC labels still follow label_rule. For the learned version
+    # (--meta_shaping): its per-state scale then decides where shaping counts
+    # among all intervention states, and the rule's labels are only an input
+    # to its BC weights, so neither side of the split is imposed.
+    shape_all_interventions: bool = False
 
 
 def lift_features(observations: torch.Tensor) -> torch.Tensor:
@@ -305,6 +311,8 @@ class Phase:
             bc, centers = steps[:num_actions] < switch, steps[switch:]
         else:
             bc, centers = np.ones(num_actions, bool), steps[:0]
+        if self.config.shape_all_interventions:
+            centers = steps[1:]
         if len(centers):
             self.support.add(features[torch.as_tensor(centers, device=features.device)])
         return Label(case, bc, centers, switch, takeover_potential)

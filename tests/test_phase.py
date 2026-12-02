@@ -122,6 +122,10 @@ SHAPE_ON_ROUTE = {"on_route_shape_only": True}
         # ...a two-state return does, and a one-state excursion after it stays near.
         ({"hysteresis_steps": 2}, [5.0, 3.0, 0.95, 0.9, 2.0, 0.5], "split", [1, 1, 0, 0, 0], [0.95, 0.9, 2.0, 0.5]),
         ({**PS, "hysteresis_steps": 2}, [5.0, 3.0, 0.95, 0.9, 2.0, 0.5], "split", [1, 1, 0, 0, 0], [0.95, 0.9, 2.0, 0.5]),
+        # Shape-all: every state after the takeover is a center; BC labels unchanged.
+        ({"shape_all_interventions": True}, [5.0, 3.0, 0.95, 2.0, 0.5], "split", [1, 1, 0, 0], [3.0, 0.95, 2.0, 0.5]),
+        ({"shape_all_interventions": True}, [5.0, 3.0, 4.0], "no_return", [1, 1], [3.0, 4.0]),
+        ({**PS, "shape_all_interventions": True}, [0.55, 3.0, 0.5], "on_route", [0, 1], [3.0, 0.5]),
     ],
 )
 def test_labeling_rules(rule, xs, case, bc, centers):

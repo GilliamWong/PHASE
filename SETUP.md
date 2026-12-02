@@ -314,7 +314,11 @@ the current critic's value of the result; it trains both networks. No
 task-only critic is needed: potential shaping shifts every action's value at a
 state by the same Phi(s), so the shaped critic ranks actions as a task critic
 would. The allocator also sees Phi(s) and the row's PHASE label, so it can
-learn PHASE's clone-far, shape-near split instead of having it imposed. Logged
+learn PHASE's clone-far, shape-near split instead of having it imposed. Every
+intervention row may be cloned, whatever its label. With
+`--shape_all_interventions` every intervention state after the takeover is
+also a shaping center, so c(s) decides where shaping counts among all of
+them, and neither side of the split comes from the rule. Logged
 as `training/shaping_scale_mean` and `_std` (over the critic minibatch's
 states). The extra virtual critic step costs about a third more compute.
 
