@@ -302,6 +302,15 @@ mean action on held-out states (the first critic minibatch); logged as
 targets, it cannot raise that value by changing them; it learns which human
 actions are worth imitating for the critic's judgment of the policy.
 
+`--task_critic_num_qs N` (with meta weighting) trains a second, small critic
+ensemble of N members on the task reward only, with its own target network,
+and grades the meta step with it instead of the shaped critic. Learned shaping
+changes the main critic's targets, so graded by that critic it can raise its
+own objective by inflating Q: with the scale allowed up to 10, one run's Q
+reached 65 (returns cannot exceed 10) and its policy collapsed. The task
+critic cannot be inflated that way. With N = 2 it adds about a fifth to the
+update's cost.
+
 `--meta_shaping` (with `--bc_weighting=meta --phase --shaping_scale=1`) also
 learns where and how strongly to shape: full PHASE with both choices learned.
 A second small network gives each state a scale c(s) in (0,

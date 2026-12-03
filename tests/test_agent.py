@@ -496,6 +496,53 @@ def test_banded_shaping_starts_at_the_initial_scale_and_trains():
     assert not torch.equal(before, agent.shaping_net.weight)
 
 
+SMALL_META_TASK_CRITIC = dataclasses.replace(SMALL_META_SHAPING, task_critic_num_qs=2)
+
+
+def test_task_critic_grades_the_meta_step_so_inflating_the_shaped_critic_does_not_pay():
+    # Catches the meta-objective still being the shaped critic's value: then
+    # anything that inflates that critic (as runaway shaping did) would raise
+    # the objective. With the task critic grading, it must not move.
+    batch = _mixed_buffer()
+    held_out = torch.randn(32, 5)
+    objectives = {}
+    for name, config in (("shaped", SMALL_META_SHAPING), ("task", SMALL_META_TASK_CRITIC)):
+        agent = RLPDAgent(5, 2, dataclasses.replace(config, meta_lr=0.0), torch.device("cpu"), potential=_potential)
+        torch.manual_seed(1)
+        before = float(agent._update_meta(batch, batch, held_out)["meta_objective"])
+        with torch.no_grad():
+            for member in agent.critic.critics:
+                member[-1].bias.add_(100.0)
+        torch.manual_seed(1)
+        after = float(agent._update_meta(batch, batch, held_out)["meta_objective"])
+        objectives[name] = after - before
+    assert objectives["shaped"] > 50.0
+    assert abs(objectives["task"]) < 1e-3
+
+
+def test_task_critic_trains_on_the_task_reward_and_tracks_its_target():
+    # Catches the task critic not training, training on shaped rewards, or
+    # its target network not following it.
+    agent = RLPDAgent(5, 2, SMALL_META_TASK_CRITIC, torch.device("cpu"), potential=_potential)
+    batch = _mixed_buffer()
+    stacked = type(batch)(*(field[None].expand(3, *field.shape) for field in batch))
+    critic_before = [p.detach().clone() for p in agent.task_critic.parameters()]
+    target_before = [p.detach().clone() for p in agent.task_target_critic.parameters()]
+    info = agent.update(stacked, batch)
+    assert {"task_critic_loss", "task_q"} <= set(info)
+    assert any(not torch.equal(b, a) for b, a in zip(critic_before, agent.task_critic.parameters()))
+    assert any(not torch.equal(b, a) for b, a in zip(target_before, agent.task_target_critic.parameters()))
+    # Its targets carry no shaping: the same as the main critic's task targets
+    # computed against its own target network.
+    torch.manual_seed(2)
+    task_targets = agent._task_targets(batch, agent.task_target_critic)
+    torch.manual_seed(2)
+    next_actions, _ = agent.actor.sample(batch.next_observations)
+    expected = batch.rewards + agent.config.discount * batch.masks * agent.task_target_critic(
+        batch.next_observations, next_actions).min(dim=0).values
+    torch.testing.assert_close(task_targets, expected)
+
+
 def test_meta_shaping_needs_a_potential_to_train_but_not_to_load(tmp_path):
     # Catches a meta-shaping agent training without shaping (silently plain
     # meta-BC), and evaluation scripts failing to load its checkpoints.
@@ -602,8 +649,8 @@ def test_slimmed_checkpoints_act_the_same_and_reject_missing_actor_weights(tmp_p
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU")
 @pytest.mark.parametrize(
     "config",
-    [SMALL, SMALL_QOIL, SMALL_AW, SMALL_META, SMALL_META_SHAPING, SMALL_META_BINS],
-    ids=["rlpd", "qoil", "advantage_bc", "meta_bc", "meta_shaping", "meta_shaping_bins"],
+    [SMALL, SMALL_QOIL, SMALL_AW, SMALL_META, SMALL_META_SHAPING, SMALL_META_BINS, SMALL_META_TASK_CRITIC],
+    ids=["rlpd", "qoil", "advantage_bc", "meta_bc", "meta_shaping", "meta_shaping_bins", "task_critic"],
 )
 def test_cuda_graph_replay_matches_eager_updates(config):
     # Catches replays that do not really update: tensors captured by value,
@@ -638,6 +685,8 @@ def test_cuda_graph_replay_matches_eager_updates(config):
     torch.cuda.synchronize()
 
     critics = ["critic", "target_critic"]
+    if config.task_critic_num_qs:
+        critics += ["task_critic", "task_target_critic"]
     if config.optimistic_critic:
         critics.append("optimistic_critic")
     for name in critics:

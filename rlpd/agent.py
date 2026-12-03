@@ -181,6 +181,14 @@ class AgentConfig:
     # also sees both changes in closeness, so it can learn which progress
     # is worth cloning.
     progress_target: str = "human"
+    # Meta weighting: if > 0, a second, small critic ensemble with this many
+    # members (and its own target network) is trained on the task reward
+    # only (no shaping, no bonus), and the meta-objective is its value of the
+    # updated policy instead of the main (shaped) critic's. Learned shaping
+    # changes the main critic's targets, so graded by that critic it could
+    # raise its own objective by inflating Q (a run with the scale allowed up
+    # to 10 did: Q reached 65 where returns cannot exceed 10). 0 is off.
+    task_critic_num_qs: int = 0
     shaping_scale_max: float = 1.0
     shaping_scale_init: float = 0.2
     # The shaping network's meta learning rate; None uses meta_lr. 0 keeps
@@ -448,6 +456,14 @@ class RLPDAgent(nn.Module):
             obs_dim, action_dim, config.hidden_dims, config.num_qs, config.critic_layer_norm
         )
         self.target_critic = copy.deepcopy(self.critic).requires_grad_(False)
+        self.task_critic = self.task_target_critic = None
+        if config.task_critic_num_qs > 0:
+            if config.bc_weighting != "meta":
+                raise ValueError("task_critic_num_qs > 0 needs bc_weighting='meta' (it grades the meta step)")
+            self.task_critic = EnsembleCritic(
+                obs_dim, action_dim, config.hidden_dims, config.task_critic_num_qs, config.critic_layer_norm
+            )
+            self.task_target_critic = copy.deepcopy(self.task_critic).requires_grad_(False)
         # Q-OIL's optimistic critic. Its targets come from the task critic's
         # target network, so it has no target network of its own.
         self.optimistic_critic = (
@@ -495,6 +511,8 @@ class RLPDAgent(nn.Module):
         adam = partial(torch.optim.Adam, fused=on_gpu, capturable=on_gpu)
         self.actor_optimizer = adam(self.actor.parameters(), lr=config.actor_lr)
         critic_params = list(self.critic.parameters())
+        if self.task_critic is not None:
+            critic_params += list(self.task_critic.parameters())
         if self.optimistic_critic is not None:
             # Adam works per parameter, so one optimizer over both ensembles
             # updates each exactly as separate optimizers would.
@@ -618,19 +636,22 @@ class RLPDAgent(nn.Module):
         self.idm_optimizer.step()
         return {"idm_loss": loss.detach()}
 
-    def _task_targets(self, batch: Batch) -> torch.Tensor:
+    def _task_targets(self, batch: Batch, target_critic: Optional[EnsembleCritic] = None) -> torch.Tensor:
         """r + gamma * mask * (the min over a random subset of target-critic
         members at a sampled next action), without shaping or bonus; no
-        gradient."""
+        gradient. target_critic defaults to the main one; the task critic's
+        own (small) target takes the min over all its members."""
         config = self.config
         with torch.no_grad():
             next_actions, next_log_probs = self.actor.sample(batch.next_observations)
             members = None
-            if config.num_min_qs is not None:
-                # A random subset of members, drawn on the device (REDQ).
-                members = torch.rand(config.num_qs, device=self.device).argsort()
-                members = members[: config.num_min_qs]
-            next_q = self.target_critic(batch.next_observations, next_actions, members)
+            if target_critic is None:
+                target_critic = self.target_critic
+                if config.num_min_qs is not None:
+                    # A random subset of members, drawn on the device (REDQ).
+                    members = torch.rand(config.num_qs, device=self.device).argsort()
+                    members = members[: config.num_min_qs]
+            next_q = target_critic(batch.next_observations, next_actions, members)
             next_q = next_q.min(dim=0).values
             target_q = batch.rewards + config.discount * batch.masks * next_q
             if config.backup_entropy:
@@ -690,6 +711,11 @@ class RLPDAgent(nn.Module):
             info["shaping"] = shaping.mean()
             info["shaping_abs"] = shaping.abs().mean()
         loss = critic_loss
+        if self.task_critic is not None:
+            task_qs = self.task_critic(batch.observations, batch.actions)
+            task_loss = ((task_qs - self._task_targets(batch, self.task_target_critic)) ** 2).mean()
+            loss = loss + task_loss
+            info.update(task_critic_loss=task_loss.detach(), task_q=task_qs.detach().mean())
         if self.optimistic_critic is not None:
             optimistic_qs = self.optimistic_critic(batch.observations, batch.actions)
             optimistic_loss = ((optimistic_qs - optimistic_target_q) ** 2).mean()
@@ -717,6 +743,12 @@ class RLPDAgent(nn.Module):
                 list(self.critic.parameters()),
                 config.tau,
             )
+            if self.task_critic is not None:
+                torch._foreach_lerp_(
+                    list(self.task_target_critic.parameters()),
+                    list(self.task_critic.parameters()),
+                    config.tau,
+                )
         return info
 
     def _critics(self) -> list:
@@ -871,7 +903,10 @@ class RLPDAgent(nn.Module):
             for (name, param), grad in zip(actor_params.items(), grads)
         }
         virtual_mean, _ = torch.func.functional_call(self.actor, virtual_actor, (held_out,))
-        objective = critic(held_out, torch.tanh(virtual_mean)).mean()
+        # Graded by the task-only critic when there is one, which shaping
+        # cannot inflate.
+        grader = self.task_critic if self.task_critic is not None else critic
+        objective = grader(held_out, torch.tanh(virtual_mean)).mean()
         meta_params = [p for group in self.allocator_optimizer.param_groups for p in group["params"]]
         self.allocator_optimizer.zero_grad(set_to_none=False)
         # inputs= leaves the critic's and actor's own gradients untouched.
