@@ -15,6 +15,15 @@ SMALL_HSTATE = dataclasses.replace(SMALL, actor_human_state_fraction=0.5)
 SMALL_IDM = dataclasses.replace(
     SMALL, bc_weight=1.0, bc_loss="mse", bc_weighting="idm", idm_horizon=2, idm_hidden_dims=(32,)
 )
+SMALL_PROGRESS = dataclasses.replace(SMALL, bc_weight=1.0, bc_loss="mse", bc_weighting="progress")
+SMALL_META_PROGRESS = dataclasses.replace(
+    SMALL, bc_weight=1.0, bc_loss="mse", bc_weighting="meta", bc_progress=True, meta_hidden_dims=(16,)
+)
+
+
+def _closeness(observations):
+    """A stand-in for PHASE's closeness: in (0, 1], highest at the origin."""
+    return torch.exp(-observations.square().sum(-1))
 
 
 def _buffer(num_rows=16, intervention=True, seed=0):
@@ -107,8 +116,49 @@ def test_windows_and_goals_follow_the_trajectory():
     assert goals.next_observations.flatten().tolist() == [12.0, 13.0, 13.0]
 
 
+
+def _progress_batch():
+    """Rows: a demo, a robot step toward the origin, a robot step away, a
+    human step toward the origin, a robot step that barely moves."""
+    near, far = torch.zeros(5), torch.full((5,), 2.0)
+    observations = torch.stack([far, far, near, far, far])
+    next_observations = torch.stack([near, near, far, near, far + 1e-3])
+    buffer = TransitionBuffer(5, 2, 5, torch.device("cpu"))
+    for i, human in enumerate([False, False, False, True, False]):
+        buffer.add(observations[i], np.full(2, 0.1 * i), 0.0, 1.0, next_observations[i], intervention=human)
+    return buffer.split(buffer.rows)
+
+
+def test_progress_clones_only_the_robots_own_moves_toward_human_states():
+    # Catches progress BC cloning demo rows, human actions, or moves away
+    # from (or barely toward) the human-visited states.
+    agent = RLPDAgent(5, 2, SMALL_PROGRESS, torch.device("cpu"), closeness=_closeness, demo_rows=1)
+    torch.testing.assert_close(agent.bc_weights(_progress_batch()), torch.tensor([0.0, 1.0, 0.0, 0.0, 0.0]))
+
+
+def test_meta_progress_lets_the_allocator_weigh_human_and_robot_rows():
+    # Catches the allocator ignoring progress-making robot actions, or
+    # starting away from uniform weights on them.
+    agent = RLPDAgent(5, 2, SMALL_META_PROGRESS, torch.device("cpu"), closeness=_closeness, demo_rows=1)
+    weights = agent.bc_weights(_progress_batch())
+    torch.testing.assert_close(weights, torch.tensor([0.0, 1.0, 0.0, 1.0, 0.0]), rtol=1e-5, atol=1e-6)
+
+
+@pytest.mark.parametrize("config", [SMALL_PROGRESS, SMALL_META_PROGRESS], ids=["progress", "meta_progress"])
+def test_progress_updates_need_closeness_and_run(config):
+    # Catches the progress arms silently training without their signal.
+    batch = _progress_batch()
+    with pytest.raises(ValueError, match="closeness"):
+        RLPDAgent(5, 2, config, torch.device("cpu")).update(_stacked(batch), batch)
+    agent = RLPDAgent(5, 2, config, torch.device("cpu"), closeness=_closeness, demo_rows=1)
+    info = agent.update(_stacked(batch), batch)
+    assert all(torch.isfinite(v) for v in info.values())
+
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU")
-@pytest.mark.parametrize("config", [SMALL_HSTATE, SMALL_IDM], ids=["human_states", "idm"])
+@pytest.mark.parametrize(
+    "config", [SMALL_HSTATE, SMALL_IDM, SMALL_PROGRESS, SMALL_META_PROGRESS],
+    ids=["human_states", "idm", "progress", "meta_progress"],
+)
 def test_new_update_paths_replay_in_a_cuda_graph(config):
     # Catches the human-state actor or the inverse-dynamics update failing to
     # record (host reads, changing shapes) or replays that do not update.
@@ -120,7 +170,8 @@ def test_new_update_paths_replay_in_a_cuda_graph(config):
     rng = np.random.default_rng(0)
     for _ in range(64):
         online.add(rng.normal(size=5), rng.uniform(-1, 1, 2), 0.0, 1.0, rng.normal(size=5), intervention=True)
-    agent = RLPDAgent(5, 2, config, device)
+    closeness = _closeness if (config.bc_weighting == "progress" or config.bc_progress) else None
+    agent = RLPDAgent(5, 2, config, device, closeness=closeness)
 
     def step():
         rows = online.split(online.sample_rows((16,)))

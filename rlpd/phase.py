@@ -269,11 +269,15 @@ class Phase:
         below 1 is "near" in the labeling rules); graph-safe."""
         return self.good.min_distance(self.features(observations)) / self.epsilon
 
-    def potential(self, observations: torch.Tensor) -> torch.Tensor:
-        """Phi(s) = c * max_i exp(-|f(s) - f(s_i)|^2 / (2 sigma^2)) over the
-        shaping support; 0 while it is empty."""
+    def closeness(self, observations: torch.Tensor) -> torch.Tensor:
+        """max_i exp(-|f(s) - f(s_i)|^2 / (2 sigma^2)) over the shaping
+        support, in [0, 1]; 0 while it is empty. Graph-safe."""
         distance = self.support.min_distance(self.features(observations))
-        return self.shaping_scale * torch.exp(-0.5 * (distance / self.kernel_width) ** 2)
+        return torch.exp(-0.5 * (distance / self.kernel_width) ** 2)
+
+    def potential(self, observations: torch.Tensor) -> torch.Tensor:
+        """Phi(s) = c * closeness(s), c being --shaping_scale."""
+        return self.shaping_scale * self.closeness(observations)
 
     def shaping(
         self, observations: torch.Tensor, next_observations: torch.Tensor, masks: torch.Tensor

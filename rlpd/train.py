@@ -228,6 +228,9 @@ def main():
         # Without interventions these would silently train plain RLPD.
         raise ValueError("--bonus, --bc_weight, --optimistic_critic, --phase and "
                          "--actor_human_state_fraction need --corrector")
+    if (agent_config.bc_weighting == "progress" or agent_config.bc_progress) and not phase_config.phase:
+        # Progress is measured against PHASE's shaping support.
+        raise ValueError("--bc_weighting=progress and --bc_progress need --phase")
     if agent_config.bc_weighting == "idm" and (agent_config.bc_weight <= 0 or phase_config.phase):
         # Its BC rows come from its own buffer of human steps, not PHASE's labels.
         raise ValueError("--bc_weighting=idm needs --bc_weight > 0 and no --phase")
@@ -341,18 +344,21 @@ def main():
             },
             0,
         )
+    progress = agent_config.bc_weighting == "progress" or agent_config.bc_progress
+    closeness = dict(closeness=phase.closeness, demo_rows=demos_per_minibatch) if progress else {}
     if agent_config.meta_shaping:
         # The agent forms F from PHASE's potential and its learned scale.
         region = phase.good_distance if agent_config.shaping_scale_bins else None
-        agent = RLPDAgent(obs_dim, action_dim, agent_config, device, potential=phase.potential, region=region)
+        agent = RLPDAgent(obs_dim, action_dim, agent_config, device, potential=phase.potential, region=region,
+                          **closeness)
     else:
         agent = RLPDAgent(
-            obs_dim, action_dim, agent_config, device, shaping=phase.shaping if phase else None
+            obs_dim, action_dim, agent_config, device, shaping=phase.shaping if phase else None, **closeness
         )
     # Q-OIL's D_int: the intervention transitions, sampled for the BC term.
     # PHASE and advantage-weighted BC instead clone rows of the actor's own
     # minibatch: PHASE's labeled ones, or every intervention, weighted.
-    weighs_by_advantage = agent_config.bc_weighting in ("advantage", "meta")
+    weighs_by_advantage = agent_config.bc_weighting in ("advantage", "meta", "progress")
     interventions = None
     if agent_config.bc_weight > 0 and phase is None and not weighs_by_advantage and agent_config.bc_weighting != "idm":
         if config.demos_as_interventions:

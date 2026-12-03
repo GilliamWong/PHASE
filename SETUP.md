@@ -322,6 +322,21 @@ them, and neither side of the split comes from the rule. Logged
 as `training/shaping_scale_mean` and `_std` (over the critic minibatch's
 states). The extra virtual critic step costs about a third more compute.
 
+Two more ways to use human data without trusting human actions.
+`--actor_human_state_fraction` draws that share of the actor's Q and entropy
+states from human-visited states, so the policy learns to act well where the
+human took it (no BC). `--bc_weighting=idm` trains an inverse-dynamics model
+on the robot's own and the demos' k-step windows (`--idm_horizon`, 5) and
+clones the action it infers for reaching where the human was k steps later,
+instead of the human's action (`--no-idm_targets` clones the human's action
+on the same rows, the control). `--bc_weighting=progress` (with `--phase`,
+typically `--shaping_scale=0 --shape_all_interventions`) clones no human
+action at all: it clones the robot's own actions whose transition raised the
+closeness to the human-visited states by more than `--progress_margin`, a
+self-imitation of moves toward where humans went, with the reward unchanged.
+`--bc_progress` (with `--bc_weighting=meta`) lets the allocator weigh those
+robot actions alongside the human ones, seeing which kind each row is.
+
 ## Running on Colab
 
 `scripts/colab_driver.sh` runs a job list on a Colab GPU VM through the

@@ -98,6 +98,12 @@ class AgentConfig:
     #   the row's state to where the human was idm_horizon steps later (the
     #   row's next_observation; see train.py), so BC follows where the human
     #   went rather than what they pressed.
+    #   "progress": no human action; the robot's own actions in the actor's
+    #   minibatch (online, not human-controlled) whose transition raised the
+    #   closeness to the shaping support (PHASE's kernel; with
+    #   --shape_all_interventions, to every human-visited state) by more than
+    #   progress_margin, each with weight 1: self-imitation of the moves that
+    #   got the robot nearer to where humans went, with no change to the reward.
     bc_weighting: str = "label"
     bc_temperature: float = 1.0
     bc_weight_max: float = 20.0
@@ -162,6 +168,11 @@ class AgentConfig:
     # act well, by the critic's judgment, where the human took it, without
     # trusting the human's actions. 0 is off.
     actor_human_state_fraction: float = 0.0
+    # bc_weighting="meta" only: the allocator may also clone those
+    # progress-making robot actions, alongside the human ones, and sees which
+    # kind each row is.
+    bc_progress: bool = False
+    progress_margin: float = 0.01
     shaping_scale_max: float = 1.0
     shaping_scale_init: float = 0.2
     # The shaping network's meta learning rate; None uses meta_lr. 0 keeps
@@ -367,6 +378,8 @@ class RLPDAgent(nn.Module):
         shaping: Optional[Callable[[torch.Tensor, torch.Tensor, torch.Tensor], torch.Tensor]] = None,
         potential: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
         region: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
+        closeness: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
+        demo_rows: int = 0,
     ):
         """shaping, if given, maps (observations, next_observations, masks)
         to a shaping reward added to the task reward in the critic targets
@@ -383,8 +396,11 @@ class RLPDAgent(nn.Module):
             raise ValueError(f"bc_action_eps={config.bc_action_eps} is too small for float32")
         if config.bc_loss not in ("log_prob", "mse"):
             raise ValueError(f"unknown bc_loss {config.bc_loss!r}; use 'log_prob' or 'mse'")
-        if config.bc_weighting not in ("label", "advantage", "meta", "idm"):
-            raise ValueError(f"unknown bc_weighting {config.bc_weighting!r}; use 'label', 'advantage', 'meta' or 'idm'")
+        if config.bc_weighting not in ("label", "advantage", "meta", "idm", "progress"):
+            raise ValueError(f"unknown bc_weighting {config.bc_weighting!r}; "
+                             "use 'label', 'advantage', 'meta', 'idm' or 'progress'")
+        if config.bc_progress and config.bc_weighting != "meta":
+            raise ValueError("bc_progress needs bc_weighting='meta'")
         if not 0.0 <= config.actor_human_state_fraction < 1.0:
             raise ValueError("actor_human_state_fraction must be in [0, 1)")
         if config.bc_eligibility not in ("interventions", "labels"):
@@ -404,6 +420,11 @@ class RLPDAgent(nn.Module):
         self.shaping = shaping
         self.potential = potential
         self.region = region
+        # For progress self-imitation: closeness to the shaping support, and
+        # how many leading rows of the actor's minibatch are demos (not the
+        # robot's own transitions).
+        self.closeness = closeness
+        self.demo_rows = demo_rows
         self.obs_dim = obs_dim
         self.action_dim = action_dim
         self.target_entropy = (
@@ -430,7 +451,7 @@ class RLPDAgent(nn.Module):
             # Inputs: state, human action, the advantage's mean and spread over
             # the critics, and with PHASE's hints also Phi(s) and the label.
             hinted = config.meta_shaping and config.meta_hints
-            width = obs_dim + action_dim + 2 + (2 if hinted else 0)
+            width = obs_dim + action_dim + 2 + (2 if hinted else 0) + (1 if config.bc_progress else 0)
             # Weight bc_weight_max * sigmoid(z): start at exactly 1 everywhere.
             self.allocator = _meta_network(
                 width, config.meta_hidden_dims,
@@ -543,6 +564,8 @@ class RLPDAgent(nn.Module):
             raise ValueError("meta_shaping needs the agent built with a potential")
         if self.config.shaping_scale_bins and self.region is None:
             raise ValueError("shaping_scale_bins needs the agent built with a region")
+        if (self.config.bc_weighting == "progress" or self.config.bc_progress) and self.closeness is None:
+            raise ValueError("progress self-imitation needs the agent built with a closeness")
         if self.config.actor_human_state_fraction > 0 and human_batch is None:
             raise ValueError("actor_human_state_fraction > 0 needs a human_batch")
         if self.idm is not None and idm_batch is None:
@@ -728,7 +751,21 @@ class RLPDAgent(nn.Module):
 
     def _eligible(self, bc_batch: Batch) -> torch.Tensor:
         """1 on the rows advantage or meta weighting may clone, else 0."""
-        return bc_batch.interventions if self.config.bc_eligibility == "interventions" else bc_batch.bc
+        human = bc_batch.interventions if self.config.bc_eligibility == "interventions" else bc_batch.bc
+        if self.config.bc_progress:
+            return torch.maximum(human, self._progress_rows(bc_batch))
+        return human
+
+    def _progress_rows(self, bc_batch: Batch) -> torch.Tensor:
+        """1 on the robot's own transitions (online rows, after the first
+        demo_rows, not human-controlled) that raised the closeness to the
+        shaping support by more than progress_margin; no gradient."""
+        with torch.no_grad():
+            states = torch.cat([bc_batch.observations, bc_batch.next_observations])
+            before, after = self.closeness(states).split(len(bc_batch.observations))
+            online = (torch.arange(len(before), device=before.device) >= self.demo_rows).float()
+            robot = online * (1.0 - bc_batch.interventions)
+            return robot * (after - before > self.config.progress_margin).float()
 
     def _allocator_weights(self, bc_batch: Batch) -> torch.Tensor:
         """The allocator's weight for each row, with gradient to its weights."""
@@ -738,6 +775,8 @@ class RLPDAgent(nn.Module):
             # Where PHASE would clone or shape: closeness to the shaping
             # support, and the row's recovery label.
             inputs += [self.potential(bc_batch.observations)[:, None], bc_batch.bc[:, None]]
+        if self.config.bc_progress:
+            inputs.append(bc_batch.interventions[:, None])  # human (1) or the robot's own (0)
         logits = self.allocator(torch.cat(inputs, dim=-1)).squeeze(-1)
         low, high = self.config.bc_weight_min, self.config.bc_weight_max
         return low + (high - low) * torch.sigmoid(logits)
@@ -803,6 +842,8 @@ class RLPDAgent(nn.Module):
             return bc_batch.bc
         if self.config.bc_weighting == "idm":
             return bc_batch.interventions  # every filled row of the human-step buffer
+        if self.config.bc_weighting == "progress":
+            return self._progress_rows(bc_batch)
         if self.config.bc_weighting == "meta":
             with torch.no_grad():
                 return self._eligible(bc_batch) * self._allocator_weights(bc_batch)
@@ -842,6 +883,8 @@ class RLPDAgent(nn.Module):
             info["bc_loss"] = terms["bc"].detach() / self.config.bc_weight  # unweighted
             if self.config.bc_weighting == "label":
                 info["batch_bc_fraction"] = bc_batch.bc.mean()
+            elif self.config.bc_weighting == "progress":
+                info["batch_bc_fraction"] = self._progress_rows(bc_batch).mean()
             elif self.config.bc_weighting == "idm":
                 info["batch_bc_fraction"] = bc_batch.interventions.mean()
                 if self.config.idm_targets:
