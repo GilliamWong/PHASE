@@ -336,6 +336,11 @@ closeness to the human-visited states by more than `--progress_margin`, a
 self-imitation of moves toward where humans went, with the reward unchanged.
 `--bc_progress` (with `--bc_weighting=meta`) lets the allocator weigh those
 robot actions alongside the human ones, seeing which kind each row is.
+`--progress_target` sets what a move must get closer to: `human` (every
+human-visited state, which includes where takeovers start, often stuck
+spots), `good` (D_good) or `either`. With `--bc_progress` the allocator also
+sees each row's change in closeness to both, so it can learn which progress
+is worth cloning.
 
 ## Running on Colab
 

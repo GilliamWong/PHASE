@@ -26,6 +26,16 @@ def _closeness(observations):
     return torch.exp(-observations.square().sum(-1))
 
 
+def _good_closeness(observations):
+    """A stand-in for closeness to D_good: highest at (2, 2, 2, 2, 2)."""
+    return torch.exp(-(observations - 2.0).square().sum(-1))
+
+
+def _progress_agent(config, demo_rows=1):
+    return RLPDAgent(5, 2, config, torch.device("cpu"), closeness=_closeness,
+                     good_closeness=_good_closeness, demo_rows=demo_rows)
+
+
 def _buffer(num_rows=16, intervention=True, seed=0):
     buffer = TransitionBuffer(5, 2, num_rows, torch.device("cpu"))
     rng = np.random.default_rng(seed)
@@ -132,14 +142,25 @@ def _progress_batch():
 def test_progress_clones_only_the_robots_own_moves_toward_human_states():
     # Catches progress BC cloning demo rows, human actions, or moves away
     # from (or barely toward) the human-visited states.
-    agent = RLPDAgent(5, 2, SMALL_PROGRESS, torch.device("cpu"), closeness=_closeness, demo_rows=1)
+    agent = _progress_agent(SMALL_PROGRESS)
     torch.testing.assert_close(agent.bc_weights(_progress_batch()), torch.tensor([0.0, 1.0, 0.0, 0.0, 0.0]))
+
+
+def test_progress_target_picks_which_moves_count():
+    # Catches the target choice being ignored: toward D_good (2, ..., 2),
+    # the move from the origin out to 2 is progress and the moves to the
+    # origin are not; "either" counts both kinds.
+    batch = _progress_batch()
+    good = _progress_agent(dataclasses.replace(SMALL_PROGRESS, progress_target="good"))
+    torch.testing.assert_close(good.bc_weights(batch), torch.tensor([0.0, 0.0, 1.0, 0.0, 0.0]))
+    either = _progress_agent(dataclasses.replace(SMALL_PROGRESS, progress_target="either"))
+    torch.testing.assert_close(either.bc_weights(batch), torch.tensor([0.0, 1.0, 1.0, 0.0, 0.0]))
 
 
 def test_meta_progress_lets_the_allocator_weigh_human_and_robot_rows():
     # Catches the allocator ignoring progress-making robot actions, or
     # starting away from uniform weights on them.
-    agent = RLPDAgent(5, 2, SMALL_META_PROGRESS, torch.device("cpu"), closeness=_closeness, demo_rows=1)
+    agent = _progress_agent(SMALL_META_PROGRESS)
     weights = agent.bc_weights(_progress_batch())
     torch.testing.assert_close(weights, torch.tensor([0.0, 1.0, 0.0, 1.0, 0.0]), rtol=1e-5, atol=1e-6)
 
@@ -150,7 +171,7 @@ def test_progress_updates_need_closeness_and_run(config):
     batch = _progress_batch()
     with pytest.raises(ValueError, match="closeness"):
         RLPDAgent(5, 2, config, torch.device("cpu")).update(_stacked(batch), batch)
-    agent = RLPDAgent(5, 2, config, torch.device("cpu"), closeness=_closeness, demo_rows=1)
+    agent = _progress_agent(config)
     info = agent.update(_stacked(batch), batch)
     assert all(torch.isfinite(v) for v in info.values())
 
@@ -171,7 +192,8 @@ def test_new_update_paths_replay_in_a_cuda_graph(config):
     for _ in range(64):
         online.add(rng.normal(size=5), rng.uniform(-1, 1, 2), 0.0, 1.0, rng.normal(size=5), intervention=True)
     closeness = _closeness if (config.bc_weighting == "progress" or config.bc_progress) else None
-    agent = RLPDAgent(5, 2, config, device, closeness=closeness)
+    good = _good_closeness if closeness is not None else None
+    agent = RLPDAgent(5, 2, config, device, closeness=closeness, good_closeness=good)
 
     def step():
         rows = online.split(online.sample_rows((16,)))

@@ -264,6 +264,12 @@ class Phase:
     def features(self, observations: torch.Tensor) -> torch.Tensor:
         return (self._raw_features(observations) - self.feature_mean) / self.feature_std
 
+    def good_closeness(self, observations: torch.Tensor) -> torch.Tensor:
+        """As closeness, but to D_good (the demos and the robot's states from
+        which episodes succeeded) instead of the shaping support. Graph-safe."""
+        distance = self.good.min_distance(self.features(observations))
+        return torch.exp(-0.5 * (distance / self.kernel_width) ** 2)
+
     def good_distance(self, observations: torch.Tensor) -> torch.Tensor:
         """Distance to the nearest D_good state, in multiples of epsilon (so
         below 1 is "near" in the labeling rules); graph-safe."""

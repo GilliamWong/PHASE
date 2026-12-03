@@ -345,7 +345,10 @@ def main():
             0,
         )
     progress = agent_config.bc_weighting == "progress" or agent_config.bc_progress
-    closeness = dict(closeness=phase.closeness, demo_rows=demos_per_minibatch) if progress else {}
+    closeness = (
+        dict(closeness=phase.closeness, good_closeness=phase.good_closeness, demo_rows=demos_per_minibatch)
+        if progress else {}
+    )
     if agent_config.meta_shaping:
         # The agent forms F from PHASE's potential and its learned scale.
         region = phase.good_distance if agent_config.shaping_scale_bins else None
