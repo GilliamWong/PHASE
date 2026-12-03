@@ -160,6 +160,60 @@ def evaluate(
     return {"return": np.mean(returns), "length": np.mean(lengths), "success": np.mean(successes)}
 
 
+class InverseDynamicsData:
+    """Rows for bc_weighting="idm", as buffer rows whose next_observation is
+    the state k = horizon steps later (interventions = 1 marks a filled row):
+    - windows: (s_t, a_t, s_{t+k}) from k consecutive steps of the robot (or
+      of a demo), within one episode, which train the inverse-dynamics model;
+    - goals: each human step (s_t, a_t) with where the human was k steps
+      later, or at the handback if that comes first; BC clones the model's
+      action for reaching it (or a_t, for the control).
+    """
+
+    def __init__(self, horizon: int, obs_dim: int, action_dim: int, capacity: int, device: torch.device):
+        self.horizon = horizon
+        self.windows = TransitionBuffer(obs_dim, action_dim, capacity, device)
+        self.goals = TransitionBuffer(obs_dim, action_dim, capacity, device)
+        self._robot = collections.deque(maxlen=horizon)  # (s, a) of the current robot run
+        self._human = []  # (s, a) of the current takeover
+        self._human_states = []  # its s_0..s_K
+
+    def add_demos(self, observations, actions, next_observations, demo_ids):
+        """Windows from demos: k consecutive transitions of one demo."""
+        k = self.horizon
+        for start in range(len(observations) - k + 1):
+            if demo_ids[start] == demo_ids[start + k - 1]:
+                self.windows.add(observations[start], actions[start], 0.0, 1.0,
+                                 next_observations[start + k - 1], intervention=True)
+
+    def step(self, observation, action, next_observation, intervened: bool):
+        if intervened:
+            self._robot.clear()
+            if not self._human_states:
+                self._human_states.append(observation)
+            self._human.append((observation, action))
+            self._human_states.append(next_observation)
+            return
+        self.end_takeover()
+        self._robot.append((observation, action))
+        if len(self._robot) == self.horizon:
+            first_observation, first_action = self._robot[0]
+            self.windows.add(first_observation, first_action, 0.0, 1.0, next_observation, intervention=True)
+
+    def end_takeover(self):
+        """Writes the finished takeover's goal rows (a no-op without one)."""
+        last = len(self._human_states) - 1
+        for t, (observation, action) in enumerate(self._human):
+            goal = self._human_states[min(t + self.horizon, last)]
+            self.goals.add(observation, action, 0.0, 1.0, goal, intervention=True)
+        self._human.clear()
+        self._human_states.clear()
+
+    def end_episode(self):
+        self.end_takeover()
+        self._robot.clear()
+
+
 def main():
     config, agent_config, human_config, phase_config = parse_config()
     assert 0.0 <= config.offline_ratio < 1.0
@@ -168,10 +222,15 @@ def main():
         or agent_config.bc_weight != 0
         or agent_config.optimistic_critic
         or phase_config.phase
+        or agent_config.actor_human_state_fraction > 0
     )
     if learns_from_interventions and not human_config.corrector:
         # Without interventions these would silently train plain RLPD.
-        raise ValueError("--bonus, --bc_weight, --optimistic_critic and --phase need --corrector")
+        raise ValueError("--bonus, --bc_weight, --optimistic_critic, --phase and "
+                         "--actor_human_state_fraction need --corrector")
+    if agent_config.bc_weighting == "idm" and (agent_config.bc_weight <= 0 or phase_config.phase):
+        # Its BC rows come from its own buffer of human steps, not PHASE's labels.
+        raise ValueError("--bc_weighting=idm needs --bc_weight > 0 and no --phase")
     if agent_config.bc_eligibility == "labels" and not phase_config.phase:
         # Without PHASE no row is BC-labeled, so nothing would be cloned.
         raise ValueError("--bc_eligibility=labels needs --phase")
@@ -295,7 +354,7 @@ def main():
     # minibatch: PHASE's labeled ones, or every intervention, weighted.
     weighs_by_advantage = agent_config.bc_weighting in ("advantage", "meta")
     interventions = None
-    if agent_config.bc_weight > 0 and phase is None and not weighs_by_advantage:
+    if agent_config.bc_weight > 0 and phase is None and not weighs_by_advantage and agent_config.bc_weighting != "idm":
         if config.demos_as_interventions:
             interventions = load_demo_buffer(
                 dataset_path, config.success_reward, device, config.num_demos,
@@ -304,17 +363,47 @@ def main():
         else:
             interventions = TransitionBuffer(obs_dim, action_dim, config.max_steps + 1, device)
 
+    # Human-controlled transitions, whose states the actor also trains on.
+    human_states = None
+    if agent_config.actor_human_state_fraction > 0:
+        human_states = TransitionBuffer(obs_dim, action_dim, config.max_steps + 1, device)
+    idm_data = None
+    if agent_config.bc_weighting == "idm":
+        demo_count = len(demos) if demos is not None else 0
+        idm_data = InverseDynamicsData(
+            agent_config.idm_horizon, obs_dim, action_dim, demo_count + config.max_steps + 1, device
+        )
+        if demos is not None:
+            demo_batch = demos.split(demos.rows[: len(demos)])
+            new_demo = torch.ones_like(demo_batch.masks, dtype=torch.bool)
+            new_demo[1:] = (demo_batch.masks[:-1] == 0) | (
+                demo_batch.next_observations[:-1] != demo_batch.observations[1:]
+            ).any(dim=-1)
+            idm_data.add_demos(*(t.cpu().numpy() for t in (
+                demo_batch.observations, demo_batch.actions, demo_batch.next_observations, new_demo.cumsum(0)
+            )))
+
     def sample_batches(num_demos: int, num_online: int, num_minibatches: int):
-        """Minibatches for the critic and the batch for the BC term (None
-        without BC): Q-OIL's intervention transitions, or for PHASE the last
-        minibatch, which the actor trains on."""
+        """Minibatches for the critic; the batch for the BC term (None
+        without BC): Q-OIL's intervention transitions, for PHASE the last
+        minibatch, which the actor trains on, or for "idm" human-step goal rows;
+        and, when used, human states for the actor and k-step windows for
+        the inverse-dynamics model."""
         batch = sample_mixed(demos, online, num_demos, num_online, num_minibatches)
         bc_batch = None
-        if interventions is not None:
+        if idm_data is not None:
+            bc_batch = idm_data.goals.split(idm_data.goals.sample_rows((config.batch_size,)))
+        elif interventions is not None:
             bc_batch = interventions.split(interventions.sample_rows((config.batch_size,)))
         elif phase is not None or weighs_by_advantage:
             bc_batch = Batch(*(field[-1] for field in batch))
-        return batch, bc_batch
+        human_batch = None
+        if human_states is not None:
+            human_batch = human_states.split(human_states.sample_rows((config.batch_size,)))
+        idm_batch = None
+        if idm_data is not None:
+            idm_batch = idm_data.windows.split(idm_data.windows.sample_rows((config.batch_size,)))
+        return batch, bc_batch, human_batch, idm_batch
 
     def make_update(num_demos: int, num_online: int):
         def step():
@@ -324,7 +413,7 @@ def main():
 
     def actor_gradient_norms():
         # Run outside the CUDA graph, on a fresh batch like the actor's.
-        batch, bc_batch = sample_batches(demos_per_minibatch, online_per_minibatch, 1)
+        batch, bc_batch, _, _ = sample_batches(demos_per_minibatch, online_per_minibatch, 1)
         return agent.actor_gradient_norms(batch.observations[0], bc_batch)
 
     if config.pretrain_steps > 0:
@@ -425,6 +514,10 @@ def main():
         row = online.add(*transition, intervention=intervened)
         if intervened and interventions is not None:
             interventions.add(*transition, intervention=True, bc=True)
+        if intervened and human_states is not None:
+            human_states.add(*transition, intervention=True)
+        if idm_data is not None:
+            idm_data.step(observation, action, next_observation, intervened)
         if phase is not None:
             if intervened:
                 if not intervention_states:
@@ -444,6 +537,8 @@ def main():
         observation = next_observation
 
         if terminated or truncated:
+            if idm_data is not None:
+                idm_data.end_episode()
             if phase is not None:
                 if intervention_states:
                     finish_intervention(step)

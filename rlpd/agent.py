@@ -92,6 +92,12 @@ class AgentConfig:
     #   A is pessimistic: mean_i(A_i) - bc_agreement_k * std_i(A_i) over the
     #   critic ensemble's members, so actions the critics disagree on (early,
     #   or far from the data) are cloned less.
+    #   "idm": every row of a separate buffer of human steps, cloning not the
+    #   human's action but the action an inverse-dynamics model (trained on
+    #   the robot's own and the demos' k-step windows) infers for getting from
+    #   the row's state to where the human was idm_horizon steps later (the
+    #   row's next_observation; see train.py), so BC follows where the human
+    #   went rather than what they pressed.
     bc_weighting: str = "label"
     bc_temperature: float = 1.0
     bc_weight_max: float = 20.0
@@ -144,6 +150,18 @@ class AgentConfig:
     # the meta-gradient over all states in its band, so where to shape can be
     # learned from a signal that, per state, mostly averages out.
     shaping_scale_bins: Tuple[float, ...] = ()
+    # bc_weighting="idm": the window length k, the model's widths and step
+    # size, and whether to clone its actions (True) or, as the control on
+    # the same rows, the human's own (False).
+    idm_horizon: int = 5
+    idm_hidden_dims: Tuple[int, ...] = (256, 256)
+    idm_lr: float = 3e-4
+    idm_targets: bool = True
+    # Share of the actor's states (for its Q and entropy terms, not BC) drawn
+    # from human-visited states instead of its minibatch: the policy learns to
+    # act well, by the critic's judgment, where the human took it, without
+    # trusting the human's actions. 0 is off.
+    actor_human_state_fraction: float = 0.0
     shaping_scale_max: float = 1.0
     shaping_scale_init: float = 0.2
     # The shaping network's meta learning rate; None uses meta_lr. 0 keeps
@@ -365,8 +383,10 @@ class RLPDAgent(nn.Module):
             raise ValueError(f"bc_action_eps={config.bc_action_eps} is too small for float32")
         if config.bc_loss not in ("log_prob", "mse"):
             raise ValueError(f"unknown bc_loss {config.bc_loss!r}; use 'log_prob' or 'mse'")
-        if config.bc_weighting not in ("label", "advantage", "meta"):
-            raise ValueError(f"unknown bc_weighting {config.bc_weighting!r}; use 'label', 'advantage' or 'meta'")
+        if config.bc_weighting not in ("label", "advantage", "meta", "idm"):
+            raise ValueError(f"unknown bc_weighting {config.bc_weighting!r}; use 'label', 'advantage', 'meta' or 'idm'")
+        if not 0.0 <= config.actor_human_state_fraction < 1.0:
+            raise ValueError("actor_human_state_fraction must be in [0, 1)")
         if config.bc_eligibility not in ("interventions", "labels"):
             raise ValueError(f"unknown bc_eligibility {config.bc_eligibility!r}; use 'interventions' or 'labels'")
         if config.bc_temperature <= 0 or config.bc_weight_max <= 0:
@@ -446,6 +466,15 @@ class RLPDAgent(nn.Module):
             critic_params += list(self.optimistic_critic.parameters())
         self.critic_optimizer = adam(critic_params, lr=config.critic_lr)
         self.temp_optimizer = adam([self.log_temp], lr=config.temp_lr)
+        self.idm = None
+        if config.bc_weighting == "idm":
+            # (s_t, s_{t+k}) -> a_t in (-1, 1).
+            layers, width = [], 2 * obs_dim
+            for hidden in config.idm_hidden_dims:
+                layers += [nn.Linear(width, hidden), nn.ReLU()]
+                width = hidden
+            self.idm = nn.Sequential(*layers, nn.Linear(width, action_dim), nn.Tanh()).to(device)
+            self.idm_optimizer = adam(self.idm.parameters(), lr=config.idm_lr)
         if self.allocator is not None:
             if not 0.0 <= config.bc_weight_min < 1.0:
                 raise ValueError("bc_weight_min must be in [0, 1) (weights start at 1)")
@@ -489,7 +518,11 @@ class RLPDAgent(nn.Module):
         return action[0].cpu().numpy()
 
     def update(
-        self, batch: Batch, bc_batch: Optional[Batch] = None
+        self,
+        batch: Batch,
+        bc_batch: Optional[Batch] = None,
+        human_batch: Optional[Batch] = None,
+        idm_batch: Optional[Batch] = None,
     ) -> Dict[str, torch.Tensor]:
         """One RLPD step: a critic update per minibatch, then one actor and one
         temperature update on the last minibatch.
@@ -497,7 +530,11 @@ class RLPDAgent(nn.Module):
         batch fields have shape (num_minibatches, minibatch_size, ...).
         bc_batch, a (minibatch_size, ...) batch whose rows with bc = 1 the BC
         term clones, is needed when bc_weight > 0: a sample of Q-OIL's
-        intervention buffer, or for PHASE the actor's own minibatch. Every
+        intervention buffer, or for PHASE the actor's own minibatch.
+        human_batch, needed with actor_human_state_fraction > 0, samples
+        human-controlled transitions (rows with interventions = 0 are empty
+        slots and are ignored); idm_batch, needed with bc_weighting="idm",
+        samples k-step windows whose next_observation is s_{t+k}. Every
         operation stays on the device, so this can be recorded as a CUDA graph.
         """
         if self.config.bc_weight > 0 and bc_batch is None:
@@ -506,6 +543,10 @@ class RLPDAgent(nn.Module):
             raise ValueError("meta_shaping needs the agent built with a potential")
         if self.config.shaping_scale_bins and self.region is None:
             raise ValueError("shaping_scale_bins needs the agent built with a region")
+        if self.config.actor_human_state_fraction > 0 and human_batch is None:
+            raise ValueError("actor_human_state_fraction > 0 needs a human_batch")
+        if self.idm is not None and idm_batch is None:
+            raise ValueError("bc_weighting='idm' needs an idm_batch")
         for i in range(batch.rewards.shape[0]):
             minibatch = Batch(*(field[i] for field in batch))
             critic_info = self._update_critic(minibatch)
@@ -513,9 +554,30 @@ class RLPDAgent(nn.Module):
         if self.allocator is not None:
             # Held-out states: the first minibatch, when there are several.
             meta_info = self._update_meta(minibatch, bc_batch, batch.observations[0])
-        actor_info = self._update_actor(minibatch.observations, bc_batch)
+        idm_info = self._update_idm(idm_batch) if self.idm is not None else {}
+        observations, weights = minibatch.observations, None
+        if self.config.actor_human_state_fraction > 0:
+            # Replace the minibatch's last rows with human states, keeping its
+            # size; empty human slots (before the first takeover) weigh 0.
+            num_human = round(len(observations) * self.config.actor_human_state_fraction)
+            keep = len(observations) - num_human
+            observations = torch.cat([observations[:keep], human_batch.observations[:num_human]])
+            weights = torch.cat([torch.ones(keep, device=self.device), human_batch.interventions[:num_human]])
+        actor_info = self._update_actor(observations, bc_batch, weights)
         temp_info = self._update_temperature(actor_info["entropy"])
-        return {**critic_info, **meta_info, **actor_info, **temp_info}
+        return {**critic_info, **meta_info, **idm_info, **actor_info, **temp_info}
+
+    def _update_idm(self, idm_batch: Batch) -> Dict[str, torch.Tensor]:
+        """One regression step of the inverse-dynamics model on k-step windows
+        (rows with interventions = 1 hold windows; others are empty slots)."""
+        valid = idm_batch.interventions
+        predicted = self.idm(torch.cat([idm_batch.observations, idm_batch.next_observations], dim=-1))
+        per_row = ((predicted - idm_batch.actions.clamp(-1.0, 1.0)) ** 2).sum(-1)
+        loss = (valid * per_row).sum() / valid.sum().clamp(min=1)
+        self.idm_optimizer.zero_grad(set_to_none=False)
+        loss.backward()
+        self.idm_optimizer.step()
+        return {"idm_loss": loss.detach()}
 
     def _task_targets(self, batch: Batch) -> torch.Tensor:
         """r + gamma * mask * (the min over a random subset of target-critic
@@ -626,17 +688,25 @@ class RLPDAgent(nn.Module):
         return [self.critic, self.optimistic_critic]
 
     def _actor_loss_terms(
-        self, observations: torch.Tensor, bc_batch: Optional[Batch]
+        self, observations: torch.Tensor, bc_batch: Optional[Batch], weights: Optional[torch.Tensor] = None
     ) -> Tuple[Dict[str, torch.Tensor], torch.Tensor]:
         """The actor loss split into its weighted terms, which sum to it, and
-        the log-probabilities of the sampled actions."""
+        the log-probabilities of the sampled actions. weights, if given,
+        weigh the states in the Q and entropy terms (a weighted mean)."""
         actions, log_probs = self.actor.sample(observations)
         q = self._critics()[-1](observations, actions).mean(dim=0)
         temperature = self.log_temp.exp().detach()
-        terms = {"q": -q.mean(), "entropy": (temperature * log_probs).mean()}
+        if weights is None:
+            weights = torch.ones_like(q)
+        total = weights.sum().clamp(min=1)
+        terms = {"q": -(weights * q).sum() / total, "entropy": (weights * temperature * log_probs).sum() / total}
         if self.config.bc_weight > 0:
             mean, std = self.actor(bc_batch.observations)
-            per_sample = _bc_per_sample(self.config, mean, std, bc_batch.actions)
+            targets = bc_batch.actions
+            if self.idm is not None and self.config.idm_targets:
+                with torch.no_grad():
+                    targets = self.idm(torch.cat([bc_batch.observations, bc_batch.next_observations], dim=-1))
+            per_sample = _bc_per_sample(self.config, mean, std, targets)
             # Averaged over the whole batch, not the cloned rows. In Q-OIL's
             # intervention buffer every row has bc = 1, except the all-zero rows
             # sampled before the first intervention, which this drops. For
@@ -731,6 +801,8 @@ class RLPDAgent(nn.Module):
         """Each row's weight in the BC term (see AgentConfig.bc_weighting)."""
         if self.config.bc_weighting == "label":
             return bc_batch.bc
+        if self.config.bc_weighting == "idm":
+            return bc_batch.interventions  # every filled row of the human-step buffer
         if self.config.bc_weighting == "meta":
             with torch.no_grad():
                 return self._eligible(bc_batch) * self._allocator_weights(bc_batch)
@@ -747,13 +819,13 @@ class RLPDAgent(nn.Module):
         return weights
 
     def _update_actor(
-        self, observations: torch.Tensor, bc_batch: Optional[Batch]
+        self, observations: torch.Tensor, bc_batch: Optional[Batch], weights: Optional[torch.Tensor] = None
     ) -> Dict[str, torch.Tensor]:
         critics = self._critics()
         # The critics are fixed here; this skips computing their parameter gradients.
         for critic in critics:
             critic.requires_grad_(False)
-        terms, log_probs = self._actor_loss_terms(observations, bc_batch)
+        terms, log_probs = self._actor_loss_terms(observations, bc_batch, weights)
         actor_loss = sum(terms.values())
         self.actor_optimizer.zero_grad(set_to_none=False)
         actor_loss.backward()
@@ -763,12 +835,21 @@ class RLPDAgent(nn.Module):
         info = {
             "actor_loss": actor_loss.detach(),
             "actor_q": -terms["q"].detach(),
-            "entropy": -log_probs.detach().mean(),
+            "entropy": -log_probs.detach().mean() if weights is None
+            else -(weights * log_probs.detach()).sum() / weights.sum().clamp(min=1),
         }
         if "bc" in terms:
             info["bc_loss"] = terms["bc"].detach() / self.config.bc_weight  # unweighted
             if self.config.bc_weighting == "label":
                 info["batch_bc_fraction"] = bc_batch.bc.mean()
+            elif self.config.bc_weighting == "idm":
+                info["batch_bc_fraction"] = bc_batch.interventions.mean()
+                if self.config.idm_targets:
+                    with torch.no_grad():
+                        inferred = self.idm(torch.cat([bc_batch.observations, bc_batch.next_observations], dim=-1))
+                        gap = ((inferred - bc_batch.actions.clamp(-1.0, 1.0)) ** 2).sum(-1)
+                    # How far the inferred actions are from the human's own.
+                    info["idm_human_gap"] = (bc_batch.interventions * gap).sum() / bc_batch.interventions.sum().clamp(min=1)
             else:
                 flags = self._eligible(bc_batch)
                 weights = self.bc_weights(bc_batch)

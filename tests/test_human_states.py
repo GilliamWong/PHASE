@@ -1,0 +1,137 @@
+"""Tests of the two ways to use human states without trusting human actions:
+the actor's Q objective on human states, and inverse-dynamics BC."""
+import dataclasses
+
+import numpy as np
+import pytest
+import torch
+
+from rlpd.agent import AgentConfig, RLPDAgent
+from rlpd.data import Batch, TransitionBuffer
+from rlpd.train import InverseDynamicsData
+
+SMALL = AgentConfig(hidden_dims=(32, 32), num_qs=4, num_min_qs=2)
+SMALL_HSTATE = dataclasses.replace(SMALL, actor_human_state_fraction=0.5)
+SMALL_IDM = dataclasses.replace(
+    SMALL, bc_weight=1.0, bc_loss="mse", bc_weighting="idm", idm_horizon=2, idm_hidden_dims=(32,)
+)
+
+
+def _buffer(num_rows=16, intervention=True, seed=0):
+    buffer = TransitionBuffer(5, 2, num_rows, torch.device("cpu"))
+    rng = np.random.default_rng(seed)
+    for _ in range(num_rows):
+        buffer.add(rng.normal(size=5), rng.uniform(-1, 1, 2), 0.0, 1.0, rng.normal(size=5), intervention=intervention)
+    return buffer.split(buffer.rows)
+
+
+def _stacked(batch, copies=2):
+    return Batch(*(field[None].expand(copies, *field.shape) for field in batch))
+
+
+def test_actor_terms_weigh_states_and_ignore_empty_human_slots():
+    # Catches empty human slots (all-zero rows sampled before the first
+    # takeover) entering the actor's Q term, which would train the policy on
+    # a state that never occurs.
+    agent = RLPDAgent(5, 2, SMALL, torch.device("cpu"))
+    observations = torch.randn(4, 5)
+    torch.manual_seed(0)
+    weighted, _ = agent._actor_loss_terms(observations, None, torch.tensor([1.0, 1.0, 0.0, 0.0]))
+    torch.manual_seed(0)
+    actions, _ = agent.actor.sample(observations)
+    q = agent.critic(observations, actions).mean(0)
+    torch.testing.assert_close(weighted["q"], -q[:2].mean())
+
+
+def test_human_state_fraction_needs_human_states_and_runs():
+    # Catches the option silently training on the minibatch alone.
+    agent = RLPDAgent(5, 2, SMALL_HSTATE, torch.device("cpu"))
+    batch = _buffer()
+    with pytest.raises(ValueError, match="human_batch"):
+        agent.update(_stacked(batch))
+    info = agent.update(_stacked(batch), human_batch=_buffer(seed=1))
+    assert all(torch.isfinite(v) for v in info.values())
+
+
+def test_idm_bc_clones_the_models_action_or_the_humans_in_the_control():
+    # Catches the inverse-dynamics arm cloning the human's action (no
+    # different from plain BC) or the control cloning the model's.
+    goals = _buffer()
+    for idm_targets in (True, False):
+        agent = RLPDAgent(5, 2, dataclasses.replace(SMALL_IDM, idm_targets=idm_targets), torch.device("cpu"))
+        with torch.no_grad():
+            agent.idm[-2].weight.zero_()
+            agent.idm[-2].bias.fill_(0.5)  # the model's action: tanh(0.5) everywhere
+        mean, _ = agent.actor(goals.observations)
+        targets = torch.full_like(mean, float(np.tanh(0.5))) if idm_targets else goals.actions
+        expected = ((torch.tanh(mean) - targets) ** 2).sum(-1).mean()
+        terms, _ = agent._actor_loss_terms(goals.observations, goals)
+        torch.testing.assert_close(terms["bc"], expected)
+
+
+def test_inverse_dynamics_model_learns_from_windows():
+    # Catches the model's regression not training (e.g. a detached target or
+    # the wrong inputs): on windows where a_t = clip(s_{t+k} - s_t), its loss falls.
+    agent = RLPDAgent(5, 2, dataclasses.replace(SMALL_IDM, idm_lr=1e-2), torch.device("cpu"))
+    buffer = TransitionBuffer(5, 2, 256, torch.device("cpu"))
+    rng = np.random.default_rng(0)
+    for _ in range(256):
+        s, g = rng.normal(size=5), rng.normal(size=5)
+        buffer.add(s, np.clip(g[:2] - s[:2], -1, 1), 0.0, 1.0, g, intervention=True)
+    windows = buffer.split(buffer.rows)
+    first = agent._update_idm(windows)["idm_loss"]
+    for _ in range(200):
+        last = agent._update_idm(windows)["idm_loss"]
+    assert last < 0.3 * first
+
+
+def test_windows_and_goals_follow_the_trajectory():
+    # Catches windows that span a takeover or an episode end, or goals that
+    # look past the handback: with k = 2, robot steps r0 r1 r2, a takeover of
+    # 3 steps (states h0..h3), and robot step r3.
+    data = InverseDynamicsData(2, 1, 1, 32, torch.device("cpu"))
+    state = lambda x: np.array([float(x)])
+    trajectory = [(0, False), (1, False), (2, False), (10, True), (11, True), (12, True), (13, False), (14, False)]
+    for (s, human), (next_s, _) in zip(trajectory, trajectory[1:] + [(15, False)]):
+        data.step(state(s), np.array([0.0]), state(next_s), human)
+    data.end_episode()
+    windows = data.windows.split(data.windows.rows[: len(data.windows)])
+    goals = data.goals.split(data.goals.rows[: len(data.goals)])
+    # Robot windows of two robot steps each: 0 -> 2, then 1 -> 10 (the robot's
+    # steps from 1 and 2 end where the human takes over), none during the
+    # takeover, and 13 -> 15 after the handback.
+    assert windows.observations.flatten().tolist() == [0.0, 1.0, 13.0]
+    assert windows.next_observations.flatten().tolist() == [2.0, 10.0, 15.0]
+    # Human steps at states 10, 11, 12 (s_0..s_3 = 10..13): goals 12, 13, 13.
+    assert goals.observations.flatten().tolist() == [10.0, 11.0, 12.0]
+    assert goals.next_observations.flatten().tolist() == [12.0, 13.0, 13.0]
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU")
+@pytest.mark.parametrize("config", [SMALL_HSTATE, SMALL_IDM], ids=["human_states", "idm"])
+def test_new_update_paths_replay_in_a_cuda_graph(config):
+    # Catches the human-state actor or the inverse-dynamics update failing to
+    # record (host reads, changing shapes) or replays that do not update.
+    from rlpd.agent import capture_cuda_graph
+    from rlpd.data import sample_mixed
+
+    device = torch.device("cuda")
+    online = TransitionBuffer(5, 2, 64, device)
+    rng = np.random.default_rng(0)
+    for _ in range(64):
+        online.add(rng.normal(size=5), rng.uniform(-1, 1, 2), 0.0, 1.0, rng.normal(size=5), intervention=True)
+    agent = RLPDAgent(5, 2, config, device)
+
+    def step():
+        rows = online.split(online.sample_rows((16,)))
+        return agent.update(sample_mixed(None, online, 0, 16, num_minibatches=2), rows, rows, rows)
+
+    before = agent.actor.mean.weight.detach().clone()
+    replay = capture_cuda_graph(step, num_warmup=3)
+    after_warmup = agent.actor.mean.weight.detach().clone()
+    for _ in range(3):
+        info = replay()
+    torch.cuda.synchronize()
+    assert not torch.equal(before, after_warmup)
+    assert not torch.equal(after_warmup, agent.actor.mean.weight)
+    assert all(torch.isfinite(v) for v in info.values())
