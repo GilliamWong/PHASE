@@ -264,6 +264,11 @@ class Phase:
     def features(self, observations: torch.Tensor) -> torch.Tensor:
         return (self._raw_features(observations) - self.feature_mean) / self.feature_std
 
+    def good_distance(self, observations: torch.Tensor) -> torch.Tensor:
+        """Distance to the nearest D_good state, in multiples of epsilon (so
+        below 1 is "near" in the labeling rules); graph-safe."""
+        return self.good.min_distance(self.features(observations)) / self.epsilon
+
     def potential(self, observations: torch.Tensor) -> torch.Tensor:
         """Phi(s) = c * max_i exp(-|f(s) - f(s_i)|^2 / (2 sigma^2)) over the
         shaping support; 0 while it is empty."""

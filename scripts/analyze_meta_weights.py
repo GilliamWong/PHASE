@@ -105,6 +105,7 @@ def analyze(run_dir, device):
     phase, has_support = build_phase(config, rows, split, device)
     if agent.shaping_net is not None:
         agent.potential = phase.potential if has_support else None
+        agent.region = phase.good_distance
     human = batch.interventions > 0
     human_rows = rows[human]
     print(f"== {os.path.basename(run_dir)}: {int(human.sum())} intervention rows, "

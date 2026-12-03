@@ -137,6 +137,13 @@ class AgentConfig:
     # --shape_all_interventions nothing from the rule or D_good then reaches
     # training, and the split is left entirely to the meta-gradient.
     meta_hints: bool = True
+    # With meta_shaping: if not empty, the shaping scale is one learned value
+    # per band of distance to D_good instead of a network over the state.
+    # The edges are in multiples of PHASE's epsilon, so (1, 2, 4) gives the
+    # bands [0, 1), [1, 2), [2, 4) and [4, inf). Few parameters, each pooling
+    # the meta-gradient over all states in its band, so where to shape can be
+    # learned from a signal that, per state, mostly averages out.
+    shaping_scale_bins: Tuple[float, ...] = ()
     shaping_scale_max: float = 1.0
     shaping_scale_init: float = 0.2
     # The shaping network's meta learning rate; None uses meta_lr. 0 keeps
@@ -341,13 +348,16 @@ class RLPDAgent(nn.Module):
         device: torch.device,
         shaping: Optional[Callable[[torch.Tensor, torch.Tensor, torch.Tensor], torch.Tensor]] = None,
         potential: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
+        region: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
     ):
         """shaping, if given, maps (observations, next_observations, masks)
         to a shaping reward added to the task reward in the critic targets
         (PHASE's F). With meta_shaping, potential maps observations to PHASE's
-        Phi(s) instead, and the agent forms F from its learned scale. Both
-        must be graph-safe, like the rest of update(). Neither is needed to
-        act, so from_checkpoint passes neither."""
+        Phi(s) instead, and the agent forms F from its learned scale; with
+        shaping_scale_bins, region maps observations to their distance to
+        D_good in multiples of epsilon, which picks the band. All must be
+        graph-safe, like the rest of update(). None is needed to act, so
+        from_checkpoint passes none."""
         super().__init__()
         if not np.float32(1.0 - config.bc_action_eps) < 1.0:
             # 1 - eps would round to 1 in float32, making BC's log-density
@@ -367,10 +377,13 @@ class RLPDAgent(nn.Module):
                                  "and a potential instead of a fixed shaping")
             if not 0 < config.shaping_scale_init < config.shaping_scale_max:
                 raise ValueError("meta_shaping needs 0 < shaping_scale_init < shaping_scale_max")
+        if config.shaping_scale_bins and (not config.meta_shaping or list(config.shaping_scale_bins) != sorted(config.shaping_scale_bins)):
+            raise ValueError("shaping_scale_bins needs meta_shaping and increasing edges")
         self.config = config
         self.device = device
         self.shaping = shaping
         self.potential = potential
+        self.region = region
         self.obs_dim = obs_dim
         self.action_dim = action_dim
         self.target_entropy = (
@@ -406,7 +419,13 @@ class RLPDAgent(nn.Module):
             # Updates so far, counted on the device for the warm-up. Not saved
             # in checkpoints, which predate it and are only used for acting.
             self.register_buffer("meta_updates", torch.zeros((), dtype=torch.long), persistent=False)
-        if config.meta_shaping:
+        if config.meta_shaping and config.shaping_scale_bins:
+            # One logit per band, all starting at shaping_scale_init.
+            fraction = config.shaping_scale_init / config.shaping_scale_max
+            self.shaping_net = nn.Embedding(len(config.shaping_scale_bins) + 1, 1)
+            nn.init.constant_(self.shaping_net.weight, math.log(fraction / (1.0 - fraction)))
+            self.register_buffer("shaping_edges", torch.tensor(config.shaping_scale_bins), persistent=False)
+        elif config.meta_shaping:
             # Inputs: state, and Phi(s) with hints. Scale shaping_scale_max * sigmoid(z).
             self.shaping_net = _meta_network(
                 obs_dim + (1 if config.meta_hints else 0),
@@ -485,6 +504,8 @@ class RLPDAgent(nn.Module):
             raise ValueError("bc_weight > 0 needs a bc_batch")
         if self.shaping_net is not None and self.potential is None:
             raise ValueError("meta_shaping needs the agent built with a potential")
+        if self.config.shaping_scale_bins and self.region is None:
+            raise ValueError("shaping_scale_bins needs the agent built with a region")
         for i in range(batch.rewards.shape[0]):
             minibatch = Batch(*(field[i] for field in batch))
             critic_info = self._update_critic(minibatch)
@@ -519,8 +540,12 @@ class RLPDAgent(nn.Module):
 
     def _shaping_scales(self, observations: torch.Tensor, potentials: torch.Tensor) -> torch.Tensor:
         """meta_shaping's scale c(s) of each state, with gradient to the network."""
-        inputs = torch.cat([observations, potentials[:, None]], dim=-1) if self.config.meta_hints else observations
-        return self.config.shaping_scale_max * torch.sigmoid(self.shaping_net(inputs).squeeze(-1))
+        if self.config.shaping_scale_bins:
+            logits = self.shaping_net(torch.bucketize(self.region(observations), self.shaping_edges)).squeeze(-1)
+        else:
+            inputs = torch.cat([observations, potentials[:, None]], dim=-1) if self.config.meta_hints else observations
+            logits = self.shaping_net(inputs).squeeze(-1)
+        return self.config.shaping_scale_max * torch.sigmoid(logits)
 
     def _shaping_reward(self, batch: Batch) -> Optional[torch.Tensor]:
         """PHASE's F(s, s') = gamma * mask * Phi(s') - Phi(s) for each row, with
@@ -680,6 +705,9 @@ class RLPDAgent(nn.Module):
             with torch.no_grad():
                 scales = self._shaping_scales(batch.observations, self.potential(batch.observations))
             info.update(shaping_scale_mean=scales.mean(), shaping_scale_std=scales.std())
+            if self.config.shaping_scale_bins:
+                band_scales = self.config.shaping_scale_max * torch.sigmoid(self.shaping_net.weight.detach().squeeze(-1))
+                info.update({f"shaping_scale_band{k}": band_scales[k] for k in range(len(band_scales))})
         grads = torch.autograd.grad(inner, list(actor_params.values()), create_graph=True, allow_unused=True)
         virtual_actor = {
             name: param if grad is None else param - config.meta_inner_lr * grad

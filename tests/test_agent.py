@@ -459,6 +459,43 @@ def test_bc_weight_floor_starts_at_one_and_holds():
     np.testing.assert_allclose(agent.bc_weights(batch).numpy()[::2], 0.1, rtol=1e-6)
 
 
+def _region(observations):
+    """A stand-in for the distance to D_good in epsilons: the norm."""
+    return observations.norm(dim=-1)
+
+
+SMALL_META_BINS = dataclasses.replace(SMALL_META_SHAPING, shaping_scale_bins=(1.0, 2.0, 4.0))
+
+
+def test_banded_shaping_scale_is_one_value_per_band():
+    # Catches states picking the wrong band, or bands sharing a parameter,
+    # which would make the banded scale unable to tell regions apart.
+    agent = RLPDAgent(5, 2, SMALL_META_BINS, torch.device("cpu"), potential=_potential, region=_region)
+    with torch.no_grad():
+        agent.shaping_net.weight.copy_(torch.tensor([[-3.0], [-1.0], [0.0], [2.0]]))
+    states = torch.zeros(5, 5)
+    states[:, 0] = torch.tensor([0.5, 1.5, 3.0, 4.5, 0.9])  # bands 0, 1, 2, 3, 0
+    with torch.no_grad():
+        scales = agent._shaping_scales(states, _potential(states))
+    expected = torch.sigmoid(torch.tensor([-3.0, -1.0, 0.0, 2.0, -3.0])) * SMALL_META_BINS.shaping_scale_max
+    torch.testing.assert_close(scales, expected)
+
+
+def test_banded_shaping_starts_at_the_initial_scale_and_trains():
+    # Catches a banded scale that starts away from shaping_scale_init or never
+    # receives a meta-gradient.
+    agent = RLPDAgent(5, 2, dataclasses.replace(SMALL_META_BINS, meta_lr=1e-2), torch.device("cpu"),
+                      potential=_potential, region=_region)
+    batch = _mixed_buffer()
+    stacked = type(batch)(*(field[None].expand(3, *field.shape) for field in batch))
+    before = agent.shaping_net.weight.detach().clone()
+    info = agent.update(stacked, batch)
+    torch.testing.assert_close(info["shaping_scale_band0"], torch.tensor(SMALL_META_BINS.shaping_scale_init))
+    for _ in range(3):
+        agent.update(stacked, batch)
+    assert not torch.equal(before, agent.shaping_net.weight)
+
+
 def test_meta_shaping_needs_a_potential_to_train_but_not_to_load(tmp_path):
     # Catches a meta-shaping agent training without shaping (silently plain
     # meta-BC), and evaluation scripts failing to load its checkpoints.
@@ -565,8 +602,8 @@ def test_slimmed_checkpoints_act_the_same_and_reject_missing_actor_weights(tmp_p
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU")
 @pytest.mark.parametrize(
     "config",
-    [SMALL, SMALL_QOIL, SMALL_AW, SMALL_META, SMALL_META_SHAPING],
-    ids=["rlpd", "qoil", "advantage_bc", "meta_bc", "meta_shaping"],
+    [SMALL, SMALL_QOIL, SMALL_AW, SMALL_META, SMALL_META_SHAPING, SMALL_META_BINS],
+    ids=["rlpd", "qoil", "advantage_bc", "meta_bc", "meta_shaping", "meta_shaping_bins"],
 )
 def test_cuda_graph_replay_matches_eager_updates(config):
     # Catches replays that do not really update: tensors captured by value,
@@ -580,8 +617,9 @@ def test_cuda_graph_replay_matches_eager_updates(config):
 
     torch.manual_seed(0)
     potential = _potential if config.meta_shaping else None
-    eager = RLPDAgent(obs_dim, action_dim, config, device, potential=potential)
-    graphed = RLPDAgent(obs_dim, action_dim, config, device, potential=potential)
+    region = _region if config.shaping_scale_bins else None
+    eager = RLPDAgent(obs_dim, action_dim, config, device, potential=potential, region=region)
+    graphed = RLPDAgent(obs_dim, action_dim, config, device, potential=potential, region=region)
     graphed.load_state_dict(eager.state_dict())
 
     def step(agent):

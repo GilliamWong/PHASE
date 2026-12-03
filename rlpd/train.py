@@ -284,7 +284,8 @@ def main():
         )
     if agent_config.meta_shaping:
         # The agent forms F from PHASE's potential and its learned scale.
-        agent = RLPDAgent(obs_dim, action_dim, agent_config, device, potential=phase.potential)
+        region = phase.good_distance if agent_config.shaping_scale_bins else None
+        agent = RLPDAgent(obs_dim, action_dim, agent_config, device, potential=phase.potential, region=region)
     else:
         agent = RLPDAgent(
             obs_dim, action_dim, agent_config, device, shaping=phase.shaping if phase else None
@@ -403,7 +404,10 @@ def main():
         # it). It therefore trains on transitions up to the previous step.
         # Running them in turn instead made each step about 27% slower.
         if i >= config.start_training:
-            support_rows = phase.support.active if phase is not None else None
+            # The graphed update scans fixed prefixes of PHASE's sets (the
+            # shaping support, and D_good for banded shaping scales), so it is
+            # recorded again whenever one of them grows past its prefix.
+            support_rows = (phase.support.active, phase.good.active) if phase is not None else None
             if online_update is None or support_rows != recorded_support_rows:
                 if online_update is not None and use_cuda_graph:
                     # The old graph's memory is freed when it is replaced; let
