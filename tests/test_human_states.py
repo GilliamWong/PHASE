@@ -165,6 +165,16 @@ def test_meta_progress_lets_the_allocator_weigh_human_and_robot_rows():
     torch.testing.assert_close(weights, torch.tensor([0.0, 1.0, 0.0, 1.0, 0.0]), rtol=1e-5, atol=1e-6)
 
 
+def test_meta_warmup_clones_no_robot_moves_until_it_ends():
+    # Catches the frozen allocator cloning every robot move that counts as
+    # progress during the warm-up (including drifts toward stuck spots).
+    agent = _progress_agent(dataclasses.replace(SMALL_META_PROGRESS, meta_warmup_steps=3))
+    batch = _progress_batch()
+    torch.testing.assert_close(agent.bc_weights(batch), torch.tensor([0.0, 0.0, 0.0, 1.0, 0.0]), rtol=1e-5, atol=1e-6)
+    agent.meta_updates.fill_(3)
+    torch.testing.assert_close(agent.bc_weights(batch), torch.tensor([0.0, 1.0, 0.0, 1.0, 0.0]), rtol=1e-5, atol=1e-6)
+
+
 @pytest.mark.parametrize("config", [SMALL_PROGRESS, SMALL_META_PROGRESS], ids=["progress", "meta_progress"])
 def test_progress_updates_need_closeness_and_run(config):
     # Catches the progress arms silently training without their signal.

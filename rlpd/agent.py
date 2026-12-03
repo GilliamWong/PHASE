@@ -769,7 +769,11 @@ class RLPDAgent(nn.Module):
         """1 on the rows advantage or meta weighting may clone, else 0."""
         human = bc_batch.interventions if self.config.bc_eligibility == "interventions" else bc_batch.bc
         if self.config.bc_progress:
-            return torch.maximum(human, self._progress_rows(bc_batch))
+            # Robot progress moves only once the allocator learns: during the
+            # warm-up its weights are all 1, so it would clone every move that
+            # counts as progress, including drifts toward stuck takeover spots.
+            learning = (self.meta_updates >= self.config.meta_warmup_steps).float()
+            return torch.maximum(human, learning * self._progress_rows(bc_batch))
         return human
 
     def _progress_gains(self, bc_batch: Batch) -> Tuple[torch.Tensor, torch.Tensor]:
@@ -793,6 +797,21 @@ class RLPDAgent(nn.Module):
         online = (torch.arange(len(gain), device=gain.device) >= self.demo_rows).float()
         robot = online * (1.0 - bc_batch.interventions)
         return robot * (gain > self.config.progress_margin).float()
+
+    def _progress_kinds(self, bc_batch: Batch, robot_weights: torch.Tensor) -> Dict[str, torch.Tensor]:
+        """Where the cloned robot moves led: the share of their BC weight on
+        moves that got closer to D_good, and on moves that got closer only to
+        human-visited states (for example toward stuck takeover spots)."""
+        with torch.no_grad():
+            human_gain, good_gain = self._progress_gains(bc_batch)
+            margin = self.config.progress_margin
+            toward_good = (good_gain > margin).float()
+            only_human = (human_gain > margin).float() * (1.0 - toward_good)
+            total = robot_weights.sum().clamp(min=1e-6)
+            return {
+                "robot_bc_toward_good": (robot_weights * toward_good).sum() / total,
+                "robot_bc_only_toward_human": (robot_weights * only_human).sum() / total,
+            }
 
     def _allocator_weights(self, bc_batch: Batch) -> torch.Tensor:
         """The allocator's weight for each row, with gradient to its weights."""
@@ -914,6 +933,7 @@ class RLPDAgent(nn.Module):
                 info["batch_bc_fraction"] = bc_batch.bc.mean()
             elif self.config.bc_weighting == "progress":
                 info["batch_bc_fraction"] = self._progress_rows(bc_batch).mean()
+                info.update(self._progress_kinds(bc_batch, self._progress_rows(bc_batch)))
             elif self.config.bc_weighting == "idm":
                 info["batch_bc_fraction"] = bc_batch.interventions.mean()
                 if self.config.idm_targets:
@@ -936,6 +956,11 @@ class RLPDAgent(nn.Module):
                     bc_weight_std=((flags * (weights - mean_weight) ** 2).sum() / num_flagged).sqrt(),
                     bc_upweighted_fraction=(flags * (weights > 1)).sum() / num_flagged,
                 )
+                if self.config.bc_progress:
+                    robot_weights = weights * (1.0 - bc_batch.interventions)
+                    # The robot's moves' share of all BC weight, and where they led.
+                    info["robot_bc_share"] = robot_weights.sum() / weights.sum().clamp(min=1e-6)
+                    info.update(self._progress_kinds(bc_batch, robot_weights))
         return info
 
     def actor_gradient_norms(
