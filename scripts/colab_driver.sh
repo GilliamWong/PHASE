@@ -1,6 +1,7 @@
 #!/bin/bash
-# WSL: runs a job list on a Colab GPU VM (via the `colab` CLI) and brings the
-# results back, then always stops the VM.
+# WSL: runs a job list on a Colab GPU VM (via the `colab` CLI), brings the
+# results back and stops the VM, but only once they are downloaded intact:
+# if they cannot be, it leaves the VM running (and says so) rather than lose them.
 #   bash scripts/colab_driver.sh SESSION GPU JOBS N PACKAGE_DIR OUT_DIR
 # PACKAGE_DIR holds code.tgz (git archive of rlpd, scripts, tests,
 # requirements.txt) and assets.tgz (the runs/.../step_*.pt files the jobs'
@@ -57,9 +58,19 @@ cat > "$D/mkdir.py" <<PY
 import subprocess
 print(subprocess.run("mkdir -p /content/w && nvidia-smi --query-gpu=name,memory.total --format=csv,noheader && nproc && free -g | head -2", shell=True, capture_output=True, text=True).stdout)
 PY
+# Packing a large batch takes longer than one exec may last, so it runs in
+# the background and packstate.py reports when its parts are ready.
 cat > "$D/pack.py" <<PY
 import subprocess
-print(subprocess.run("cd /content/w && bash colab_vm.sh pack results.tgz", shell=True, capture_output=True, text=True).stdout)
+subprocess.Popen("cd /content/w && nohup bash colab_vm.sh pack results.tgz > pack.log 2>&1 &", shell=True)
+print("pack started")
+PY
+cat > "$D/packstate.py" <<'PY'
+import glob, os, subprocess
+busy = subprocess.run("pgrep -fc '^(tar -czf|split -b)'", shell=True, capture_output=True, text=True).stdout.strip() or "0"
+print("BUSY", busy)
+print("PARTS", " ".join(sorted(os.path.basename(p) for p in glob.glob("/content/w/results.tgz.part*"))))
+print("WHOLE", int(os.path.exists("/content/w/results.tgz")))
 PY
 cat > "$D/tail.py" <<PY
 import subprocess
@@ -74,17 +85,38 @@ up() {
   rm -rf "$D/split" && mkdir -p "$D/split" && split -b 50M -d -a 2 "$1" "$D/split/$(basename "$2").part"
   for part in "$D"/split/*; do up1 "$part" "$(dirname "$2")/$(basename "$part")" || return 1; done
 }
+# Packs on the VM (waiting up to an hour), downloads the parts and checks the
+# archive; returns nonzero if any step fails.
 fetch() {
-  parts=$(X "$D/pack.py" | grep -o 'results.tgz.part[0-9]*')
+  X "$D/pack.py" | tail -1
+  for check in $(seq 1 60); do
+    sleep 60
+    state=$(X "$D/packstate.py")
+    busy=$(echo "$state" | awk '/^BUSY/ {print $2}'); whole=$(echo "$state" | awk '/^WHOLE/ {print $2}')
+    parts=$(echo "$state" | awk '/^PARTS/ {$1=""; print}')
+    [ "$busy" = "0" ] && [ "$whole" = "0" ] && [ -n "${parts// /}" ] && break
+    parts=""
+  done
+  [ -n "${parts// /}" ] || { echo "$(date +%T) FAILED pack"; return 1; }
   rm -rf "$OUT/parts" && mkdir -p "$OUT/parts"
   for part in $parts; do
     timeout 1800 colab download -s "$S" "/content/w/$part" "$OUT/parts/$part" < /dev/null > /dev/null 2>&1 \
       || { echo "$(date +%T) FAILED download $part"; return 1; }
   done
-  [ -n "$parts" ] && cat "$OUT"/parts/results.tgz.part* > "$OUT/$1" && rm -rf "$OUT/parts" \
-    && echo "$(date +%T) downloaded $OUT/$1 ($(du -h "$OUT/$1" | cut -f1))" || echo "$(date +%T) FAILED download"
+  cat "$OUT"/parts/results.tgz.part* > "$OUT/$1" && gzip -t "$OUT/$1" \
+    || { echo "$(date +%T) FAILED archive check"; return 1; }
+  rm -rf "$OUT/parts"; echo "$(date +%T) downloaded $OUT/$1 ($(du -h "$OUT/$1" | cut -f1))"
 }
-finish() { echo "$(date +%T) $1"; fetch "${2:-results_partial.tgz}"; timeout 120 colab stop -s "$S" < /dev/null; echo "$(date +%T) stopped $S"; exit "${3:-1}"; }
+finish() {
+  echo "$(date +%T) $1"
+  for attempt in 1 2 3; do
+    if fetch "${2:-results_partial.tgz}"; then
+      timeout 120 colab stop -s "$S" < /dev/null; echo "$(date +%T) stopped $S"; exit "${3:-1}"
+    fi
+    sleep 300
+  done
+  echo "$(date +%T) RESULTS NOT DOWNLOADED: leaving $S running so they are not lost"; exit 1
+}
 
 if ! timeout 120 colab sessions < /dev/null 2>&1 | grep -q "$S"; then
   for attempt in $(seq 1 "$NEW_ATTEMPTS"); do
@@ -94,7 +126,7 @@ if ! timeout 120 colab sessions < /dev/null 2>&1 | grep -q "$S"; then
   done
 fi
 X "$D/mkdir.py" | grep -q "$GPU_NAME" || { echo "$(date +%T) no $GPU session"; timeout 120 colab stop -s "$S" < /dev/null; exit 1; }
-echo "$(date +%T) session $S: $(X "$D/mkdir.py" | tr '\n' ' ')"
+echo "$(date +%T) session $S: $(X "$D/mkdir.py" | grep -v 'new version\|colab update\|silence this' | tr '\n' ' ')"
 for f in "$P/code.tgz" "$P/assets.tgz" "$HERE/colab_vm.sh"; do up "$f" "/content/w/$(basename "$f")" || finish "FAILED upload"; done
 up "$JOBS" /content/w/jobs.txt || finish "FAILED upload"
 X "$D/setup.py" | tail -1

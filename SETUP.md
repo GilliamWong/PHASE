@@ -339,7 +339,11 @@ Each line of `jobs.txt` is `run_name|seed|flags`, with the flags of
 requirements (keeping Colab's torch), runs the jobs with one simulator core
 each, and packs the new run folders and their logs into `results.tgz`, which
 the driver downloads to `pkg/out` when every job has finished (or partially,
-on a failure or after `MAX_HOURS`, 12 by default).
+on a failure or after `MAX_HOURS`, 12 by default). Packing runs in the
+background on the VM, since a large batch takes longer than one `colab exec`
+may last. The driver stops the VM only once the archive is downloaded and
+passes `gzip -t`; if that keeps failing it leaves the VM running and logs
+`RESULTS NOT DOWNLOADED`, so a session left running deliberately holds results.
 
 ## Evaluating checkpoints
 
