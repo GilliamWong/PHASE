@@ -430,6 +430,35 @@ def test_zero_shaping_meta_lr_keeps_the_scale_fixed_but_trains_the_allocator():
     torch.testing.assert_close(info["shaping_scale_mean"], torch.tensor(config.shaping_scale_init))
 
 
+def test_meta_warmup_keeps_bc_all_and_fixed_shaping_until_it_ends():
+    # Catches the warm-up not holding the allocator and shaping network at
+    # their start (weights 1, scale at shaping_scale_init), or never ending.
+    config = dataclasses.replace(SMALL_META_SHAPING, meta_warmup_steps=3, meta_lr=1e-2)
+    agent = RLPDAgent(5, 2, config, torch.device("cpu"), potential=_potential)
+    start = [p.detach().clone() for p in [*agent.allocator.parameters(), *agent.shaping_net.parameters()]]
+    batch = _mixed_buffer()
+    stacked = type(batch)(*(field[None].expand(3, *field.shape) for field in batch))
+    params = lambda: [*agent.allocator.parameters(), *agent.shaping_net.parameters()]
+    for _ in range(3):
+        agent.update(stacked, batch)
+    for before, after in zip(start, params()):
+        torch.testing.assert_close(after, before, rtol=0, atol=0)
+    agent.update(stacked, batch)
+    assert any(not torch.equal(b, a) for b, a in zip(start, params()))
+
+
+def test_bc_weight_floor_starts_at_one_and_holds():
+    # Catches a floor that moves the starting weight away from 1 or lets the
+    # allocator push weights below it.
+    config = dataclasses.replace(SMALL_META, bc_weight_min=0.1)
+    agent = RLPDAgent(5, 2, config, torch.device("cpu"))
+    batch = _mixed_buffer()
+    np.testing.assert_allclose(agent.bc_weights(batch).numpy()[::2], 1.0, rtol=1e-6)
+    with torch.no_grad():
+        agent.allocator[-1].bias.fill_(-50.0)
+    np.testing.assert_allclose(agent.bc_weights(batch).numpy()[::2], 0.1, rtol=1e-6)
+
+
 def test_meta_shaping_needs_a_potential_to_train_but_not_to_load(tmp_path):
     # Catches a meta-shaping agent training without shaping (silently plain
     # meta-BC), and evaluation scripts failing to load its checkpoints.

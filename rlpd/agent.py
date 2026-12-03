@@ -145,6 +145,17 @@ class AgentConfig:
     # which still sees the critic's Q): the control that isolates learning
     # the shaping strength from shaping at a fixed strength.
     shaping_meta_lr: Optional[float] = None
+    # Meta weighting only: the allocator (and the shaping network) learn only
+    # after this many updates, so a run starts as BC-all (every weight 1, the
+    # shaping scale at shaping_scale_init). On Square the critic sees no
+    # successes for tens of thousands of steps, and an allocator trained on
+    # that uninformed critic switched BC off within a few thousand steps, so
+    # the policy never got the BC that leads to the first successes.
+    meta_warmup_steps: int = 0
+    # Meta weighting only: the least weight a cloned row can get, so the
+    # allocator can scale BC down but not switch it off. Weights are
+    # bc_weight_min + (bc_weight_max - bc_weight_min) * sigmoid(z), still 1 at first.
+    bc_weight_min: float = 0.0
 
 
 def _tanh_gaussian_log_prob(
@@ -388,7 +399,13 @@ class RLPDAgent(nn.Module):
             hinted = config.meta_shaping and config.meta_hints
             width = obs_dim + action_dim + 2 + (2 if hinted else 0)
             # Weight bc_weight_max * sigmoid(z): start at exactly 1 everywhere.
-            self.allocator = _meta_network(width, config.meta_hidden_dims, 1.0 / config.bc_weight_max)
+            self.allocator = _meta_network(
+                width, config.meta_hidden_dims,
+                (1.0 - config.bc_weight_min) / (config.bc_weight_max - config.bc_weight_min),
+            )
+            # Updates so far, counted on the device for the warm-up. Not saved
+            # in checkpoints, which predate it and are only used for acting.
+            self.register_buffer("meta_updates", torch.zeros((), dtype=torch.long), persistent=False)
         if config.meta_shaping:
             # Inputs: state, and Phi(s) with hints. Scale shaping_scale_max * sigmoid(z).
             self.shaping_net = _meta_network(
@@ -411,6 +428,8 @@ class RLPDAgent(nn.Module):
         self.critic_optimizer = adam(critic_params, lr=config.critic_lr)
         self.temp_optimizer = adam([self.log_temp], lr=config.temp_lr)
         if self.allocator is not None:
+            if not 0.0 <= config.bc_weight_min < 1.0:
+                raise ValueError("bc_weight_min must be in [0, 1) (weights start at 1)")
             if config.bc_weight_max <= 1.0:
                 raise ValueError("bc_weighting='meta' needs bc_weight_max > 1 (weights start at 1)")
             groups = [{"params": list(self.allocator.parameters())}]
@@ -625,7 +644,8 @@ class RLPDAgent(nn.Module):
             # support, and the row's recovery label.
             inputs += [self.potential(bc_batch.observations)[:, None], bc_batch.bc[:, None]]
         logits = self.allocator(torch.cat(inputs, dim=-1)).squeeze(-1)
-        return self.config.bc_weight_max * torch.sigmoid(logits)
+        low, high = self.config.bc_weight_min, self.config.bc_weight_max
+        return low + (high - low) * torch.sigmoid(logits)
 
     def _update_meta(self, batch: Batch, bc_batch: Batch, held_out: torch.Tensor) -> Dict[str, torch.Tensor]:
         """One meta-gradient step on the allocator, and under meta_shaping on
@@ -670,7 +690,11 @@ class RLPDAgent(nn.Module):
         meta_params = [p for group in self.allocator_optimizer.param_groups for p in group["params"]]
         self.allocator_optimizer.zero_grad(set_to_none=False)
         # inputs= leaves the critic's and actor's own gradients untouched.
-        (-objective).backward(inputs=meta_params)
+        # During the warm-up the gradient is zero, which leaves Adam's
+        # parameters unchanged (its first moment stays zero).
+        learning = (self.meta_updates >= config.meta_warmup_steps).float()
+        (-objective * learning).backward(inputs=meta_params)
+        self.meta_updates += 1
         self.allocator_optimizer.step()
         critic.requires_grad_(True)
         return {"meta_objective": objective.detach(), **info}
