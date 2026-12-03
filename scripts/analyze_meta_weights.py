@@ -1,0 +1,151 @@
+"""Where a meta-learned run clones and shapes: its allocator's BC weight on
+each human action, and (with --meta_shaping) its shaping scale c(s), grouped
+by PHASE's notion of where a state is.
+
+For each run (python -m scripts.analyze_meta_weights runs/<glob>), loads the
+final checkpoint and saved buffer, and rebuilds what PHASE knew at the end of
+training: D_good (the demos plus the robot-controlled states after the last
+takeover of each successful episode) and, for --shape_all_interventions
+runs, the shaping support (every state after a takeover). The support of
+runs labelled by a PHASE rule is not rebuilt, so their Phi-based rows are
+skipped. Then prints, over the intervention rows:
+  - the BC weight by PHASE label (recovery = 1, cruise = 0), when the run has
+    PHASE labels;
+  - the BC weight by distance to D_good, in multiples of epsilon (near < 1);
+  - the shaping scale over all buffer states, by Phi(s) bin, with its spread.
+Needs runs made with --checkpoint_model --checkpoint_buffer. CPU only.
+"""
+import argparse
+import dataclasses
+import glob
+import json
+import os
+
+import numpy as np
+import torch
+
+from rlpd.agent import RLPDAgent
+from rlpd.data import TransitionBuffer, load_demo_buffer
+from rlpd.env import download_dataset
+from rlpd.phase import Phase, PhaseConfig
+
+DISTANCE_BINS = [0.0, 1.0, 2.0, 4.0, np.inf]  # multiples of epsilon
+PHI_BINS = [0.0, 0.01, 0.1, 0.5, 1.0001]
+
+
+def load_run(run_dir, device):
+    with open(os.path.join(run_dir, "config.json")) as f:
+        config = json.load(f)
+    checkpoint = sorted(glob.glob(os.path.join(run_dir, "checkpoints", "step_*.pt")))[-1]
+    agent = RLPDAgent.from_checkpoint(checkpoint, device)
+    parts = sorted(glob.glob(os.path.join(run_dir, "buffer", "step_*.pt")))
+    rows = torch.cat([torch.load(p, map_location=device) for p in parts])
+    return config, agent, rows
+
+
+def build_phase(config, rows, buffer_split, device):
+    """PHASE as it stood at the end of training (see the module docstring)."""
+    demos = load_demo_buffer(
+        download_dataset(config["dataset"]), config["success_reward"], device, config["num_demos"],
+        as_interventions=config["demos_as_interventions"],
+    )
+    demo_batch = demos.split(demos.rows[: len(demos)])
+    new_demo = torch.ones_like(demo_batch.masks, dtype=torch.bool)
+    new_demo[1:] = (demo_batch.masks[:-1] == 0) | (
+        demo_batch.next_observations[:-1] != demo_batch.observations[1:]
+    ).any(dim=-1)
+    fields = {f.name for f in dataclasses.fields(PhaseConfig)}
+    phase_config = PhaseConfig(**{k: v for k, v in config.items() if k in fields})
+    phase_config = dataclasses.replace(phase_config, phase=True)
+    phase = Phase(
+        phase_config, task=config["dataset"].split("/")[0], demo_observations=demo_batch.observations,
+        capacity=len(rows) + 1, discount=config["discount"], demo_ids=new_demo.cumsum(0),
+    )
+    batch = buffer_split(rows)
+    # Episodes end at a termination (mask 0) or where a row does not continue
+    # the previous one (a truncation). As in training, a terminated episode
+    # adds the robot's states after its last takeover to D_good.
+    ends = (batch.masks == 0) | torch.cat([
+        (batch.next_observations[:-1] != batch.observations[1:]).any(-1), torch.ones(1, dtype=torch.bool)
+    ])
+    start = 0
+    for end in torch.nonzero(ends).flatten().tolist():
+        if batch.masks[end] == 0:
+            episode = slice(start, end + 1)
+            human = torch.nonzero(batch.interventions[episode] > 0).flatten()
+            after = start + (int(human[-1]) + 1 if len(human) else 0)
+            if after <= end:
+                phase.add_good(batch.observations[after : end + 1].cpu().numpy())
+        start = end + 1
+    has_support = config.get("shape_all_interventions", False)
+    if has_support:
+        human = batch.interventions > 0
+        phase.support.add(phase.features(batch.next_observations[human]))
+    return phase, has_support
+
+
+def grouped(values, keys, bins):
+    out = []
+    for lo, hi in zip(bins[:-1], bins[1:]):
+        inside = (keys >= lo) & (keys < hi)
+        if inside.any():
+            v = values[inside]
+            out.append(f"[{lo:g},{hi:g}): n={int(inside.sum()):6d} mean {v.mean():6.2f} median {v.median():6.2f}")
+    return out
+
+
+def analyze(run_dir, device):
+    config, agent, rows = load_run(run_dir, device)
+    if agent.allocator is None:
+        print(f"{run_dir}: not a meta-weighted run, skipped")
+        return
+    # Only its row layout is used, to split saved rows into fields.
+    split = TransitionBuffer(agent.obs_dim, agent.action_dim, 1, device).split
+    batch = split(rows)
+    phase, has_support = build_phase(config, rows, split, device)
+    if agent.shaping_net is not None:
+        agent.potential = phase.potential if has_support else None
+    human = batch.interventions > 0
+    human_rows = rows[human]
+    print(f"== {os.path.basename(run_dir)}: {int(human.sum())} intervention rows, "
+          f"D_good {len(phase.good)} states, epsilon {phase.epsilon:.3f}")
+    needs_potential = agent.shaping_net is not None and agent.config.meta_hints
+    if needs_potential and agent.potential is None:
+        print("   (allocator needs Phi(s), whose support was not rebuilt; BC weights skipped)")
+    else:
+        with torch.no_grad():
+            weights = torch.cat([agent.bc_weights(split(chunk)) for chunk in human_rows.split(4096)])
+        human_batch = split(human_rows)
+        if human_batch.bc.any():
+            for label, name in ((1.0, "recovery (PHASE clones)"), (0.0, "cruise (PHASE shapes)")):
+                w = weights[human_batch.bc == label]
+                if len(w):
+                    print(f"   BC weight, {name:24s} n={len(w):6d} mean {w.mean():6.2f} median {w.median():6.2f} "
+                          f"above 1: {(w > 1).float().mean():.2f}")
+        distance = torch.cat([phase.good.min_distance(phase.features(c)) for c in human_batch.observations.split(4096)])
+        print("   BC weight by distance to D_good (x epsilon):")
+        for line in grouped(weights, distance / phase.epsilon, DISTANCE_BINS):
+            print("     " + line)
+    if agent.shaping_net is not None and has_support:
+        with torch.no_grad():
+            states = batch.observations
+            phi = torch.cat([phase.potential(c) for c in states.split(4096)])
+            scales = torch.cat([agent._shaping_scales(s, p) for s, p in zip(states.split(4096), phi.split(4096))])
+        print(f"   shaping scale c(s) over all {len(states)} states: mean {scales.mean():.4f} std {scales.std():.4f} "
+              f"min {scales.min():.4f} max {scales.max():.4f}")
+        for line in grouped(scales, phi, PHI_BINS):
+            print("     Phi " + line)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("runs", nargs="+")
+    args = parser.parse_args()
+    torch.set_num_threads(4)
+    for pattern in args.runs:
+        for run_dir in sorted(glob.glob(pattern)):
+            analyze(run_dir, torch.device("cpu"))
+
+
+if __name__ == "__main__":
+    main()
