@@ -40,7 +40,10 @@ setup = read("setup.log")
 print("DONE", len(done))
 print("FAILED", sum(not line.endswith(" exit 0") for line in done))
 print("SETUP", "done" if "SETUP DONE" in setup else "failed" if "SETUP FAILED" in setup else "running")
-print("ALL", int("ALL DONE" in read("run.log")))
+# Every queue on the VM (run.log, and run_<suffix>.log for any extra queue
+# started later with `colab_vm.sh run JOBS N SUFFIX`) must have finished.
+queues = [f for f in os.listdir("/content/w") if f.startswith("run") and f.endswith(".log")]
+print("ALL", int("run.log" in queues and all("ALL DONE" in read(f) for f in queues)))
 print(subprocess.run("nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader; uptime",
                      shell=True, capture_output=True, text=True).stdout)
 PY
