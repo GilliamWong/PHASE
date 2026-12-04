@@ -121,6 +121,10 @@ finish() {
   echo "$(date +%T) RESULTS NOT DOWNLOADED: leaving $S running so they are not lost"; exit 1
 }
 
+# ATTACH=1 skips creating, uploading, setup and starting: it only waits for
+# the jobs already running on SESSION, then packs, downloads and stops it
+# (to give a running batch a new MAX_HOURS without restarting its jobs).
+if [ -n "${ATTACH:-}" ]; then echo "$(date +%T) attached to $S"; else
 if ! timeout 120 colab sessions < /dev/null 2>&1 | grep -q "$S"; then
   for attempt in $(seq 1 "$NEW_ATTEMPTS"); do
     timeout 300 colab new -s "$S" --gpu "$GPU" < /dev/null > "$D/new.out" 2>&1; tail -n 1 "$D/new.out"
@@ -142,6 +146,7 @@ done
 echo "$status" | grep -q "^SETUP done" || finish "SETUP TIMED OUT"
 echo "$(date +%T) setup done"
 X "$D/start.py" | tail -1
+fi
 total=$(grep -c . "$JOBS")
 deadline=$(( $(date +%s) + MAX_HOURS * 3600 ))
 while true; do
