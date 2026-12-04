@@ -44,6 +44,29 @@ def _buffer(num_rows=16, intervention=True, seed=0):
     return buffer.split(buffer.rows)
 
 
+def test_actor_rl_weight_zero_trains_the_actor_on_bc_alone():
+    # Catches the Q or entropy term still reaching the actor (the BC-only
+    # control would then still be RL), or the option silently ignored.
+    batch = _progress_batch()
+    agent = RLPDAgent(5, 2, dataclasses.replace(SMALL, bc_weight=1.0, bc_loss="mse", actor_rl_weight=0.0),
+                      torch.device("cpu"))
+    params = [p for p in agent.actor.parameters()]
+
+    def grads(pick):
+        terms, _ = agent._actor_loss_terms(batch.observations, batch)
+        return torch.autograd.grad(pick(terms), params, allow_unused=True, retain_graph=False)
+
+    full = grads(lambda t: sum(t.values()))
+    bc_only = grads(lambda t: t["bc"])
+    for a, b in zip(full, bc_only):
+        if a is None or b is None:
+            assert a is None or torch.count_nonzero(a) == 0
+            continue
+        torch.testing.assert_close(a, b)
+    with pytest.raises(ValueError, match="actor_rl_weight"):
+        RLPDAgent(5, 2, dataclasses.replace(SMALL, actor_rl_weight=0.0), torch.device("cpu"))
+
+
 def _stacked(batch, copies=2):
     return Batch(*(field[None].expand(copies, *field.shape) for field in batch))
 

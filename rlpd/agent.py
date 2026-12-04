@@ -62,6 +62,10 @@ class AgentConfig:
     optimistic_critic: bool = False
     # Weight of the BC term over intervention (s, a).
     bc_weight: float = 0.0
+    # Scales the actor's RL terms (Q and entropy). 0 trains the actor on BC
+    # alone, while the critic (and so the meta allocator's signal) still
+    # trains: a control for how much RL adds on top of the cloning.
+    actor_rl_weight: float = 1.0
     # The BC term's form, which the paper does not give:
     # "log_prob": -E[log pi(a | s)]. On a deterministic corrector it can
     #   grow without bound as the policy's std shrinks (log_std reaches -20),
@@ -419,6 +423,8 @@ class RLPDAgent(nn.Module):
         if config.bc_weighting not in ("label", "advantage", "meta", "idm", "progress"):
             raise ValueError(f"unknown bc_weighting {config.bc_weighting!r}; "
                              "use 'label', 'advantage', 'meta', 'idm' or 'progress'")
+        if config.actor_rl_weight < 0 or (config.actor_rl_weight == 0 and config.bc_weight <= 0):
+            raise ValueError("need actor_rl_weight >= 0, and bc_weight > 0 when it is 0 (the actor needs a loss)")
         if config.bc_progress and config.bc_weighting != "meta":
             raise ValueError("bc_progress needs bc_weighting='meta'")
         if config.progress_target not in ("human", "good", "either", "any"):
@@ -777,7 +783,8 @@ class RLPDAgent(nn.Module):
         if weights is None:
             weights = torch.ones_like(q)
         total = weights.sum().clamp(min=1)
-        terms = {"q": -(weights * q).sum() / total, "entropy": (weights * temperature * log_probs).sum() / total}
+        rl = self.config.actor_rl_weight
+        terms = {"q": -rl * (weights * q).sum() / total, "entropy": rl * (weights * temperature * log_probs).sum() / total}
         if self.config.bc_weight > 0:
             mean, std = self.actor(bc_batch.observations)
             targets = bc_batch.actions
