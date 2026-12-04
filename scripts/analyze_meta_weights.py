@@ -15,7 +15,11 @@ skipped. Then prints, over the intervention rows:
   - the shaping scale over all buffer states, by Phi(s) bin, with its spread;
   - with --bc_progress, the robot's own progress moves it clones: their share
     of all BC weight, their weight by where the move led (closer to D_good,
-    or closer only to human-visited states) and by distance to D_good.
+    or closer only to human-visited states) and by distance to D_good;
+  - for meta runs, the BC weight against the critic's advantage of the
+    cloned action (Q of it minus Q of the policy's mean action, averaged
+    over the critics), human and robot rows separately: does the allocator
+    follow the advantage, or clone at full strength regardless?
 Needs runs made with --checkpoint_model --checkpoint_buffer. CPU only.
 """
 import argparse
@@ -87,6 +91,26 @@ def build_phase(config, rows, buffer_split, device):
     return phase, has_support
 
 
+def by_advantage(name, weights, advantages):
+    """Weight by advantage quintile, the share of rows with positive
+    advantage, and the rank correlation of weight with advantage."""
+    if len(weights) < 50:
+        return
+    rank = lambda x: x.argsort().argsort().float()
+    corr = torch.corrcoef(torch.stack([rank(weights), rank(advantages)]))[0, 1]
+    print(f"   {name}: advantage > 0 on {float((advantages > 0).float().mean()):.2f} of rows; "
+          f"rank correlation of weight with advantage {float(corr):.2f}")
+    edges = torch.quantile(advantages, torch.linspace(0, 1, 6))
+    for i in range(5):
+        inside = (advantages >= edges[i]) & ((advantages < edges[i + 1]) if i < 4 else (advantages <= edges[i + 1]))
+        w = weights[inside]
+        print(f"     advantage [{edges[i]:+7.3f},{edges[i + 1]:+7.3f}]: n={int(inside.sum()):6d} weight mean {w.mean():6.2f} "
+              f"median {w.median():6.2f}, at >= 90% of max {float((w >= 0.9 * w.new_tensor(MAX_WEIGHT[0])).float().mean()):.2f}")
+
+
+MAX_WEIGHT = [20.0]
+
+
 def grouped(values, keys, bins):
     out = []
     for lo, hi in zip(bins[:-1], bins[1:]):
@@ -99,8 +123,8 @@ def grouped(values, keys, bins):
 
 def analyze(run_dir, device):
     config, agent, rows = load_run(run_dir, device)
-    if agent.allocator is None:
-        print(f"{run_dir}: not a meta-weighted run, skipped")
+    if agent.allocator is None and agent.config.bc_weighting != "progress":
+        print(f"{run_dir}: not a meta-weighted or progress run, skipped")
         return
     # Only its row layout is used, to split saved rows into fields.
     split = TransitionBuffer(agent.obs_dim, agent.action_dim, 1, device).split
@@ -109,13 +133,15 @@ def analyze(run_dir, device):
     if agent.shaping_net is not None:
         agent.potential = phase.potential if has_support else None
         agent.region = phase.good_distance
-    progress = agent.config.bc_progress
+    progress = agent.config.bc_progress or agent.config.bc_weighting == "progress"
     if progress:
         agent.closeness, agent.good_closeness = phase.closeness, phase.good_closeness
         agent.demo_rows = 0  # saved buffer rows are all online
-        agent.meta_updates.fill_(10**9)  # past any warm-up, as at the end of training
+        if agent.allocator is not None:
+            agent.meta_updates.fill_(10**9)  # past any warm-up, as at the end of training
     human = batch.interventions > 0
     human_rows = rows[human]
+    MAX_WEIGHT[0] = agent.config.bc_weight_max
     print(f"== {os.path.basename(run_dir)}: {int(human.sum())} intervention rows, "
           f"D_good {len(phase.good)} states, epsilon {phase.epsilon:.3f}")
     needs_potential = agent.shaping_net is not None and agent.config.meta_hints
@@ -131,6 +157,9 @@ def analyze(run_dir, device):
                 if len(w):
                     print(f"   BC weight, {name:24s} n={len(w):6d} mean {w.mean():6.2f} median {w.median():6.2f} "
                           f"above 1: {(w > 1).float().mean():.2f}")
+        if agent.allocator is not None:
+            advantage = torch.cat([agent._advantages(split(c)).mean(0) for c in human_rows.split(4096)])
+            by_advantage("human rows", weights, advantage)
         distance = torch.cat([phase.good.min_distance(phase.features(c)) for c in human_batch.observations.split(4096)])
         print("   BC weight by distance to D_good (x epsilon):")
         for line in grouped(weights, distance / phase.epsilon, DISTANCE_BINS):
@@ -160,6 +189,10 @@ def analyze(run_dir, device):
                 if len(w):
                     print(f"   robot BC weight, {name:28s} n={len(w):6d} mean {w.mean():6.2f} median {w.median():6.2f} "
                           f"share of robot weight {float(w.sum() / robot_w.sum()):.2f}")
+            if agent.allocator is not None:
+                eligible_rows = robot_rows[cloned]
+                advantage = torch.cat([agent._advantages(split(c)).mean(0) for c in eligible_rows.split(4096)])
+                by_advantage("robot progress rows", robot_w[cloned], advantage)
             print("   robot BC weight by distance to D_good (x epsilon):")
             for line in grouped(robot_w[cloned], robot_distance[cloned] / phase.epsilon, DISTANCE_BINS):
                 print("     " + line)
