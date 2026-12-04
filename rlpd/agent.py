@@ -180,6 +180,9 @@ class AgentConfig:
     # was before succeeding), or "either". With bc_progress the allocator
     # also sees both changes in closeness, so it can learn which progress
     # is worth cloning.
+    # "any" makes every robot move a candidate, progress or not, so the meta
+    # allocator alone decides which of the robot's own moves to clone (it
+    # still sees both changes in closeness as inputs).
     progress_target: str = "human"
     # Meta weighting: if > 0, a second, small critic ensemble with this many
     # members (and its own target network) is trained on the task reward
@@ -418,8 +421,12 @@ class RLPDAgent(nn.Module):
                              "use 'label', 'advantage', 'meta', 'idm' or 'progress'")
         if config.bc_progress and config.bc_weighting != "meta":
             raise ValueError("bc_progress needs bc_weighting='meta'")
-        if config.progress_target not in ("human", "good", "either"):
-            raise ValueError(f"unknown progress_target {config.progress_target!r}; use 'human', 'good' or 'either'")
+        if config.progress_target not in ("human", "good", "either", "any"):
+            raise ValueError(
+                f"unknown progress_target {config.progress_target!r}; use 'human', 'good', 'either' or 'any'"
+            )
+        if config.progress_target == "any" and config.bc_weighting != "meta":
+            raise ValueError("progress_target='any' needs bc_weighting='meta' (fixed weighting would clone every move)")
         if not 0.0 <= config.actor_human_state_fraction < 1.0:
             raise ValueError("actor_human_state_fraction must be in [0, 1)")
         if config.bc_eligibility not in ("interventions", "labels"):
@@ -821,13 +828,15 @@ class RLPDAgent(nn.Module):
     def _progress_rows(self, bc_batch: Batch) -> torch.Tensor:
         """1 on the robot's own transitions (online rows, after the first
         demo_rows, not human-controlled) that got closer to progress_target
-        by more than progress_margin; no gradient."""
+        by more than progress_margin (all of them for "any"); no gradient."""
+        online = (torch.arange(len(bc_batch.interventions), device=bc_batch.interventions.device) >= self.demo_rows)
+        robot = online.float() * (1.0 - bc_batch.interventions)
+        if self.config.progress_target == "any":
+            return robot
         human_gain, good_gain = self._progress_gains(bc_batch)
         gain = {"human": human_gain, "good": good_gain, "either": torch.maximum(human_gain, good_gain)}[
             self.config.progress_target
         ]
-        online = (torch.arange(len(gain), device=gain.device) >= self.demo_rows).float()
-        robot = online * (1.0 - bc_batch.interventions)
         return robot * (gain > self.config.progress_margin).float()
 
     def _progress_kinds(self, bc_batch: Batch, robot_weights: torch.Tensor) -> Dict[str, torch.Tensor]:

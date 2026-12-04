@@ -12,7 +12,10 @@ skipped. Then prints, over the intervention rows:
   - the BC weight by PHASE label (recovery = 1, cruise = 0), when the run has
     PHASE labels;
   - the BC weight by distance to D_good, in multiples of epsilon (near < 1);
-  - the shaping scale over all buffer states, by Phi(s) bin, with its spread.
+  - the shaping scale over all buffer states, by Phi(s) bin, with its spread;
+  - with --bc_progress, the robot's own progress moves it clones: their share
+    of all BC weight, their weight by where the move led (closer to D_good,
+    or closer only to human-visited states) and by distance to D_good.
 Needs runs made with --checkpoint_model --checkpoint_buffer. CPU only.
 """
 import argparse
@@ -106,6 +109,11 @@ def analyze(run_dir, device):
     if agent.shaping_net is not None:
         agent.potential = phase.potential if has_support else None
         agent.region = phase.good_distance
+    progress = agent.config.bc_progress
+    if progress:
+        agent.closeness, agent.good_closeness = phase.closeness, phase.good_closeness
+        agent.demo_rows = 0  # saved buffer rows are all online
+        agent.meta_updates.fill_(10**9)  # past any warm-up, as at the end of training
     human = batch.interventions > 0
     human_rows = rows[human]
     print(f"== {os.path.basename(run_dir)}: {int(human.sum())} intervention rows, "
@@ -127,6 +135,34 @@ def analyze(run_dir, device):
         print("   BC weight by distance to D_good (x epsilon):")
         for line in grouped(weights, distance / phase.epsilon, DISTANCE_BINS):
             print("     " + line)
+        if progress:
+            robot_rows = rows[~human]
+            with torch.no_grad():
+                robot_weights, human_gains, good_gains, robot_distance = [], [], [], []
+                for chunk in robot_rows.split(4096):
+                    chunk_batch = split(chunk)
+                    robot_weights.append(agent.bc_weights(chunk_batch))
+                    gains = agent._progress_gains(chunk_batch)
+                    human_gains.append(gains[0])
+                    good_gains.append(gains[1])
+                    robot_distance.append(phase.good.min_distance(phase.features(chunk_batch.observations)))
+            robot_w, human_gain, good_gain = torch.cat(robot_weights), torch.cat(human_gains), torch.cat(good_gains)
+            robot_distance = torch.cat(robot_distance)
+            margin = agent.config.progress_margin
+            cloned = robot_w > 0
+            total = robot_w.sum() + weights.sum()
+            print(f"   robot progress moves: {int(cloned.sum())} of {len(robot_w)} robot rows eligible; "
+                  f"share of all BC weight {float(robot_w.sum() / total):.2f}")
+            toward_good = good_gain > margin
+            only_human = (human_gain > margin) & ~toward_good
+            for mask, name in ((cloned & toward_good, "closer to D_good"), (cloned & only_human, "closer only to human states")):
+                w = robot_w[mask]
+                if len(w):
+                    print(f"   robot BC weight, {name:28s} n={len(w):6d} mean {w.mean():6.2f} median {w.median():6.2f} "
+                          f"share of robot weight {float(w.sum() / robot_w.sum()):.2f}")
+            print("   robot BC weight by distance to D_good (x epsilon):")
+            for line in grouped(robot_w[cloned], robot_distance[cloned] / phase.epsilon, DISTANCE_BINS):
+                print("     " + line)
     if agent.shaping_net is not None and has_support:
         with torch.no_grad():
             states = batch.observations

@@ -157,6 +157,17 @@ def test_progress_target_picks_which_moves_count():
     torch.testing.assert_close(either.bc_weights(batch), torch.tensor([0.0, 1.0, 1.0, 0.0, 0.0]))
 
 
+def test_any_target_lets_the_allocator_weigh_every_robot_move():
+    # Catches "any" still filtering by progress (the barely-moving robot row
+    # must be a candidate too), cloning demo rows, or being allowed with
+    # fixed weighting, where it would clone every robot move.
+    agent = _progress_agent(dataclasses.replace(SMALL_META_PROGRESS, progress_target="any"))
+    torch.testing.assert_close(agent.bc_weights(_progress_batch()), torch.tensor([0.0, 1.0, 1.0, 1.0, 1.0]),
+                               rtol=1e-5, atol=1e-6)
+    with pytest.raises(ValueError, match="any"):
+        _progress_agent(dataclasses.replace(SMALL_PROGRESS, progress_target="any"))
+
+
 def test_meta_progress_lets_the_allocator_weigh_human_and_robot_rows():
     # Catches the allocator ignoring progress-making robot actions, or
     # starting away from uniform weights on them.
