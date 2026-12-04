@@ -45,6 +45,10 @@ class HumanConfig:
     # success rate describes the actions it gives; --no-corrector_deterministic
     # samples from its policy instead (the paper does not say which it used).
     corrector_deterministic: bool = True
+    # Indices (into --corrector) of correctors that sample from their policy
+    # even with corrector_deterministic, so one human can mix a mean-acting
+    # RL corrector with sampling operator clones (a mixed-quality human).
+    stochastic_correctors: Tuple[int, ...] = ()
     # Keyboard-style teleoperation, applied to every corrector action alike
     # (the write-up's synthetic human; 0 and 1 are off). keyboard_threshold:
     # each arm axis becomes -1, 0 or +1 (0 where the corrector's |action| is
@@ -92,6 +96,9 @@ class SyntheticHuman:
             raise ValueError("need 1 <= min_takeover_steps <= max_takeover_steps")
         if not correctors:
             raise ValueError("SyntheticHuman needs at least one corrector")
+        if any(not 0 <= i < len(correctors) for i in config.stochastic_correctors):
+            raise ValueError(f"stochastic_correctors {config.stochastic_correctors} index past the "
+                             f"{len(correctors)} correctors")
         if not 0.0 <= config.keyboard_threshold < 1.0 or config.hold_steps < 1:
             raise ValueError("need 0 <= keyboard_threshold < 1 and hold_steps >= 1")
         self._config = config
@@ -138,7 +145,8 @@ class SyntheticHuman:
             self._held_steps_left -= 1
             return self._held_action
         corrector = self._correctors[self.active_corrector]
-        action = corrector.act(observation, deterministic=config.corrector_deterministic)
+        deterministic = config.corrector_deterministic and self.active_corrector not in config.stochastic_correctors
+        action = corrector.act(observation, deterministic=deterministic)
         if config.keyboard_threshold > 0:
             action = keyboard_action(action, config.keyboard_threshold)
         self._held_action = action

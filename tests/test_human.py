@@ -67,6 +67,20 @@ def test_corrector_acts_with_its_mean_unless_told_to_sample():
         assert corrector.deterministic is deterministic
 
 
+def test_listed_correctors_sample_while_the_others_give_their_mean():
+    # Catches --stochastic_correctors being ignored (a mixed-quality human's
+    # good RL corrector would then sample like the clones, or the clones act
+    # with their mean), or applying to the wrong corrector.
+    correctors = [FixedCorrector(), FixedCorrector()]
+    human = _human(correctors, intervention_rate=1.0, full_takeover_prob=0.0,
+                   min_takeover_steps=1, max_takeover_steps=1, stochastic_correctors=(1,))
+    seen = {}
+    for _ in range(50):
+        human.act(np.zeros(1))
+        seen[human.active_corrector] = correctors[human.active_corrector].deterministic
+    assert seen == {0: True, 1: False}
+
+
 class NamedCorrector:
     def __init__(self, name):
         self.name = name

@@ -107,6 +107,11 @@ names the checkpoint of the agent that acts during takeovers (its mean
 action; `--no-corrector_deterministic` samples from its policy instead), for example a partly trained RLPD run's
 `checkpoints/step_<step>.pt`. The gate decides when to take over:
 
+`--stochastic_correctors I ...` lists correctors (indices into `--corrector`) that
+sample from their policy while the rest give their mean, so a mixed-quality
+human can pair the mean-acting RL corrector with sampling operator clones
+(`--no-corrector_deterministic` makes every corrector sample).
+
 - `--gate=random` (default): each step with probability `--intervention_rate`.
 - `--gate=progress` (Q-OIL's PAM): also with probability
   `--stall_intervention_prob` (0.599) when `V(s_t) - V(s_{t-k})` is below
