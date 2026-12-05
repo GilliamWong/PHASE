@@ -43,7 +43,8 @@ run)
   export CUDA_MPS_PIPE_DIRECTORY=/tmp/nvidia-mps CUDA_MPS_LOG_DIRECTORY=/tmp/nvidia-mps-log
   mps=off
   if [ "${USE_MPS:-1}" = 1 ] && command -v nvidia-cuda-mps-control > /dev/null; then
-    if pgrep -x nvidia-cuda-mps-control > /dev/null; then
+    # (pgrep -x would miss it: Linux truncates process names to 15 characters.)
+    if pgrep -f '^nvidia-cuda-mps-control' > /dev/null; then
       mps=joined
     elif [ -z "$(nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/null)" ]; then
       mkdir -p "$CUDA_MPS_PIPE_DIRECTORY" "$CUDA_MPS_LOG_DIRECTORY"
