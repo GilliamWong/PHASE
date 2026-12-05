@@ -192,8 +192,11 @@ class AgentConfig:
     # a BC candidate only if the return actually collected from it exceeded
     # the critic's value of its state, V(s) = Q(s, policy mean), by more than
     # sil_margin, instead of by closeness progress; "all" applies the same
-    # test to human actions too. The allocator also sees that gap. "off" is
-    # off. Needs a replay buffer that records returns.
+    # test to human actions too. "inputs" filters nothing (every robot move is
+    # a candidate) and only gives the allocator the information. In every
+    # mode but "off" the allocator sees the collected return, its gap to
+    # V(s) and whether the return is known yet. Needs a replay buffer that
+    # records returns.
     sil: str = "off"
     sil_margin: float = 0.0
     # Meta weighting: if > 0, a second, small critic ensemble with this many
@@ -435,8 +438,8 @@ class RLPDAgent(nn.Module):
             raise ValueError("need actor_rl_weight >= 0, and bc_weight > 0 when it is 0 (the actor needs a loss)")
         if config.bc_progress and config.bc_weighting != "meta":
             raise ValueError("bc_progress needs bc_weighting='meta'")
-        if config.sil not in ("off", "robot", "all"):
-            raise ValueError(f"unknown sil {config.sil!r}; use 'off', 'robot' or 'all'")
+        if config.sil not in ("off", "robot", "all", "inputs"):
+            raise ValueError(f"unknown sil {config.sil!r}; use 'off', 'robot', 'all' or 'inputs'")
         if config.sil != "off" and not (config.bc_weighting == "meta" and config.bc_progress):
             raise ValueError("sil needs bc_weighting='meta' and bc_progress (it decides which robot moves are candidates)")
         if config.progress_target not in ("human", "good", "either", "any"):
@@ -507,7 +510,7 @@ class RLPDAgent(nn.Module):
             # With bc_progress: whether the row is human, and its changes in
             # closeness to the human-visited states and to D_good.
             width = (obs_dim + action_dim + 2 + (2 if hinted else 0) + (3 if config.bc_progress else 0)
-                     + (1 if config.sil != "off" else 0))
+                     + (3 if config.sil != "off" else 0))
             # Weight bc_weight_max * sigmoid(z): start at exactly 1 everywhere.
             self.allocator = _meta_network(
                 width, config.meta_hidden_dims,
@@ -859,6 +862,8 @@ class RLPDAgent(nn.Module):
         by more than progress_margin (all of them for "any"); no gradient."""
         online = (torch.arange(len(bc_batch.interventions), device=bc_batch.interventions.device) >= self.demo_rows)
         robot = online.float() * (1.0 - bc_batch.interventions)
+        if self.config.sil == "inputs":
+            return robot
         if self.config.sil != "off":
             return robot * (self._sil_gaps(bc_batch) > self.config.sil_margin).float()
         if self.config.progress_target == "any":
@@ -917,8 +922,12 @@ class RLPDAgent(nn.Module):
             # Human (1) or the robot's own (0), and where the row's move led.
             inputs += [bc_batch.interventions[:, None], human_gain[:, None], good_gain[:, None]]
         if self.config.sil != "off":
-            # How much better than expected the row turned out (0 if unknown).
-            inputs.append(torch.nan_to_num(self._sil_gaps(bc_batch), nan=0.0).clamp(-10.0, 10.0)[:, None])
+            # The return the row actually led to, how much better than the
+            # critic expected that was, and whether it is known yet (0s if not).
+            known = (~torch.isnan(bc_batch.returns)).float()
+            inputs += [torch.nan_to_num(bc_batch.returns, nan=0.0)[:, None],
+                       torch.nan_to_num(self._sil_gaps(bc_batch), nan=0.0).clamp(-10.0, 10.0)[:, None],
+                       known[:, None]]
         logits = self.allocator(torch.cat(inputs, dim=-1)).squeeze(-1)
         low, high = self.config.bc_weight_min, self.config.bc_weight_max
         return low + (high - low) * torch.sigmoid(logits)

@@ -104,7 +104,8 @@ def _sil_batch():
 
 
 @pytest.mark.parametrize("mode, expected", [("robot", [0.0, 1.0, 0.0, 1.0, 1.0, 0.0]),
-                                            ("all", [0.0, 1.0, 0.0, 1.0, 0.0, 0.0])])
+                                            ("all", [0.0, 1.0, 0.0, 1.0, 0.0, 0.0]),
+                                            ("inputs", [0.0, 1.0, 1.0, 1.0, 1.0, 1.0])])
 def test_sil_clones_only_moves_that_beat_the_critic(mode, expected):
     # Catches robot moves still chosen by closeness progress, a return below
     # the critic's value (or an unknown one) passing, or "all" not filtering
@@ -117,6 +118,19 @@ def test_sil_clones_only_moves_that_beat_the_critic(mode, expected):
                                rtol=1e-5, atol=1e-6)
     with pytest.raises(ValueError, match="sil"):
         _progress_agent(dataclasses.replace(SMALL_PROGRESS, sil=mode))
+
+
+def test_allocator_sees_the_collected_return_and_its_gap():
+    # Catches the outcome inputs missing (the allocator could not tell rows
+    # that turned out well from ones that did not) or NaN leaking into them.
+    agent = _progress_agent(dataclasses.replace(SMALL_META_PROGRESS, sil="inputs"))
+    with torch.no_grad():
+        agent.allocator[-1].weight.normal_(0.0, 1.0)
+    batch = _sil_batch()
+    weights = agent._allocator_weights(batch)
+    assert torch.isfinite(weights).all()
+    flipped = batch._replace(returns=-batch.returns)
+    assert not torch.allclose(weights, agent._allocator_weights(flipped))
 
 
 def test_normalized_meta_weights_keep_a_fixed_budget():
