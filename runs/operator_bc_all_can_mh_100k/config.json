@@ -1,0 +1,15 @@
+{
+  "dataset": "can/mh",
+  "filter": "all",
+  "steps": 100000,
+  "batch_size": 256,
+  "lr": 0.0003,
+  "eval_interval": 500,
+  "checkpoint_interval": 20000,
+  "seed": 0,
+  "threads": 4,
+  "log_dir": "runs",
+  "run_name": "operator_bc_all_can_mh_100k",
+  "train_transitions": 55098,
+  "valid_transitions": 6450
+}

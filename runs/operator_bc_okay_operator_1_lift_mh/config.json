@@ -1,0 +1,15 @@
+{
+  "dataset": "lift/mh",
+  "filter": "okay_operator_1",
+  "steps": 30000,
+  "batch_size": 256,
+  "lr": 0.0003,
+  "eval_interval": 500,
+  "checkpoint_interval": 10000,
+  "seed": 0,
+  "threads": 4,
+  "log_dir": "runs",
+  "run_name": "",
+  "train_transitions": 4643,
+  "valid_transitions": 498
+}
