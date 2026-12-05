@@ -5,6 +5,10 @@
 #                                   (with TAG, logging to run_TAG.log and done_TAG.txt, so
 #                                   several job lists can run side by side)
 #   bash colab_vm.sh pack NAME      tar the new run folders and logs into NAME.partNNN (200 MB parts)
+# run uses NVIDIA MPS when it can (USE_MPS=0 turns it off), so the jobs' many
+# small kernels share the GPU at once instead of taking turns: without it a
+# G4 (RTX PRO 6000) drew ~180 of 600 W with 12-18 jobs, and adding jobs did
+# not raise total throughput (~450k env steps/hour).
 # setup.log and run.log end with SETUP DONE / ALL DONE (or SETUP FAILED); each
 # finished job appends "name seed exit <code>" to done.txt. Uploads arrive as
 # FILE.partNN pieces when large (the colab CLI fails on big files); setup
@@ -33,7 +37,26 @@ run)
   mkdir -p logs
   # One core per run for the simulator; the networks run on the GPU.
   export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONUNBUFFERED=1
+  # MPS: start the daemon only if no CUDA process is running yet (processes
+  # started without it would just take turns with the MPS server); a later
+  # job list on the same VM joins a daemon that is already up.
+  export CUDA_MPS_PIPE_DIRECTORY=/tmp/nvidia-mps CUDA_MPS_LOG_DIRECTORY=/tmp/nvidia-mps-log
+  mps=off
+  if [ "${USE_MPS:-1}" = 1 ] && command -v nvidia-cuda-mps-control > /dev/null; then
+    if pgrep -x nvidia-cuda-mps-control > /dev/null; then
+      mps=joined
+    elif [ -z "$(nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/null)" ]; then
+      mkdir -p "$CUDA_MPS_PIPE_DIRECTORY" "$CUDA_MPS_LOG_DIRECTORY"
+      nvidia-cuda-mps-control -d && mps=started
+      # If a CUDA program cannot run through it, run without it instead.
+      if ! timeout 120 python -c "import torch; torch.ones(8, device='cuda').sum().item()" > /dev/null 2>&1; then
+        echo quit | nvidia-cuda-mps-control; mps=off
+      fi
+    fi
+  fi
+  [ "$mps" = off ] && unset CUDA_MPS_PIPE_DIRECTORY CUDA_MPS_LOG_DIRECTORY
   {
+    echo "$(date +%T) MPS $mps"
     sed -i 's/\r$//' "$JOBS"
     running=0
     while IFS='|' read -r name seed flags; do
