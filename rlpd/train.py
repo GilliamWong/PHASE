@@ -368,9 +368,11 @@ def main():
             0,
         )
     progress = agent_config.bc_weighting == "progress" or agent_config.bc_progress
+    if agent_config.allocator_dgood_input and not phase_config.phase:
+        raise ValueError("--allocator_dgood_input needs --phase (it measures closeness to PHASE's D_good)")
     closeness = (
         dict(closeness=phase.closeness, good_closeness=phase.good_closeness, demo_rows=demos_per_minibatch)
-        if progress else {}
+        if progress or agent_config.allocator_dgood_input else {}
     )
     if agent_config.meta_shaping:
         # The agent forms F from PHASE's potential and its learned scale.

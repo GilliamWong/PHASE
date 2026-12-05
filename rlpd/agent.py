@@ -493,8 +493,6 @@ class RLPDAgent(nn.Module):
             config.bc_weighting != "meta" or config.meta_shaping or config.sil == "off"
         ):
             raise ValueError("allocator_objective='outcome' needs bc_weighting='meta', no meta_shaping, and sil != 'off'")
-        if config.allocator_dgood_input and not config.bc_progress:
-            raise ValueError("allocator_dgood_input needs bc_progress (PHASE's D_good)")
         if config.sil not in ("off", "robot", "all", "inputs"):
             raise ValueError(f"unknown sil {config.sil!r}; use 'off', 'robot', 'all' or 'inputs'")
         if config.sil != "off" and config.bc_weighting != "meta":

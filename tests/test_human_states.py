@@ -269,6 +269,10 @@ def test_allocator_sees_proximity_to_d_good_directly():
     assert not torch.allclose(agent._allocator_weights(batch), agent._allocator_weights(shifted))
     with pytest.raises(ValueError, match="region"):
         _progress_agent(config)
+    # Human actions only (no robot candidates) works too.
+    human_only = RLPDAgent(5, 2, dataclasses.replace(config, bc_progress=False), torch.device("cpu"),
+                           closeness=_closeness, good_closeness=_good_closeness, region=_region)
+    assert torch.isfinite(human_only._update_allocator_outcome(batch)["allocator_loss"])
 
 
 def _stacked(batch, copies=2):
