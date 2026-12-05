@@ -22,24 +22,33 @@ class Batch(NamedTuple):
     # 1 where the BC term clones the action, else 0: every intervention for
     # Q-OIL's D_int, PHASE's recovery actions in the main buffer.
     bc: torch.Tensor
+    # The discounted return actually collected from this row to the end of
+    # its episode, for self-imitation (--sil); NaN where unknown (the
+    # episode is still running, or the buffer does not track returns).
+    returns: torch.Tensor
 
 
 class TransitionBuffer:
     """A fixed-capacity ring buffer of transitions, kept on `device`.
 
     Each transition is one row [observation | action | reward | mask |
-    intervention | next_observation | bc], so sampling a batch is a single
-    gather. bc is last so that buffers saved before it existed keep their
-    column positions (scripts/imitation_analysis.py reads them). The fill level
+    intervention | next_observation | bc], plus a return column with
+    with_returns, so sampling a batch is a single gather. bc and the return
+    come last so that buffers saved before them keep their column positions
+    (scripts/imitation_analysis.py reads them). The fill level
     is also kept on the device, so sampling never waits on the host and can be
     recorded into a CUDA graph.
     """
 
-    def __init__(self, obs_dim: int, action_dim: int, capacity: int, device: torch.device):
+    def __init__(self, obs_dim: int, action_dim: int, capacity: int, device: torch.device, with_returns: bool = False):
         self.obs_dim = obs_dim
         self.action_dim = action_dim
         self.capacity = capacity
-        self.rows = torch.zeros((capacity, 2 * obs_dim + action_dim + 4), device=device)
+        self.with_returns = with_returns
+        self._bc_column = 2 * obs_dim + action_dim + 3
+        self.rows = torch.zeros((capacity, self._bc_column + 1 + int(with_returns)), device=device)
+        if with_returns:
+            self.rows[:, -1] = float("nan")
         self._num_added = 0
         # float64 so that rand * size stays below size for any realistic capacity.
         self._size = torch.zeros((), dtype=torch.float64, device=device)
@@ -60,6 +69,7 @@ class TransitionBuffer:
         """Adds one transition and returns its row index."""
         row = np.concatenate(
             [observation, action, [reward, mask, float(intervention)], next_observation, [float(bc)]]
+            + ([[np.nan]] if self.with_returns else [])
         )
         index = self._num_added % self.capacity
         self.rows[index] = torch.from_numpy(row.astype(np.float32))
@@ -70,7 +80,15 @@ class TransitionBuffer:
     def set_bc(self, indices):
         """Marks the rows at these indices (from add) for BC, e.g. once
         PHASE has labeled the intervention they belong to."""
-        self.rows[torch.as_tensor(indices, dtype=torch.long), -1] = 1.0
+        self.rows[torch.as_tensor(indices, dtype=torch.long), self._bc_column] = 1.0
+
+    def set_returns(self, indices, returns):
+        """Records the discounted returns collected from these rows (from
+        add) to the end of their episode, once it has ended."""
+        assert self.with_returns
+        self.rows[torch.as_tensor(indices, dtype=torch.long), -1] = torch.as_tensor(
+            np.asarray(returns, dtype=np.float32), device=self.rows.device
+        )
 
     def add_many(
         self,
@@ -87,18 +105,18 @@ class TransitionBuffer:
         assert self._num_added == 0 and len(rewards) <= self.capacity
         bc = np.full_like(rewards, float(bc))
         interventions = np.full_like(rewards, float(interventions))
-        rows = np.concatenate(
-            [
-                observations,
-                actions,
-                rewards[:, None],
-                masks[:, None],
-                interventions[:, None],
-                next_observations,
-                bc[:, None],
-            ],
-            axis=1,
-        )
+        columns = [
+            observations,
+            actions,
+            rewards[:, None],
+            masks[:, None],
+            interventions[:, None],
+            next_observations,
+            bc[:, None],
+        ]
+        if self.with_returns:
+            columns.append(np.full_like(rewards, np.nan)[:, None])
+        rows = np.concatenate(columns, axis=1)
         self.rows[: len(rows)] = torch.from_numpy(rows.astype(np.float32))
         self._num_added = len(rows)
         self._size.fill_(len(self))
@@ -117,8 +135,22 @@ class TransitionBuffer:
             masks=rows[..., o + a + 1],
             interventions=rows[..., o + a + 2],
             next_observations=rows[..., o + a + 3 : 2 * o + a + 3],
-            bc=rows[..., -1],
+            bc=rows[..., 2 * o + a + 3],
+            returns=rows[..., 2 * o + a + 4] if rows.shape[-1] > 2 * o + a + 4
+            else torch.full_like(rows[..., o + a], float("nan")),
         )
+
+
+def discounted_returns(rewards, masks, discount: float) -> np.ndarray:
+    """Each step's discounted return to the end of one episode, without
+    bootstrapping past its last step (a truncated episode's return counts only
+    the rewards it collected). masks are 0 at true terminations."""
+    returns = np.zeros(len(rewards), dtype=np.float64)
+    following = 0.0
+    for t in reversed(range(len(rewards))):
+        following = rewards[t] + discount * masks[t] * following
+        returns[t] = following
+    return returns
 
 
 def sample_mixed(
@@ -154,6 +186,7 @@ def load_demo_buffer(
     as_interventions: bool = False,
     extra_capacity: int = 0,
     filter_key: Optional[str] = None,
+    with_returns: bool = False,
 ) -> TransitionBuffer:
     """Robomimic demos as a TransitionBuffer of (s, a, r, s') transitions in
     RobomimicEnv's MDP: the first num_demos in the file's numeric order, or
@@ -207,6 +240,8 @@ def load_demo_buffer(
     # gripper action is always exactly -1 or 1 in these demos.
     t["actions"] = np.clip(t["actions"], -1 + eps, 1 - eps)
     obs_dim, action_dim = t["observations"].shape[1], t["actions"].shape[1]
-    buffer = TransitionBuffer(obs_dim, action_dim, len(t["rewards"]) + extra_capacity, device)
+    # with_returns only matches the online buffer's row width (the two are
+    # concatenated into minibatches); demo rows are never self-imitated.
+    buffer = TransitionBuffer(obs_dim, action_dim, len(t["rewards"]) + extra_capacity, device, with_returns)
     buffer.add_many(**t, interventions=as_interventions, bc=as_interventions)
     return buffer

@@ -188,6 +188,14 @@ class AgentConfig:
     # allocator alone decides which of the robot's own moves to clone (it
     # still sees both changes in closeness as inputs).
     progress_target: str = "human"
+    # Self-imitation by outcome (with bc_progress): "robot" makes a robot move
+    # a BC candidate only if the return actually collected from it exceeded
+    # the critic's value of its state, V(s) = Q(s, policy mean), by more than
+    # sil_margin, instead of by closeness progress; "all" applies the same
+    # test to human actions too. The allocator also sees that gap. "off" is
+    # off. Needs a replay buffer that records returns.
+    sil: str = "off"
+    sil_margin: float = 0.0
     # Meta weighting: if > 0, a second, small critic ensemble with this many
     # members (and its own target network) is trained on the task reward
     # only (no shaping, no bonus), and the meta-objective is its value of the
@@ -427,6 +435,10 @@ class RLPDAgent(nn.Module):
             raise ValueError("need actor_rl_weight >= 0, and bc_weight > 0 when it is 0 (the actor needs a loss)")
         if config.bc_progress and config.bc_weighting != "meta":
             raise ValueError("bc_progress needs bc_weighting='meta'")
+        if config.sil not in ("off", "robot", "all"):
+            raise ValueError(f"unknown sil {config.sil!r}; use 'off', 'robot' or 'all'")
+        if config.sil != "off" and not (config.bc_weighting == "meta" and config.bc_progress):
+            raise ValueError("sil needs bc_weighting='meta' and bc_progress (it decides which robot moves are candidates)")
         if config.progress_target not in ("human", "good", "either", "any"):
             raise ValueError(
                 f"unknown progress_target {config.progress_target!r}; use 'human', 'good', 'either' or 'any'"
@@ -494,7 +506,8 @@ class RLPDAgent(nn.Module):
             hinted = config.meta_shaping and config.meta_hints
             # With bc_progress: whether the row is human, and its changes in
             # closeness to the human-visited states and to D_good.
-            width = obs_dim + action_dim + 2 + (2 if hinted else 0) + (3 if config.bc_progress else 0)
+            width = (obs_dim + action_dim + 2 + (2 if hinted else 0) + (3 if config.bc_progress else 0)
+                     + (1 if config.sil != "off" else 0))
             # Weight bc_weight_max * sigmoid(z): start at exactly 1 everywhere.
             self.allocator = _meta_network(
                 width, config.meta_hidden_dims,
@@ -814,6 +827,14 @@ class RLPDAgent(nn.Module):
     def _eligible(self, bc_batch: Batch) -> torch.Tensor:
         """1 on the rows advantage or meta weighting may clone, else 0."""
         human = bc_batch.interventions if self.config.bc_eligibility == "interventions" else bc_batch.bc
+        if self.config.sil == "all":
+            # Human actions too only if what followed beat the critic's
+            # expectation (NaN gaps, of unfinished episodes, never pass), but
+            # all of them during the meta warm-up, while the critic knows too
+            # little to judge and successes are rare.
+            learning = (self.meta_updates >= self.config.meta_warmup_steps).float()
+            passed = (self._sil_gaps(bc_batch) > self.config.sil_margin).float()
+            human = human * torch.maximum(1.0 - learning, passed)
         if self.config.bc_progress:
             # Robot progress moves only once the allocator learns: during the
             # warm-up its weights are all 1, so it would clone every move that
@@ -838,6 +859,8 @@ class RLPDAgent(nn.Module):
         by more than progress_margin (all of them for "any"); no gradient."""
         online = (torch.arange(len(bc_batch.interventions), device=bc_batch.interventions.device) >= self.demo_rows)
         robot = online.float() * (1.0 - bc_batch.interventions)
+        if self.config.sil != "off":
+            return robot * (self._sil_gaps(bc_batch) > self.config.sil_margin).float()
         if self.config.progress_target == "any":
             return robot
         human_gain, good_gain = self._progress_gains(bc_batch)
@@ -845,6 +868,26 @@ class RLPDAgent(nn.Module):
             self.config.progress_target
         ]
         return robot * (gain > self.config.progress_margin).float()
+
+    def _sil_gaps(self, bc_batch: Batch) -> torch.Tensor:
+        """Each row's collected return minus the critic's value of its state
+        (the mean over critics of Q at the policy's mean action); NaN where the
+        return is unknown. No gradient."""
+        with torch.no_grad():
+            observations = bc_batch.observations
+            value = self._critics()[-1](observations, self.actor.mode(observations)).mean(dim=0)
+            return bc_batch.returns - value
+
+    def _meta_bc_weights(self, bc_batch: Batch) -> torch.Tensor:
+        """Eligibility times the allocator's weights (with gradient to the
+        allocator). With bc_normalize_weights they are rescaled to average 1
+        over the eligible rows: a fixed cloning budget the allocator can only
+        move between rows, not raise everywhere."""
+        eligible = self._eligible(bc_batch)
+        weights = eligible * self._allocator_weights(bc_batch)
+        if self.config.bc_normalize_weights:
+            weights = weights * eligible.sum().clamp(min=1) / weights.sum().clamp(min=1e-6)
+        return weights
 
     def _progress_kinds(self, bc_batch: Batch, robot_weights: torch.Tensor) -> Dict[str, torch.Tensor]:
         """Where the cloned robot moves led: the share of their BC weight on
@@ -873,6 +916,9 @@ class RLPDAgent(nn.Module):
             human_gain, good_gain = self._progress_gains(bc_batch)
             # Human (1) or the robot's own (0), and where the row's move led.
             inputs += [bc_batch.interventions[:, None], human_gain[:, None], good_gain[:, None]]
+        if self.config.sil != "off":
+            # How much better than expected the row turned out (0 if unknown).
+            inputs.append(torch.nan_to_num(self._sil_gaps(bc_batch), nan=0.0).clamp(-10.0, 10.0)[:, None])
         logits = self.allocator(torch.cat(inputs, dim=-1)).squeeze(-1)
         low, high = self.config.bc_weight_min, self.config.bc_weight_max
         return low + (high - low) * torch.sigmoid(logits)
@@ -884,7 +930,7 @@ class RLPDAgent(nn.Module):
         config = self.config
         critic = self._critics()[-1]
         actor_params = dict(self.actor.named_parameters())
-        weights = self._eligible(bc_batch) * self._allocator_weights(bc_batch)
+        weights = self._meta_bc_weights(bc_batch)
         mean, std = torch.func.functional_call(self.actor, actor_params, (bc_batch.observations,))
         inner = config.bc_weight * (weights * _bc_per_sample(config, mean, std, bc_batch.actions)).mean()
         info = {}
@@ -945,7 +991,7 @@ class RLPDAgent(nn.Module):
             return self._progress_rows(bc_batch)
         if self.config.bc_weighting == "meta":
             with torch.no_grad():
-                return self._eligible(bc_batch) * self._allocator_weights(bc_batch)
+                return self._meta_bc_weights(bc_batch)
         with torch.no_grad():
             advantages = self._advantages(bc_batch)
             pessimistic = advantages.mean(dim=0) - self.config.bc_agreement_k * advantages.std(dim=0)

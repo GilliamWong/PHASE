@@ -67,6 +67,72 @@ def test_actor_rl_weight_zero_trains_the_actor_on_bc_alone():
         RLPDAgent(5, 2, dataclasses.replace(SMALL, actor_rl_weight=0.0), torch.device("cpu"))
 
 
+def test_discounted_returns_stop_at_the_episode_end():
+    # Catches bootstrapping past a truncation, ignoring the terminal mask, or
+    # an off-by-one in the backward sum.
+    from rlpd.data import discounted_returns
+    np.testing.assert_allclose(discounted_returns([0.0, 0.0, 1.0], [1.0, 1.0, 0.0], 0.5), [0.25, 0.5, 1.0])
+    np.testing.assert_allclose(discounted_returns([1.0, 0.0, 0.0], [1.0, 1.0, 1.0], 0.5), [1.0, 0.0, 0.0])
+
+
+def test_buffer_records_returns_without_moving_other_columns():
+    # Catches the return column shifting bc (set_bc writing the return, or
+    # split reading bc from the wrong column), or a buffer without returns
+    # giving anything but NaN.
+    buffer = TransitionBuffer(5, 2, 4, torch.device("cpu"), with_returns=True)
+    for i in range(3):
+        buffer.add(np.full(5, i), np.zeros(2), 0.0, 1.0, np.full(5, i + 1.0))
+    buffer.set_bc([1])
+    buffer.set_returns([0, 2], [0.5, 2.0])
+    batch = buffer.split(buffer.rows[:3])
+    torch.testing.assert_close(batch.bc, torch.tensor([0.0, 1.0, 0.0]))
+    assert batch.returns[0] == 0.5 and batch.returns[2] == 2.0 and torch.isnan(batch.returns[1])
+    torch.testing.assert_close(batch.next_observations[:, 0], torch.tensor([1.0, 2.0, 3.0]))
+    plain = _progress_batch()
+    assert torch.isnan(plain.returns).all()
+
+
+def _sil_batch():
+    """Rows: a demo, a robot move that beat expectations, one that fell short,
+    a human action that beat them, one that fell short, and a robot move of an
+    unfinished episode (unknown return)."""
+    buffer = TransitionBuffer(5, 2, 6, torch.device("cpu"), with_returns=True)
+    for i, human in enumerate([False, False, False, True, True, False]):
+        buffer.add(np.full(5, 0.1 * i), np.full(2, 0.1), 0.0, 1.0, np.full(5, 0.1 * i), intervention=human)
+    buffer.set_returns([0, 1, 2, 3, 4], [5.0, 5.0, -5.0, 5.0, -5.0])
+    return buffer.split(buffer.rows)
+
+
+@pytest.mark.parametrize("mode, expected", [("robot", [0.0, 1.0, 0.0, 1.0, 1.0, 0.0]),
+                                            ("all", [0.0, 1.0, 0.0, 1.0, 0.0, 0.0])])
+def test_sil_clones_only_moves_that_beat_the_critic(mode, expected):
+    # Catches robot moves still chosen by closeness progress, a return below
+    # the critic's value (or an unknown one) passing, or "all" not filtering
+    # human actions (and "robot" filtering them).
+    agent = _progress_agent(dataclasses.replace(SMALL_META_PROGRESS, sil=mode))
+    torch.testing.assert_close(agent.bc_weights(_sil_batch()), torch.tensor(expected), rtol=1e-5, atol=1e-6)
+    # During the warm-up: every human action, and no robot move.
+    warming = _progress_agent(dataclasses.replace(SMALL_META_PROGRESS, sil=mode, meta_warmup_steps=5))
+    torch.testing.assert_close(warming.bc_weights(_sil_batch()), torch.tensor([0.0, 0.0, 0.0, 1.0, 1.0, 0.0]),
+                               rtol=1e-5, atol=1e-6)
+    with pytest.raises(ValueError, match="sil"):
+        _progress_agent(dataclasses.replace(SMALL_PROGRESS, sil=mode))
+
+
+def test_normalized_meta_weights_keep_a_fixed_budget():
+    # Catches the budget not applied (the allocator could raise every weight)
+    # or applied in a way that changes which rows it prefers.
+    agent = _progress_agent(dataclasses.replace(SMALL_META_PROGRESS, sil="robot", bc_normalize_weights=True))
+    with torch.no_grad():
+        agent.allocator[-1].weight.normal_(0.0, 1.0)
+    batch = _sil_batch()
+    weights = agent.bc_weights(batch)
+    eligible = weights > 0
+    torch.testing.assert_close(weights.sum() / eligible.sum(), torch.tensor(1.0))
+    raw = agent._eligible(batch) * agent._allocator_weights(batch).detach()
+    torch.testing.assert_close(weights[eligible] / weights[eligible].sum(), raw[eligible] / raw[eligible].sum())
+
+
 def _stacked(batch, copies=2):
     return Batch(*(field[None].expand(copies, *field.shape) for field in batch))
 
@@ -221,8 +287,9 @@ def test_progress_updates_need_closeness_and_run(config):
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU")
 @pytest.mark.parametrize(
-    "config", [SMALL_HSTATE, SMALL_IDM, SMALL_PROGRESS, SMALL_META_PROGRESS],
-    ids=["human_states", "idm", "progress", "meta_progress"],
+    "config", [SMALL_HSTATE, SMALL_IDM, SMALL_PROGRESS, SMALL_META_PROGRESS,
+               dataclasses.replace(SMALL_META_PROGRESS, sil="all", bc_normalize_weights=True)],
+    ids=["human_states", "idm", "progress", "meta_progress", "sil_budget"],
 )
 def test_new_update_paths_replay_in_a_cuda_graph(config):
     # Catches the human-state actor or the inverse-dynamics update failing to
@@ -231,10 +298,12 @@ def test_new_update_paths_replay_in_a_cuda_graph(config):
     from rlpd.data import sample_mixed
 
     device = torch.device("cuda")
-    online = TransitionBuffer(5, 2, 64, device)
+    online = TransitionBuffer(5, 2, 64, device, with_returns=config.sil != "off")
     rng = np.random.default_rng(0)
-    for _ in range(64):
-        online.add(rng.normal(size=5), rng.uniform(-1, 1, 2), 0.0, 1.0, rng.normal(size=5), intervention=True)
+    for i in range(64):
+        online.add(rng.normal(size=5), rng.uniform(-1, 1, 2), 0.0, 1.0, rng.normal(size=5), intervention=i % 2 == 0)
+    if config.sil != "off":
+        online.set_returns(list(range(48)), rng.normal(size=48))
     closeness = _closeness if (config.bc_weighting == "progress" or config.bc_progress) else None
     good = _good_closeness if closeness is not None else None
     agent = RLPDAgent(5, 2, config, device, closeness=closeness, good_closeness=good)

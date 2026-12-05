@@ -26,7 +26,7 @@ import tqdm
 from torch.utils.tensorboard import SummaryWriter
 
 from rlpd.agent import AgentConfig, RLPDAgent, capture_cuda_graph
-from rlpd.data import Batch, TransitionBuffer, load_demo_buffer, sample_mixed
+from rlpd.data import Batch, TransitionBuffer, discounted_returns, load_demo_buffer, sample_mixed
 from rlpd.env import DEFAULT_HORIZON, RobomimicEnv, download_dataset, read_env_args, seed_env
 from rlpd.human import HumanConfig, SyntheticHuman, critic_value
 from rlpd.operator import load_corrector
@@ -290,7 +290,11 @@ def main():
     obs_dim = env.observation_space.shape[0]
     action_dim = env.action_space.shape[0]
     # The loop below runs max_steps + 1 steps, so every transition fits.
-    online = TransitionBuffer(obs_dim, action_dim, config.max_steps + 1, device)
+    # Self-imitation needs each row's collected return (filled in when its
+    # episode ends); the demo buffer then gets the same row width.
+    track_returns = agent_config.sil != "off"
+    online = TransitionBuffer(obs_dim, action_dim, config.max_steps + 1, device, with_returns=track_returns)
+    episode_rows, episode_rewards, episode_masks = [], [], []
 
     human = None
     if human_config.corrector:
@@ -313,7 +317,7 @@ def main():
     if use_demos:
         demos = load_demo_buffer(
             dataset_path, config.success_reward, device, config.num_demos,
-            as_interventions=config.demos_as_interventions,
+            as_interventions=config.demos_as_interventions, with_returns=track_returns,
         )
     phase = None
     if phase_config.phase:
@@ -521,6 +525,10 @@ def main():
         # Only true terminations stop bootstrapping; time-limit truncations do not.
         transition = (observation, action, reward, 0.0 if terminated else 1.0, next_observation)
         row = online.add(*transition, intervention=intervened)
+        if track_returns:
+            episode_rows.append(row)
+            episode_rewards.append(reward)
+            episode_masks.append(transition[3])
         if intervened and interventions is not None:
             interventions.add(*transition, intervention=True, bc=True)
         if intervened and human_states is not None:
@@ -546,6 +554,9 @@ def main():
         observation = next_observation
 
         if terminated or truncated:
+            if track_returns:
+                online.set_returns(episode_rows, discounted_returns(episode_rewards, episode_masks, agent_config.discount))
+                episode_rows, episode_rewards, episode_masks = [], [], []
             if idm_data is not None:
                 idm_data.end_episode()
             if phase is not None:
