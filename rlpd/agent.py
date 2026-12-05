@@ -132,6 +132,22 @@ class AgentConfig:
     # by changing them.
     meta_lr: float = 3e-4
     meta_inner_lr: float = 3e-4
+    # A less greedy meta-objective (with bc_weighting="meta", without
+    # meta_shaping). The default grades one virtual BC step by the critic's
+    # mean Q, which rewards longer steps (so weights drift to the maximum),
+    # cannot see costs that arrive later, and trusts a critic that may be
+    # flat or wrong. meta_unroll_steps: virtual actor steps before grading.
+    # meta_inner_rl: each virtual step also follows the actor's Q term, so
+    # cloning only pays where it beats what RL would do anyway.
+    # meta_direction_only: each virtual step keeps its length but its
+    # gradient flows only through its direction, so the allocator gets no
+    # credit for making it longer. meta_grade_lcb: grade by the critics'
+    # mean minus this many standard deviations, so the allocator cannot
+    # exploit optimistic errors.
+    meta_unroll_steps: int = 1
+    meta_inner_rl: bool = False
+    meta_direction_only: bool = False
+    meta_grade_lcb: float = 0.0
     meta_hidden_dims: Tuple[int, ...] = (64, 64)
     # With bc_weighting="meta" and PHASE: also learn where and how strongly
     # to shape. A second small network gives each state a shaping scale
@@ -333,6 +349,17 @@ def _critic_mlp(in_dim: int, hidden_dims: Sequence[int], layer_norm: bool) -> nn
     return nn.Sequential(*layers)
 
 
+def _virtual_step(params: Dict[str, torch.Tensor], loss: torch.Tensor, lr: float, direction_only: bool):
+    """One differentiable gradient step on params. With direction_only the
+    step keeps its length, but its gradient flows only through its direction
+    (the length is treated as a constant)."""
+    grads = torch.autograd.grad(loss, list(params.values()), create_graph=True, allow_unused=True)
+    if direction_only:
+        norm = torch.sqrt(sum((g ** 2).sum() for g in grads if g is not None)).clamp(min=1e-12)
+        grads = [None if g is None else g * (norm.detach() / norm) for g in grads]
+    return {name: p if g is None else p - lr * g for (name, p), g in zip(params.items(), grads)}
+
+
 def _meta_network(in_dim: int, hidden_dims: Sequence[int], initial_fraction: float) -> nn.Sequential:
     """A ReLU MLP to one logit, whose sigmoid is initial_fraction for every
     input at first (zero last-layer weights); the meta-learned BC weights and
@@ -438,6 +465,13 @@ class RLPDAgent(nn.Module):
             raise ValueError("need actor_rl_weight >= 0, and bc_weight > 0 when it is 0 (the actor needs a loss)")
         if config.bc_progress and config.bc_weighting != "meta":
             raise ValueError("bc_progress needs bc_weighting='meta'")
+        greedy = (config.meta_unroll_steps, config.meta_inner_rl, config.meta_direction_only, config.meta_grade_lcb)
+        if greedy != (1, False, False, 0.0):
+            if config.bc_weighting != "meta" or config.meta_shaping:
+                raise ValueError("the meta_unroll/inner_rl/direction_only/grade_lcb objective needs "
+                                 "bc_weighting='meta' without meta_shaping")
+            if config.meta_unroll_steps < 1 or config.meta_grade_lcb < 0:
+                raise ValueError("need meta_unroll_steps >= 1 and meta_grade_lcb >= 0")
         if config.sil not in ("off", "robot", "all", "inputs"):
             raise ValueError(f"unknown sil {config.sil!r}; use 'off', 'robot', 'all' or 'inputs'")
         if config.sil != "off" and not (config.bc_weighting == "meta" and config.bc_progress):
@@ -942,6 +976,8 @@ class RLPDAgent(nn.Module):
         weights = self._meta_bc_weights(bc_batch)
         mean, std = torch.func.functional_call(self.actor, actor_params, (bc_batch.observations,))
         inner = config.bc_weight * (weights * _bc_per_sample(config, mean, std, bc_batch.actions)).mean()
+        if config.meta_inner_rl:
+            inner = inner - self._virtual_q(critic, actor_params, batch.observations)
         info = {}
         if self.shaping_net is None:
             critic.requires_grad_(False)
@@ -968,16 +1004,22 @@ class RLPDAgent(nn.Module):
             if self.config.shaping_scale_bins:
                 band_scales = self.config.shaping_scale_max * torch.sigmoid(self.shaping_net.weight.detach().squeeze(-1))
                 info.update({f"shaping_scale_band{k}": band_scales[k] for k in range(len(band_scales))})
-        grads = torch.autograd.grad(inner, list(actor_params.values()), create_graph=True, allow_unused=True)
-        virtual_actor = {
-            name: param if grad is None else param - config.meta_inner_lr * grad
-            for (name, param), grad in zip(actor_params.items(), grads)
-        }
+        virtual_actor = _virtual_step(actor_params, inner, config.meta_inner_lr, config.meta_direction_only)
+        for _ in range(config.meta_unroll_steps - 1):
+            mean, std = torch.func.functional_call(self.actor, virtual_actor, (bc_batch.observations,))
+            inner = config.bc_weight * (weights * _bc_per_sample(config, mean, std, bc_batch.actions)).mean()
+            if config.meta_inner_rl:
+                inner = inner - self._virtual_q(critic, virtual_actor, batch.observations)
+            virtual_actor = _virtual_step(virtual_actor, inner, config.meta_inner_lr, config.meta_direction_only)
         virtual_mean, _ = torch.func.functional_call(self.actor, virtual_actor, (held_out,))
         # Graded by the task-only critic when there is one, which shaping
-        # cannot inflate.
+        # cannot inflate; pessimistically with meta_grade_lcb.
         grader = self.task_critic if self.task_critic is not None else critic
-        objective = grader(held_out, torch.tanh(virtual_mean)).mean()
+        graded = grader(held_out, torch.tanh(virtual_mean))
+        if config.meta_grade_lcb > 0:
+            objective = (graded.mean(dim=0) - config.meta_grade_lcb * graded.std(dim=0)).mean()
+        else:
+            objective = graded.mean()
         meta_params = [p for group in self.allocator_optimizer.param_groups for p in group["params"]]
         self.allocator_optimizer.zero_grad(set_to_none=False)
         # inputs= leaves the critic's and actor's own gradients untouched.
@@ -989,6 +1031,12 @@ class RLPDAgent(nn.Module):
         self.allocator_optimizer.step()
         critic.requires_grad_(True)
         return {"meta_objective": objective.detach(), **info}
+
+    def _virtual_q(self, critic, actor_params: Dict[str, torch.Tensor], observations: torch.Tensor) -> torch.Tensor:
+        """The actor's Q term, scaled like in its loss, for a virtual actor:
+        the critics' mean Q of its mean action."""
+        mean, _ = torch.func.functional_call(self.actor, actor_params, (observations,))
+        return self.config.actor_rl_weight * critic(observations, torch.tanh(mean)).mean()
 
     def bc_weights(self, bc_batch: Batch) -> torch.Tensor:
         """Each row's weight in the BC term (see AgentConfig.bc_weighting)."""

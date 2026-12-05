@@ -147,6 +147,45 @@ def test_normalized_meta_weights_keep_a_fixed_budget():
     torch.testing.assert_close(weights[eligible] / weights[eligible].sum(), raw[eligible] / raw[eligible].sum())
 
 
+def test_direction_only_steps_give_no_credit_for_length():
+    # Catches the direction-only step still passing gradient through its
+    # length: scaling the loss (as larger BC weights do) must not pay.
+    from rlpd.agent import _virtual_step
+    w = torch.tensor([1.0, -2.0], requires_grad=True)
+    scale = torch.tensor(3.0, requires_grad=True)
+    target = torch.tensor([5.0, 5.0])
+    for direction_only, credited in ((False, True), (True, False)):
+        params = {"w": w}
+        stepped = _virtual_step(params, scale * ((params["w"] - target) ** 2).sum(), 0.01, direction_only)
+        objective = -((stepped["w"] - target) ** 2).sum()
+        grad, = torch.autograd.grad(objective, scale)
+        assert (abs(float(grad)) > 1e-4) == credited
+
+
+GREEDY_FREE = dict(meta_unroll_steps=3, meta_inner_rl=True, meta_direction_only=True)
+
+
+def _meta_objective(config, seed=0):
+    torch.manual_seed(seed)
+    agent = _progress_agent(dataclasses.replace(config, meta_lr=0.0))
+    batch = _sil_batch()
+    torch.manual_seed(seed + 1)
+    return float(agent._update_meta(batch, batch, batch.observations)["meta_objective"])
+
+
+def test_pessimistic_grading_and_the_unrolled_objective():
+    # Catches the lower bound not applied (it must grade no higher than the
+    # mean), the unroll or the RL term being ignored (the objective would not
+    # change), or non-finite values from the unrolled steps.
+    config = dataclasses.replace(SMALL_META_PROGRESS, sil="inputs")
+    greedy = _meta_objective(config)
+    assert _meta_objective(dataclasses.replace(config, meta_grade_lcb=1.0)) < greedy
+    unrolled = _meta_objective(dataclasses.replace(config, **GREEDY_FREE))
+    assert np.isfinite(unrolled) and abs(unrolled - greedy) > 1e-6
+    with pytest.raises(ValueError, match="meta_unroll"):
+        RLPDAgent(5, 2, dataclasses.replace(SMALL, meta_unroll_steps=2), torch.device("cpu"))
+
+
 def _stacked(batch, copies=2):
     return Batch(*(field[None].expand(copies, *field.shape) for field in batch))
 
@@ -302,8 +341,10 @@ def test_progress_updates_need_closeness_and_run(config):
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU")
 @pytest.mark.parametrize(
     "config", [SMALL_HSTATE, SMALL_IDM, SMALL_PROGRESS, SMALL_META_PROGRESS,
-               dataclasses.replace(SMALL_META_PROGRESS, sil="all", bc_normalize_weights=True)],
-    ids=["human_states", "idm", "progress", "meta_progress", "sil_budget"],
+               dataclasses.replace(SMALL_META_PROGRESS, sil="all", bc_normalize_weights=True),
+               dataclasses.replace(SMALL_META_PROGRESS, sil="inputs", bc_normalize_weights=True, meta_grade_lcb=1.0,
+                                   **GREEDY_FREE)],
+    ids=["human_states", "idm", "progress", "meta_progress", "sil_budget", "robust_objective"],
 )
 def test_new_update_paths_replay_in_a_cuda_graph(config):
     # Catches the human-state actor or the inverse-dynamics update failing to
