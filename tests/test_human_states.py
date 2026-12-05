@@ -186,6 +186,27 @@ def test_pessimistic_grading_and_the_unrolled_objective():
         RLPDAgent(5, 2, dataclasses.replace(SMALL, meta_unroll_steps=2), torch.device("cpu"))
 
 
+def test_checkpoint_restores_the_allocator_state_for_resuming():
+    # Catches a resumed meta run restarting its warm-up (the allocator would
+    # freeze again for 30k steps) or losing its optimizer, and old
+    # checkpoints without that state failing to load.
+    config = dataclasses.replace(SMALL_META_PROGRESS, sil="inputs", meta_warmup_steps=3)
+    agent = _progress_agent(config)
+    batch = _sil_batch()
+    for _ in range(4):
+        agent.update(_stacked(batch), batch)
+    saved = agent.checkpoint()
+    resumed = _progress_agent(config)
+    resumed.restore_training_state(saved, updates_so_far=0)
+    assert int(resumed.meta_updates) == int(agent.meta_updates) > 0
+    assert resumed.allocator_optimizer.state_dict()["state"].keys() == agent.allocator_optimizer.state_dict()["state"].keys()
+    torch.testing.assert_close(resumed.bc_weights(batch), agent.bc_weights(batch))
+    old = {k: v for k, v in saved.items() if k not in ("allocator_optimizer", "meta_updates")}
+    from_old = _progress_agent(config)
+    from_old.restore_training_state(old, updates_so_far=7)
+    assert int(from_old.meta_updates) == 7
+
+
 def _stacked(batch, copies=2):
     return Batch(*(field[None].expand(copies, *field.shape) for field in batch))
 

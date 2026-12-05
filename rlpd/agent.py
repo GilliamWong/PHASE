@@ -1159,7 +1159,22 @@ class RLPDAgent(nn.Module):
             "actor_optimizer": self.actor_optimizer.state_dict(),
             "critic_optimizer": self.critic_optimizer.state_dict(),
             "temp_optimizer": self.temp_optimizer.state_dict(),
+            # For --resume_from: the meta allocator's optimizer and warm-up count.
+            **({"allocator_optimizer": self.allocator_optimizer.state_dict(),
+                "meta_updates": int(self.meta_updates)} if self.allocator is not None else {}),
         }
+
+    def restore_training_state(self, checkpoint: dict, updates_so_far: int):
+        """Loads a checkpoint's model and optimizer states to continue
+        training. Checkpoints from before the allocator's state was saved get
+        a fresh allocator optimizer and updates_so_far as its warm-up count."""
+        self.load_state_dict(checkpoint["model"])
+        for name in ("actor_optimizer", "critic_optimizer", "temp_optimizer"):
+            getattr(self, name).load_state_dict(checkpoint[name])
+        if self.allocator is not None:
+            if "allocator_optimizer" in checkpoint:
+                self.allocator_optimizer.load_state_dict(checkpoint["allocator_optimizer"])
+            self.meta_updates.fill_(checkpoint.get("meta_updates", updates_so_far))
 
 
 def capture_cuda_graph(

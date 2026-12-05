@@ -11,6 +11,7 @@ under --log_dir; view them with: tensorboard --logdir runs
 import argparse
 import collections
 import dataclasses
+import glob
 import json
 import os
 import time
@@ -73,6 +74,13 @@ class TrainConfig:
     # Independent of eval_interval: saving is cheap, while an evaluation of
     # failing episodes takes about as long as 1,500 training steps.
     checkpoint_interval: int = 5_000
+    # Continue the run in this folder from its last checkpoint and saved
+    # buffer (needs both, as saved by --checkpoint_model --checkpoint_buffer),
+    # logging into the same folder from the checkpoint's step on. The episode
+    # in progress, and steps after the checkpoint, are redone; PHASE's D_good
+    # and shaping support are rebuilt by replaying its bookkeeping over the
+    # buffer. Not bit-identical to an uninterrupted run (random streams differ).
+    resume_from: Optional[str] = None
     cuda_graph: bool = True  # replay updates as a CUDA graph (GPU only)
     # TF32 matrix multiplies on the GPU: updates about 25% faster, with
     # matmul inputs rounded to 10 mantissa bits instead of float32's 23. This
@@ -251,30 +259,41 @@ def main():
     device = torch.device(config.device)
     use_cuda_graph = config.cuda_graph and device.type == "cuda"
 
-    name_parts = [
-        config.run_name,
-        config.dataset.replace("/", "_"),
-        f"s{config.seed}",
-        time.strftime("%Y%m%d-%H%M%S"),
-    ]
-    run_dir = os.path.join(config.log_dir, "_".join(part for part in name_parts if part))
-    # Raises if the folder exists (the same settings started in the same
-    # second), so two runs never write into one folder.
-    os.makedirs(run_dir)
+    resume = None
+    if config.resume_from:
+        if not (config.checkpoint_model and config.checkpoint_buffer) or config.pretrain_steps:
+            raise ValueError("--resume_from needs --checkpoint_model --checkpoint_buffer and no pretraining")
+        run_dir = config.resume_from
+        checkpoints = sorted(glob.glob(os.path.join(run_dir, "checkpoints", "step_*.pt")))
+        if not checkpoints:
+            raise ValueError(f"{run_dir} has no checkpoint to resume from")
+        resume = torch.load(checkpoints[-1], map_location="cpu", weights_only=False)
+    else:
+        name_parts = [
+            config.run_name,
+            config.dataset.replace("/", "_"),
+            f"s{config.seed}",
+            time.strftime("%Y%m%d-%H%M%S"),
+        ]
+        run_dir = os.path.join(config.log_dir, "_".join(part for part in name_parts if part))
+        # Raises if the folder exists (the same settings started in the same
+        # second), so two runs never write into one folder.
+        os.makedirs(run_dir)
     checkpoint_dir = os.path.join(run_dir, "checkpoints")
     buffer_dir = os.path.join(run_dir, "buffer")
     if config.checkpoint_model:
-        os.makedirs(checkpoint_dir)
+        os.makedirs(checkpoint_dir, exist_ok=resume is not None)
     if config.checkpoint_buffer:
-        os.makedirs(buffer_dir)
-    writer = SummaryWriter(run_dir)
+        os.makedirs(buffer_dir, exist_ok=resume is not None)
+    # On resume, TensorBoard drops what the old run logged after the checkpoint.
+    writer = SummaryWriter(run_dir, purge_step=resume["step"] + 1 if resume else None)
     full_config = {
         **dataclasses.asdict(config),
         **dataclasses.asdict(agent_config),
         **dataclasses.asdict(human_config),
         **dataclasses.asdict(phase_config),
     }
-    with open(os.path.join(run_dir, "config.json"), "w") as f:
+    with open(os.path.join(run_dir, "config.json" if resume is None else "config_resumed.json"), "w") as f:
         json.dump(full_config, f, indent=2)
     # Indented so TensorBoard's text tab shows it as a code block.
     writer.add_text("config", "    " + json.dumps(full_config, indent=2).replace("\n", "\n    "))
@@ -489,7 +508,30 @@ def main():
         intervention_states.clear()
         intervention_rows.clear()
 
-    progress = tqdm.tqdm(range(config.max_steps + 1), smoothing=0.1, disable=not config.tqdm)
+    first_step = 0
+    if resume is not None:
+        if interventions is not None or human_states is not None or idm_data is not None:
+            raise ValueError("--resume_from does not restore Q-OIL's, the human-state or the IDM buffers")
+        first_step = resume["step"] + 1
+        agent.restore_training_state(resume, updates_so_far=max(0, first_step - config.start_training))
+        parts = sorted(glob.glob(os.path.join(buffer_dir, "step_*.pt")))
+        rows = torch.cat([torch.load(p, map_location="cpu") for p in parts]) if parts else online.rows[:0].cpu()
+        if rows.shape[1] != online.rows.shape[1]:
+            raise ValueError(f"saved buffer rows have {rows.shape[1]} columns, this run's buffer {online.rows.shape[1]}")
+        online.rows[: len(rows)] = rows.to(online.rows.device)
+        online._num_added = len(rows)
+        online._size.fill_(len(rows))
+        buffer_rows_saved = len(rows)
+        if phase is not None:
+            replay_phase(phase, online.split(rows))
+        # A fresh episode, with fresh random streams (not the original run's).
+        torch.manual_seed(config.seed + first_step)
+        observation = seed_env(env, config.seed + first_step)
+        if human is not None:
+            human.reset()
+        rebuilt = f", D_good {len(phase.good)}, support {len(phase.support)}" if phase is not None else ""
+        print(f"resumed {run_dir} at step {first_step} with {len(rows)} buffer rows{rebuilt}", flush=True)
+    progress = tqdm.tqdm(range(first_step, config.max_steps + 1), smoothing=0.1, disable=not config.tqdm)
     for i in progress:
         step = i + config.pretrain_steps
         human_action = human.act(observation) if human is not None else None
@@ -630,6 +672,40 @@ def main():
                 buffer_rows_saved = rows_to_save
 
     writer.close()
+
+
+def replay_phase(phase: Phase, batch: Batch):
+    """Rebuilds PHASE's D_good and shaping support from a saved buffer (rows
+    in step order) by redoing the training loop's bookkeeping: each
+    intervention is labeled when it ends, against D_good as it then stood,
+    and a terminated episode adds its robot states after the last
+    intervention to D_good. Stored BC labels are kept as they are."""
+    observations = batch.observations.cpu().numpy()
+    next_observations = batch.next_observations.cpu().numpy()
+    masks = batch.masks.cpu().numpy()
+    interventions = batch.interventions.cpu().numpy() > 0
+    intervention_states, robot_states = [], []
+    for t in range(len(observations)):
+        if interventions[t]:
+            if not intervention_states:
+                intervention_states.append(observations[t])
+            intervention_states.append(next_observations[t])
+            robot_states.clear()
+        else:
+            if intervention_states:
+                phase.label(np.stack(intervention_states))
+                intervention_states = []
+            robot_states.append(observations[t])
+        terminated = masks[t] == 0
+        episode_ends = terminated or t + 1 == len(observations) or (
+            next_observations[t] != observations[t + 1]).any()
+        if episode_ends:
+            if intervention_states:
+                phase.label(np.stack(intervention_states))
+                intervention_states = []
+            if terminated:
+                phase.add_good(np.array(robot_states).reshape(-1, observations.shape[1]))
+            robot_states = []
 
 
 if __name__ == "__main__":
