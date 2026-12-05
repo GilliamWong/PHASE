@@ -355,9 +355,16 @@ def _median_nearest_neighbor_distance(
     """Median over points of the distance to the nearest other point, or with
     groups, to the nearest point of another group. Once, before training:
     exact differences, no precision concerns."""
-    distances = torch.cdist(points, points, compute_mode="donot_use_mm_for_euclid_dist")
-    if groups is None:
-        distances.fill_diagonal_(float("inf"))
-    else:
-        distances.masked_fill_(groups[:, None] == groups[None, :], float("inf"))
-    return distances.min(dim=1).values.median().item()
+    # In blocks of rows: the full matrix is 14 GB for the 300 multi-human Can
+    # demos (~60k states), which ran out of GPU memory.
+    nearest = []
+    for start in range(0, len(points), 2048):
+        block = points[start : start + 2048]
+        distances = torch.cdist(block, points, compute_mode="donot_use_mm_for_euclid_dist")
+        rows = torch.arange(start, start + len(block), device=points.device)
+        if groups is None:
+            distances[torch.arange(len(block), device=points.device), rows] = float("inf")
+        else:
+            distances.masked_fill_(groups[rows][:, None] == groups[None, :], float("inf"))
+        nearest.append(distances.min(dim=1).values)
+    return torch.cat(nearest).median().item()

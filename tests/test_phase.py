@@ -332,3 +332,17 @@ def test_scanned_rows_grow_to_cover_the_set():
     assert feature_set.min_distance(torch.full((1, 2), 7.0)).item() == 0.0
     feature_set.add(torch.zeros(3000, 2))
     assert feature_set.active == 5000  # capped at capacity
+
+
+def test_median_nearest_neighbor_distance_in_blocks_matches_the_full_matrix():
+    # Catches the block-wise version (needed for large demo sets) masking the
+    # wrong entries across block boundaries, with or without groups.
+    from rlpd.phase import _median_nearest_neighbor_distance
+    torch.manual_seed(0)
+    points = torch.randn(5000, 3)
+    groups = torch.randint(0, 7, (5000,))
+    full = torch.cdist(points, points)
+    expected_plain = full.clone().fill_diagonal_(float("inf")).min(dim=1).values.median().item()
+    expected_groups = full.masked_fill(groups[:, None] == groups[None, :], float("inf")).min(dim=1).values.median().item()
+    assert abs(_median_nearest_neighbor_distance(points) - expected_plain) < 1e-5
+    assert abs(_median_nearest_neighbor_distance(points, groups) - expected_groups) < 1e-5
