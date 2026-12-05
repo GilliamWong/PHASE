@@ -159,6 +159,11 @@ class AgentConfig:
     # closeness and its distance (in epsilons, capped at 10), not only the
     # change in closeness over the move. Needs the agent built with a region.
     allocator_dgood_input: bool = False
+    # Give the allocator each row's change in closeness to the human-visited
+    # states and to D_good over its transition (the inputs bc_progress adds),
+    # without making the robot's own moves BC candidates. Needs the agent
+    # built with closeness and good_closeness.
+    allocator_progress_input: bool = False
     meta_unroll_steps: int = 1
     meta_inner_rl: bool = False
     meta_direction_only: bool = False
@@ -493,6 +498,12 @@ class RLPDAgent(nn.Module):
             config.bc_weighting != "meta" or config.meta_shaping or config.sil == "off"
         ):
             raise ValueError("allocator_objective='outcome' needs bc_weighting='meta', no meta_shaping, and sil != 'off'")
+        if (config.allocator_dgood_input or config.allocator_progress_input) and config.bc_weighting != "meta":
+            raise ValueError("allocator_dgood_input and allocator_progress_input need bc_weighting='meta' "
+                             "(they are inputs of its allocator)")
+        if config.allocator_progress_input and config.bc_progress:
+            raise ValueError("bc_progress already gives the allocator the closeness changes; "
+                             "allocator_progress_input is for runs without it")
         if config.sil not in ("off", "robot", "all", "inputs"):
             raise ValueError(f"unknown sil {config.sil!r}; use 'off', 'robot', 'all' or 'inputs'")
         if config.sil != "off" and config.bc_weighting != "meta":
@@ -524,8 +535,6 @@ class RLPDAgent(nn.Module):
         self.shaping = shaping
         self.potential = potential
         self.region = region
-        if config.allocator_dgood_input and (region is None or good_closeness is None):
-            raise ValueError("allocator_dgood_input needs the agent built with a region and good_closeness")
         # For progress self-imitation: closeness to the shaping support, and
         # how many leading rows of the actor's minibatch are demos (not the
         # robot's own transitions).
@@ -567,8 +576,10 @@ class RLPDAgent(nn.Module):
             # the critics, and with PHASE's hints also Phi(s) and the label.
             hinted = config.meta_shaping and config.meta_hints
             # With bc_progress: whether the row is human, and its changes in
-            # closeness to the human-visited states and to D_good.
+            # closeness to the human-visited states and to D_good (only the
+            # changes with allocator_progress_input).
             width = (obs_dim + action_dim + 2 + (2 if hinted else 0) + (3 if config.bc_progress else 0)
+                     + (2 if config.allocator_progress_input else 0)
                      + (3 if config.sil != "off" else 0) + (2 if config.allocator_dgood_input else 0))
             # Weight bc_weight_max * sigmoid(z): start at exactly 1 everywhere.
             self.allocator = _meta_network(
@@ -684,10 +695,15 @@ class RLPDAgent(nn.Module):
             raise ValueError("meta_shaping needs the agent built with a potential")
         if self.config.shaping_scale_bins and self.region is None:
             raise ValueError("shaping_scale_bins needs the agent built with a region")
-        if (self.config.bc_weighting == "progress" or self.config.bc_progress) and (
-            self.closeness is None or self.good_closeness is None
-        ):
-            raise ValueError("progress self-imitation needs the agent built with a closeness and good_closeness")
+        uses_gains = (self.config.bc_weighting == "progress" or self.config.bc_progress
+                      or self.config.allocator_progress_input)
+        if uses_gains and (self.closeness is None or self.good_closeness is None):
+            raise ValueError("progress self-imitation and allocator_progress_input need the agent built with "
+                             "a closeness and good_closeness")
+        # Checked here rather than at construction, so that from_checkpoint,
+        # which passes none of these, can still load such runs for acting.
+        if self.config.allocator_dgood_input and (self.region is None or self.good_closeness is None):
+            raise ValueError("allocator_dgood_input needs the agent built with a region and good_closeness")
         if self.config.actor_human_state_fraction > 0 and human_batch is None:
             raise ValueError("actor_human_state_fraction > 0 needs a human_batch")
         if self.idm is not None and idm_batch is None:
@@ -941,7 +957,11 @@ class RLPDAgent(nn.Module):
         return is unknown. No gradient."""
         with torch.no_grad():
             observations = bc_batch.observations
-            value = self._critics()[-1](observations, self.actor.mode(observations)).mean(dim=0)
+            # The collected return is task reward only, but under meta_shaping
+            # the main critic's values are shifted by the learned shaping
+            # potential c(s) Phi(s), so compare with the task critic.
+            critic = self.task_critic if self.task_critic is not None else self._critics()[-1]
+            value = critic(observations, self.actor.mode(observations)).mean(dim=0)
             return bc_batch.returns - value
 
     def _meta_bc_weights(self, bc_batch: Batch) -> torch.Tensor:
@@ -978,10 +998,13 @@ class RLPDAgent(nn.Module):
             # Where PHASE would clone or shape: closeness to the shaping
             # support, and the row's recovery label.
             inputs += [self.potential(bc_batch.observations)[:, None], bc_batch.bc[:, None]]
-        if self.config.bc_progress:
+        if self.config.bc_progress or self.config.allocator_progress_input:
             human_gain, good_gain = self._progress_gains(bc_batch)
-            # Human (1) or the robot's own (0), and where the row's move led.
-            inputs += [bc_batch.interventions[:, None], human_gain[:, None], good_gain[:, None]]
+            if self.config.bc_progress:
+                # Human (1) or the robot's own (0).
+                inputs.append(bc_batch.interventions[:, None])
+            # Where the row's move led.
+            inputs += [human_gain[:, None], good_gain[:, None]]
         if self.config.allocator_dgood_input:
             # How close the state already is to D_good (not only the change).
             inputs += [self.good_closeness(bc_batch.observations)[:, None],

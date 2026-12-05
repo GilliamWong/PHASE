@@ -368,20 +368,22 @@ def main():
             0,
         )
     progress = agent_config.bc_weighting == "progress" or agent_config.bc_progress
-    if agent_config.allocator_dgood_input and not phase_config.phase:
-        raise ValueError("--allocator_dgood_input needs --phase (it measures closeness to PHASE's D_good)")
+    allocator_closeness = agent_config.allocator_dgood_input or agent_config.allocator_progress_input
+    if allocator_closeness and not phase_config.phase:
+        raise ValueError("--allocator_dgood_input and --allocator_progress_input need --phase "
+                         "(they measure closeness to PHASE's D_good)")
     closeness = (
         dict(closeness=phase.closeness, good_closeness=phase.good_closeness, demo_rows=demos_per_minibatch)
-        if progress or agent_config.allocator_dgood_input else {}
+        if progress or allocator_closeness else {}
     )
+    # PHASE's distance to D_good: for the shaping bands and for the
+    # allocator's direct D_good input.
+    region = phase.good_distance if agent_config.shaping_scale_bins or agent_config.allocator_dgood_input else None
     if agent_config.meta_shaping:
         # The agent forms F from PHASE's potential and its learned scale.
-        region = phase.good_distance if agent_config.shaping_scale_bins else None
         agent = RLPDAgent(obs_dim, action_dim, agent_config, device, potential=phase.potential, region=region,
                           **closeness)
     else:
-        # The allocator's direct D_good input uses PHASE's distance to D_good.
-        region = phase.good_distance if agent_config.allocator_dgood_input else None
         agent = RLPDAgent(
             obs_dim, action_dim, agent_config, device, shaping=phase.shaping if phase else None, region=region,
             **closeness

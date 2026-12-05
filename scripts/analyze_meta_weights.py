@@ -132,10 +132,13 @@ def analyze(run_dir, device):
     phase, has_support = build_phase(config, rows, split, device)
     if agent.shaping_net is not None:
         agent.potential = phase.potential if has_support else None
+    if agent.shaping_net is not None or agent.config.allocator_dgood_input:
         agent.region = phase.good_distance
     progress = agent.config.bc_progress or agent.config.bc_weighting == "progress"
-    if progress:
+    if progress or agent.config.allocator_dgood_input or agent.config.allocator_progress_input:
+        # The allocator's closeness inputs.
         agent.closeness, agent.good_closeness = phase.closeness, phase.good_closeness
+    if progress:
         agent.demo_rows = 0  # saved buffer rows are all online
         if agent.allocator is not None:
             agent.meta_updates.fill_(10**9)  # past any warm-up, as at the end of training

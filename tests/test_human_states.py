@@ -255,10 +255,11 @@ def test_outcome_allocator_learns_to_weight_rows_that_beat_the_critic():
         _progress_agent(dataclasses.replace(SMALL_META_PROGRESS, allocator_objective="outcome"))
 
 
-def test_allocator_sees_proximity_to_d_good_directly():
+def test_allocator_sees_proximity_to_d_good_directly(tmp_path):
     # Catches the D_good inputs missing (moving states nearer D_good would
-    # not change the allocator's weights) or the option allowed without a
-    # distance to D_good to compute them from.
+    # not change the allocator's weights), the option training without a
+    # distance to D_good to compute them from, or its checkpoints failing to
+    # load for acting (from_checkpoint passes no region).
     config = dataclasses.replace(OUTCOME, allocator_dgood_input=True)
     agent = RLPDAgent(5, 2, config, torch.device("cpu"), closeness=_closeness, good_closeness=_good_closeness,
                       demo_rows=1, region=_region)
@@ -268,15 +269,80 @@ def test_allocator_sees_proximity_to_d_good_directly():
     shifted = batch._replace(observations=batch.observations + 1.0, next_observations=batch.next_observations + 1.0)
     assert not torch.allclose(agent._allocator_weights(batch), agent._allocator_weights(shifted))
     with pytest.raises(ValueError, match="region"):
-        _progress_agent(config)
+        _progress_agent(config).update(_stacked(batch), batch)
+    torch.save(agent.checkpoint(), tmp_path / "step.pt")
+    loaded = RLPDAgent.from_checkpoint(str(tmp_path / "step.pt"), torch.device("cpu"))
+    torch.testing.assert_close(loaded.allocator[-1].weight, agent.allocator[-1].weight)
     # Human actions only (no robot candidates) works too.
     human_only = RLPDAgent(5, 2, dataclasses.replace(config, bc_progress=False), torch.device("cpu"),
                            closeness=_closeness, good_closeness=_good_closeness, region=_region)
     assert torch.isfinite(human_only._update_allocator_outcome(batch)["allocator_loss"])
 
 
+def test_progress_input_gives_closeness_changes_without_robot_candidates():
+    # Catches the closeness-change inputs missing without bc_progress (moving
+    # where the human's move led would not change the weights), robot moves
+    # becoming BC candidates, or the option training without the closeness
+    # functions it needs.
+    config = dataclasses.replace(SMALL_META_PROGRESS, bc_progress=False, allocator_progress_input=True)
+    agent = _progress_agent(config)
+    batch = _progress_batch()
+    torch.testing.assert_close(agent.bc_weights(batch), batch.interventions, rtol=1e-5, atol=1e-6)
+    with torch.no_grad():
+        agent.allocator[-1].weight.normal_(0.0, 1.0)
+    moved = batch._replace(next_observations=batch.next_observations + 1.0)
+    assert not torch.allclose(agent._allocator_weights(batch), agent._allocator_weights(moved))
+    with pytest.raises(ValueError, match="closeness"):
+        RLPDAgent(5, 2, config, torch.device("cpu")).update(_stacked(batch), batch)
+    with pytest.raises(ValueError, match="bc_progress"):
+        _progress_agent(dataclasses.replace(config, bc_progress=True))
+
+
 def _stacked(batch, copies=2):
     return Batch(*(field[None].expand(copies, *field.shape) for field in batch))
+
+
+# Second-critic shaping whose allocator also gets the outcome, D_good and
+# closeness-change inputs, on human actions only.
+SHAPING_ALL_INPUTS = dataclasses.replace(
+    SMALL_META_PROGRESS, bc_progress=False, meta_shaping=True, task_critic_num_qs=2, sil="inputs",
+    allocator_dgood_input=True, allocator_progress_input=True,
+)
+
+
+def _shaping_agent(config, device=torch.device("cpu")):
+    # _closeness stands in for PHASE's potential too: both are in (0, 1].
+    return RLPDAgent(5, 2, config, device, potential=_closeness, closeness=_closeness,
+                     good_closeness=_good_closeness, region=_region)
+
+
+def test_return_gaps_use_the_task_critic_under_learned_shaping():
+    # Catches the gap input comparing the task-only return with the shaped
+    # critic, whose values learned shaping shifts by c(s) Phi(s): inflating
+    # that critic must leave the gaps alone, and raising the task critic's
+    # values must lower them by as much.
+    agent = _shaping_agent(SHAPING_ALL_INPUTS)
+    batch = _sil_batch()
+    before = agent._sil_gaps(batch)
+    with torch.no_grad():
+        for member in agent.critic.critics:
+            member[-1].bias.add_(100.0)
+    torch.testing.assert_close(agent._sil_gaps(batch), before, equal_nan=True)
+    with torch.no_grad():
+        for member in agent.task_critic.critics:
+            member[-1].bias.add_(1.0)
+    torch.testing.assert_close(agent._sil_gaps(batch), before - 1.0, equal_nan=True)
+
+
+def test_learned_shaping_with_all_allocator_inputs_updates():
+    # Catches the combination (shaping network, task critic, and the return,
+    # D_good and closeness-change inputs) failing to build or train: a wrong
+    # allocator width, or an input missing on the meta step.
+    agent = _shaping_agent(SHAPING_ALL_INPUTS)
+    batch = _sil_batch()
+    info = agent.update(_stacked(batch), batch)
+    assert {"meta_objective", "shaping_scale_mean"} <= set(info)
+    assert all(torch.isfinite(v) for v in info.values())
 
 
 def test_actor_terms_weigh_states_and_ignore_empty_human_slots():
@@ -433,8 +499,9 @@ def test_progress_updates_need_closeness_and_run(config):
                dataclasses.replace(SMALL_META_PROGRESS, sil="all", bc_normalize_weights=True),
                dataclasses.replace(SMALL_META_PROGRESS, sil="inputs", bc_normalize_weights=True, meta_grade_lcb=1.0,
                                    **GREEDY_FREE),
-               dataclasses.replace(OUTCOME, allocator_dgood_input=True)],
-    ids=["human_states", "idm", "progress", "meta_progress", "sil_budget", "robust_objective", "outcome_dgood"],
+               dataclasses.replace(OUTCOME, allocator_dgood_input=True), SHAPING_ALL_INPUTS],
+    ids=["human_states", "idm", "progress", "meta_progress", "sil_budget", "robust_objective", "outcome_dgood",
+         "shaping_all_inputs"],
 )
 def test_new_update_paths_replay_in_a_cuda_graph(config):
     # Catches the human-state actor or the inverse-dynamics update failing to
@@ -449,10 +516,13 @@ def test_new_update_paths_replay_in_a_cuda_graph(config):
         online.add(rng.normal(size=5), rng.uniform(-1, 1, 2), 0.0, 1.0, rng.normal(size=5), intervention=i % 2 == 0)
     if config.sil != "off":
         online.set_returns(list(range(48)), rng.normal(size=48))
-    closeness = _closeness if (config.bc_weighting == "progress" or config.bc_progress) else None
+    gains = config.bc_weighting == "progress" or config.bc_progress or config.allocator_progress_input
+    closeness = _closeness if gains or config.allocator_dgood_input else None
     good = _good_closeness if closeness is not None else None
     region = _region if config.allocator_dgood_input else None
-    agent = RLPDAgent(5, 2, config, device, closeness=closeness, good_closeness=good, region=region)
+    potential = _closeness if config.meta_shaping else None
+    agent = RLPDAgent(5, 2, config, device, closeness=closeness, good_closeness=good, region=region,
+                      potential=potential)
 
     def step():
         rows = online.split(online.sample_rows((16,)))
