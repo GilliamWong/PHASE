@@ -144,6 +144,21 @@ class AgentConfig:
     # credit for making it longer. meta_grade_lcb: grade by the critics'
     # mean minus this many standard deviations, so the allocator cannot
     # exploit optimistic errors.
+    # How the meta allocator is trained. "meta": the meta-gradient objective
+    # above. "outcome": no virtual steps; the allocator regresses (in log
+    # space) each candidate row's weight on exp(gap / beta), clipped to
+    # [1 / bc_weight_max, bc_weight_max], where gap is the row's collected
+    # return minus the critic's value of its state V(s) (the return its policy
+    # would get), or, while the episode is still running, the critic's
+    # estimate Q(s, a) - V(s) instead; the allocator's "return known" input
+    # tells the two apart. beta is outcome_beta times the spread of the gaps
+    # in the batch. Needs sil != "off" (returns tracked, outcome inputs).
+    allocator_objective: str = "meta"
+    outcome_beta: float = 1.0
+    # Give the allocator the state's proximity to D_good directly: its
+    # closeness and its distance (in epsilons, capped at 10), not only the
+    # change in closeness over the move. Needs the agent built with a region.
+    allocator_dgood_input: bool = False
     meta_unroll_steps: int = 1
     meta_inner_rl: bool = False
     meta_direction_only: bool = False
@@ -472,6 +487,14 @@ class RLPDAgent(nn.Module):
                                  "bc_weighting='meta' without meta_shaping")
             if config.meta_unroll_steps < 1 or config.meta_grade_lcb < 0:
                 raise ValueError("need meta_unroll_steps >= 1 and meta_grade_lcb >= 0")
+        if config.allocator_objective not in ("meta", "outcome"):
+            raise ValueError(f"unknown allocator_objective {config.allocator_objective!r}; use 'meta' or 'outcome'")
+        if config.allocator_objective == "outcome" and (
+            config.bc_weighting != "meta" or config.meta_shaping or config.sil == "off"
+        ):
+            raise ValueError("allocator_objective='outcome' needs bc_weighting='meta', no meta_shaping, and sil != 'off'")
+        if config.allocator_dgood_input and not config.bc_progress:
+            raise ValueError("allocator_dgood_input needs bc_progress (PHASE's D_good)")
         if config.sil not in ("off", "robot", "all", "inputs"):
             raise ValueError(f"unknown sil {config.sil!r}; use 'off', 'robot', 'all' or 'inputs'")
         if config.sil != "off" and not (config.bc_weighting == "meta" and config.bc_progress):
@@ -501,6 +524,8 @@ class RLPDAgent(nn.Module):
         self.shaping = shaping
         self.potential = potential
         self.region = region
+        if config.allocator_dgood_input and (region is None or good_closeness is None):
+            raise ValueError("allocator_dgood_input needs the agent built with a region and good_closeness")
         # For progress self-imitation: closeness to the shaping support, and
         # how many leading rows of the actor's minibatch are demos (not the
         # robot's own transitions).
@@ -544,7 +569,7 @@ class RLPDAgent(nn.Module):
             # With bc_progress: whether the row is human, and its changes in
             # closeness to the human-visited states and to D_good.
             width = (obs_dim + action_dim + 2 + (2 if hinted else 0) + (3 if config.bc_progress else 0)
-                     + (3 if config.sil != "off" else 0))
+                     + (3 if config.sil != "off" else 0) + (2 if config.allocator_dgood_input else 0))
             # Weight bc_weight_max * sigmoid(z): start at exactly 1 everywhere.
             self.allocator = _meta_network(
                 width, config.meta_hidden_dims,
@@ -671,7 +696,9 @@ class RLPDAgent(nn.Module):
             minibatch = Batch(*(field[i] for field in batch))
             critic_info = self._update_critic(minibatch)
         meta_info = {}
-        if self.allocator is not None:
+        if self.allocator is not None and self.config.allocator_objective == "outcome":
+            meta_info = self._update_allocator_outcome(bc_batch)
+        elif self.allocator is not None:
             # Held-out states: the first minibatch, when there are several.
             meta_info = self._update_meta(minibatch, bc_batch, batch.observations[0])
         idm_info = self._update_idm(idm_batch) if self.idm is not None else {}
@@ -955,6 +982,10 @@ class RLPDAgent(nn.Module):
             human_gain, good_gain = self._progress_gains(bc_batch)
             # Human (1) or the robot's own (0), and where the row's move led.
             inputs += [bc_batch.interventions[:, None], human_gain[:, None], good_gain[:, None]]
+        if self.config.allocator_dgood_input:
+            # How close the state already is to D_good (not only the change).
+            inputs += [self.good_closeness(bc_batch.observations)[:, None],
+                       (self.region(bc_batch.observations).clamp(max=10.0) / 10.0)[:, None]]
         if self.config.sil != "off":
             # The return the row actually led to, how much better than the
             # critic expected that was, and whether it is known yet (0s if not).
@@ -1031,6 +1062,46 @@ class RLPDAgent(nn.Module):
         self.allocator_optimizer.step()
         critic.requires_grad_(True)
         return {"meta_objective": objective.detach(), **info}
+
+    def _outcome_targets(self, bc_batch: Batch) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Each row's target log-weight, whether its return is known, and its
+        gap (see AgentConfig.allocator_objective); no gradient."""
+        config = self.config
+        with torch.no_grad():
+            observations = bc_batch.observations
+            critic = self._critics()[-1]
+            value = critic(observations, self.actor.mode(observations)).mean(dim=0)
+            estimate = critic(observations, bc_batch.actions).mean(dim=0) - value
+            known = ~torch.isnan(bc_batch.returns)
+            gap = torch.where(known, torch.nan_to_num(bc_batch.returns) - value, estimate)
+            eligible = self._eligible(bc_batch)
+            count = eligible.sum().clamp(min=1)
+            mean = (eligible * gap).sum() / count
+            spread = torch.sqrt((eligible * (gap - mean) ** 2).sum() / count).clamp(min=1e-3)
+            limit = math.log(config.bc_weight_max)
+            floor = math.log(max(config.bc_weight_min, 1.0 / config.bc_weight_max))
+            target = (gap / (config.outcome_beta * spread)).clamp(-limit, limit).clamp(min=floor)
+            return target, known, gap
+
+    def _update_allocator_outcome(self, bc_batch: Batch) -> Dict[str, torch.Tensor]:
+        """One regression step of the allocator's log-weights onto the outcome
+        targets, over the candidate rows (no virtual steps)."""
+        target, known, gap = self._outcome_targets(bc_batch)
+        eligible = self._eligible(bc_batch)
+        log_weights = torch.log(self._allocator_weights(bc_batch).clamp(min=1e-6))
+        loss = (eligible * (log_weights - target) ** 2).sum() / eligible.sum().clamp(min=1)
+        meta_params = [p for group in self.allocator_optimizer.param_groups for p in group["params"]]
+        self.allocator_optimizer.zero_grad(set_to_none=False)
+        loss.backward(inputs=meta_params)
+        self.allocator_optimizer.step()
+        self.meta_updates += 1
+        count = eligible.sum().clamp(min=1)
+        return {
+            "allocator_loss": loss.detach(),
+            "outcome_known_fraction": (eligible * known.float()).sum() / count,
+            "outcome_gap_mean": (eligible * gap).sum() / count,
+            "outcome_target_weight_mean": (eligible * target.exp()).sum() / count,
+        }
 
     def _virtual_q(self, critic, actor_params: Dict[str, torch.Tensor], observations: torch.Tensor) -> torch.Tensor:
         """The actor's Q term, scaled like in its loss, for a virtual actor:

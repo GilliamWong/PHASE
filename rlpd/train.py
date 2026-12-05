@@ -311,7 +311,7 @@ def main():
     # The loop below runs max_steps + 1 steps, so every transition fits.
     # Self-imitation needs each row's collected return (filled in when its
     # episode ends); the demo buffer then gets the same row width.
-    track_returns = agent_config.sil != "off"
+    track_returns = agent_config.sil != "off" or agent_config.allocator_objective == "outcome"
     online = TransitionBuffer(obs_dim, action_dim, config.max_steps + 1, device, with_returns=track_returns)
     episode_rows, episode_rewards, episode_masks = [], [], []
 
@@ -378,8 +378,11 @@ def main():
         agent = RLPDAgent(obs_dim, action_dim, agent_config, device, potential=phase.potential, region=region,
                           **closeness)
     else:
+        # The allocator's direct D_good input uses PHASE's distance to D_good.
+        region = phase.good_distance if agent_config.allocator_dgood_input else None
         agent = RLPDAgent(
-            obs_dim, action_dim, agent_config, device, shaping=phase.shaping if phase else None, **closeness
+            obs_dim, action_dim, agent_config, device, shaping=phase.shaping if phase else None, region=region,
+            **closeness
         )
     # Q-OIL's D_int: the intervention transitions, sampled for the BC term.
     # PHASE and advantage-weighted BC instead clone rows of the actor's own

@@ -1,6 +1,7 @@
 """Tests of the two ways to use human states without trusting human actions:
 the actor's Q objective on human states, and inverse-dynamics BC."""
 import dataclasses
+import math
 
 import numpy as np
 import pytest
@@ -207,6 +208,59 @@ def test_checkpoint_restores_the_allocator_state_for_resuming():
     assert int(from_old.meta_updates) == 7
 
 
+OUTCOME = dataclasses.replace(SMALL_META_PROGRESS, sil="inputs", allocator_objective="outcome")
+
+
+def _region(observations):
+    """A stand-in for the distance to D_good, in epsilons."""
+    return (observations - 2.0).norm(dim=-1)
+
+
+def test_outcome_targets_follow_the_real_return_and_flag_unknown_ones():
+    # Catches the target ignoring the collected return (a row that beat the
+    # critic must get a higher target than one that fell short), unknown
+    # returns leaking NaN, or the flag not marking them.
+    agent = _progress_agent(dataclasses.replace(OUTCOME, progress_target="any"))
+    batch = _sil_batch()
+    target, known, gap = agent._outcome_targets(batch)
+    assert torch.isfinite(target).all() and torch.isfinite(gap).all()
+    assert known.tolist() == [True, True, True, True, True, False]
+    assert target[1] > target[2] and target[3] > target[4]
+    assert (target <= math.log(agent.config.bc_weight_max) + 1e-6).all()
+
+
+def test_outcome_allocator_learns_to_weight_rows_that_beat_the_critic():
+    # Catches the regression not training the allocator, or training it
+    # toward the wrong rows: after some steps, rows whose returns beat the
+    # critic must get more BC weight than rows that fell short.
+    torch.manual_seed(0)
+    agent = _progress_agent(dataclasses.replace(OUTCOME, progress_target="any", meta_lr=1e-2))
+    batch = _sil_batch()
+    for _ in range(200):
+        info = agent._update_allocator_outcome(batch)
+    weights = agent.bc_weights(batch)
+    assert weights[1] > 2 * weights[2] and weights[3] > 2 * weights[4]
+    assert torch.isfinite(info["allocator_loss"])
+    with pytest.raises(ValueError, match="outcome"):
+        _progress_agent(dataclasses.replace(SMALL_META_PROGRESS, allocator_objective="outcome"))
+
+
+def test_allocator_sees_proximity_to_d_good_directly():
+    # Catches the D_good inputs missing (moving states nearer D_good would
+    # not change the allocator's weights) or the option allowed without a
+    # distance to D_good to compute them from.
+    config = dataclasses.replace(OUTCOME, allocator_dgood_input=True)
+    agent = RLPDAgent(5, 2, config, torch.device("cpu"), closeness=_closeness, good_closeness=_good_closeness,
+                      demo_rows=1, region=_region)
+    with torch.no_grad():
+        agent.allocator[-1].weight.normal_(0.0, 1.0)
+    batch = _sil_batch()
+    shifted = batch._replace(observations=batch.observations + 1.0, next_observations=batch.next_observations + 1.0)
+    assert not torch.allclose(agent._allocator_weights(batch), agent._allocator_weights(shifted))
+    with pytest.raises(ValueError, match="region"):
+        _progress_agent(config)
+
+
 def _stacked(batch, copies=2):
     return Batch(*(field[None].expand(copies, *field.shape) for field in batch))
 
@@ -364,8 +418,9 @@ def test_progress_updates_need_closeness_and_run(config):
     "config", [SMALL_HSTATE, SMALL_IDM, SMALL_PROGRESS, SMALL_META_PROGRESS,
                dataclasses.replace(SMALL_META_PROGRESS, sil="all", bc_normalize_weights=True),
                dataclasses.replace(SMALL_META_PROGRESS, sil="inputs", bc_normalize_weights=True, meta_grade_lcb=1.0,
-                                   **GREEDY_FREE)],
-    ids=["human_states", "idm", "progress", "meta_progress", "sil_budget", "robust_objective"],
+                                   **GREEDY_FREE),
+               dataclasses.replace(OUTCOME, allocator_dgood_input=True)],
+    ids=["human_states", "idm", "progress", "meta_progress", "sil_budget", "robust_objective", "outcome_dgood"],
 )
 def test_new_update_paths_replay_in_a_cuda_graph(config):
     # Catches the human-state actor or the inverse-dynamics update failing to
@@ -382,7 +437,8 @@ def test_new_update_paths_replay_in_a_cuda_graph(config):
         online.set_returns(list(range(48)), rng.normal(size=48))
     closeness = _closeness if (config.bc_weighting == "progress" or config.bc_progress) else None
     good = _good_closeness if closeness is not None else None
-    agent = RLPDAgent(5, 2, config, device, closeness=closeness, good_closeness=good)
+    region = _region if config.allocator_dgood_input else None
+    agent = RLPDAgent(5, 2, config, device, closeness=closeness, good_closeness=good, region=region)
 
     def step():
         rows = online.split(online.sample_rows((16,)))
