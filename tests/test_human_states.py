@@ -121,6 +121,16 @@ def test_sil_clones_only_moves_that_beat_the_critic(mode, expected):
         _progress_agent(dataclasses.replace(SMALL_PROGRESS, sil=mode))
 
 
+def test_outcome_inputs_work_on_human_actions_only():
+    # Catches the return inputs or the outcome allocator requiring robot
+    # candidates: with bc_progress off, only human actions are cloned.
+    config = dataclasses.replace(SMALL_META_PROGRESS, bc_progress=False, sil="inputs", allocator_objective="outcome")
+    agent = RLPDAgent(5, 2, config, torch.device("cpu"))
+    batch = _sil_batch()
+    torch.testing.assert_close(agent.bc_weights(batch), torch.tensor([0.0, 0.0, 0.0, 1.0, 1.0, 0.0]), rtol=1e-5, atol=1e-6)
+    assert torch.isfinite(agent._update_allocator_outcome(batch)["allocator_loss"])
+
+
 def test_allocator_sees_the_collected_return_and_its_gap():
     # Catches the outcome inputs missing (the allocator could not tell rows
     # that turned out well from ones that did not) or NaN leaking into them.

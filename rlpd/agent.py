@@ -497,8 +497,10 @@ class RLPDAgent(nn.Module):
             raise ValueError("allocator_dgood_input needs bc_progress (PHASE's D_good)")
         if config.sil not in ("off", "robot", "all", "inputs"):
             raise ValueError(f"unknown sil {config.sil!r}; use 'off', 'robot', 'all' or 'inputs'")
-        if config.sil != "off" and not (config.bc_weighting == "meta" and config.bc_progress):
-            raise ValueError("sil needs bc_weighting='meta' and bc_progress (it decides which robot moves are candidates)")
+        if config.sil != "off" and config.bc_weighting != "meta":
+            raise ValueError("sil needs bc_weighting='meta'")
+        if config.sil == "robot" and not config.bc_progress:
+            raise ValueError("sil='robot' needs bc_progress (it decides which robot moves are candidates)")
         if config.progress_target not in ("human", "good", "either", "any"):
             raise ValueError(
                 f"unknown progress_target {config.progress_target!r}; use 'human', 'good', 'either' or 'any'"
