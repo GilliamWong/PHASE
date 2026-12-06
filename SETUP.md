@@ -252,6 +252,14 @@ python -m rlpd.train --dataset=lift/ph --num_demos=20 --utd_ratio=10     --init_
   one side of epsilon count as the side before it, so brief touches of
   D_good, or brief excursions from it, do not switch the labels (1, the
   default, is off). The takeover state is never a center.
+  - Oracle controls, which use ground truth a real system would not have, to
+    measure what choosing what to clone could gain at best. They only remove
+    BC labels the rule gave (typically from `--label_rule=all`):
+    `--oracle_correctors I ...` clones only the actions of those correctors
+    (indices into `--corrector`), i.e. chooses whose takeovers to copy;
+    `--oracle_advantage` clones only the human actions that the reference
+    critic (`--progress_reference`) values above the learner's own mean
+    action in that state, i.e. chooses which steps to copy.
 - BC (`--bc_weight`, `--bc_loss`; the write-up's form is `mse`) runs on the
   BC-labeled rows of the actor's own minibatch and is averaged over the whole
   minibatch, so its effective weight is λ times the labeled share

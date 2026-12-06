@@ -78,6 +78,18 @@ def critic_value(agent: RLPDAgent) -> Callable[[np.ndarray], float]:
     return value
 
 
+def critic_q(agent: RLPDAgent) -> Callable[[np.ndarray, np.ndarray], float]:
+    """Q(s, a) as the agent's ensemble-mean Q, for an action in [-1, 1]."""
+
+    @torch.no_grad()
+    def q(observation: np.ndarray, action: np.ndarray) -> float:
+        obs = torch.as_tensor(observation, dtype=torch.float32, device=agent.device)[None]
+        act = torch.as_tensor(action, dtype=torch.float32, device=agent.device)[None]
+        return agent.critic(obs, act).mean().item()
+
+    return q
+
+
 class SyntheticHuman:
     """Call reset() at the start of every episode and act() at every step."""
 

@@ -154,6 +154,24 @@ def test_all_rule_clones_and_shapes_everything_regardless_of_d_good(xs):
     np.testing.assert_allclose(np.asarray(xs)[label.centers], xs[1:])
 
 
+@pytest.mark.parametrize("rule, expected", [("all", [False, True, False, True]),
+                                            ("first_return", [False, True, False, False])])
+def test_oracle_mask_only_removes_bc_labels(rule, expected):
+    # Catches the oracle controls cloning an action the rule did not label
+    # (first_return clones only the two actions before the return to D_good),
+    # leaving a masked action cloned, changing the shaping centers, or a
+    # misaligned mask being accepted.
+    xs = [5.0, 3.0, 0.95, 2.0, 0.5]
+    mask = np.array([False, True, False, True])
+    masked, plain = _phase(label_rule=rule), _phase(label_rule=rule)
+    label, unmasked = masked.label(_lift_observations(xs), mask), plain.label(_lift_observations(xs))
+    assert label.bc.tolist() == expected
+    np.testing.assert_array_equal(label.centers, unmasked.centers)
+    assert label.case == unmasked.case
+    with pytest.raises(ValueError, match="cloneable"):
+        masked.label(_lift_observations(xs), mask[:3])
+
+
 def test_random_rule_matches_its_bc_fraction_and_shapes_the_rest():
     # Catches the matched-amount control cloning the wrong share, or shaping
     # states whose actions it also cloned.

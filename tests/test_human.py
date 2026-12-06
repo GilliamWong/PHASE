@@ -1,6 +1,7 @@
 """Checks the synthetic human's gate and takeover lengths."""
 
 import numpy as np
+import pytest
 
 from rlpd.human import HumanConfig, SyntheticHuman, keyboard_action
 
@@ -19,6 +20,24 @@ def _human(correctors=None, **overrides):
     return SyntheticHuman(
         config, correctors or [FixedCorrector()], np.random.default_rng(0), lambda o: o[0]
     )
+
+
+def test_critic_q_is_the_ensemble_mean_for_the_given_action():
+    # Catches the oracle's judge scoring the agent's own action instead of
+    # the one it is given (it must tell two actions in one state apart).
+    import torch
+
+    from rlpd.agent import AgentConfig, RLPDAgent
+    from rlpd.human import critic_q
+
+    agent = RLPDAgent(5, 2, AgentConfig(hidden_dims=(32, 32), num_qs=4, num_min_qs=2), torch.device("cpu"))
+    observation, actions = np.linspace(-1, 1, 5), [np.array([0.9, -0.9]), np.array([-0.9, 0.9])]
+    q = critic_q(agent)
+    for action in actions:
+        expected = agent.critic(torch.tensor(observation, dtype=torch.float32)[None],
+                                torch.tensor(action, dtype=torch.float32)[None]).mean().item()
+        assert q(observation, action) == pytest.approx(expected, rel=1e-6)
+    assert q(observation, actions[0]) != q(observation, actions[1])
 
 
 def test_progress_gate_fires_when_value_falls_over_the_window():

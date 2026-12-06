@@ -29,7 +29,7 @@ from torch.utils.tensorboard import SummaryWriter
 from rlpd.agent import AgentConfig, RLPDAgent, capture_cuda_graph
 from rlpd.data import Batch, TransitionBuffer, discounted_returns, load_demo_buffer, sample_mixed
 from rlpd.env import DEFAULT_HORIZON, RobomimicEnv, download_dataset, read_env_args, seed_env
-from rlpd.human import HumanConfig, SyntheticHuman, critic_value
+from rlpd.human import HumanConfig, SyntheticHuman, critic_q, critic_value
 from rlpd.operator import load_corrector
 from rlpd.phase import Phase, PhaseConfig
 
@@ -250,6 +250,19 @@ def main():
         # there is nothing to shape, and another --shaping_scale would
         # silently rescale its range and starting value.
         raise ValueError("--meta_shaping needs --phase and --shaping_scale=1")
+    oracle = bool(phase_config.oracle_correctors) or phase_config.oracle_advantage
+    if oracle:
+        # They remove BC labels, so without label-driven BC they would silently do nothing.
+        if not phase_config.phase or not (
+            agent_config.bc_weighting == "label" or agent_config.bc_eligibility == "labels"
+        ):
+            raise ValueError("--oracle_correctors and --oracle_advantage filter PHASE's BC labels: they need "
+                             "--phase and BC that follows the labels (--bc_weighting=label or --bc_eligibility=labels)")
+        if any(not 0 <= i < len(human_config.corrector) for i in phase_config.oracle_correctors):
+            raise ValueError(f"--oracle_correctors {phase_config.oracle_correctors} index past the "
+                             f"{len(human_config.corrector)} correctors")
+        if phase_config.oracle_advantage and not human_config.progress_reference:
+            raise ValueError("--oracle_advantage needs --progress_reference (the critic that judges the actions)")
     if phase_config.phase and (config.offline_ratio == 0 or config.demos_as_interventions):
         # PHASE's feature scales, epsilon and D_good start from the demos,
         # which it uses as RLPD does: in the batches, not cloned.
@@ -315,16 +328,19 @@ def main():
     online = TransitionBuffer(obs_dim, action_dim, config.max_steps + 1, device, with_returns=track_returns)
     episode_rows, episode_rewards, episode_masks = [], [], []
 
-    human = None
+    human = reference_q = None
     if human_config.corrector:
         correctors = [load_corrector(path, device) for path in human_config.corrector]
         for path, corrector in zip(human_config.corrector, correctors):
             if (corrector.obs_dim, corrector.action_dim) != (obs_dim, action_dim):
                 raise ValueError(f"{path} was trained on a different task")
         value = None
-        if human_config.gate == "progress":
+        if human_config.gate == "progress" or phase_config.oracle_advantage:
             reference = RLPDAgent.from_checkpoint(human_config.progress_reference, device)
-            value = critic_value(reference)
+            if human_config.gate == "progress":
+                value = critic_value(reference)
+            if phase_config.oracle_advantage:
+                reference_q = critic_q(reference)
         human = SyntheticHuman(human_config, correctors, np.random.default_rng(config.seed), value)
         human.reset()
     demos_per_minibatch = int(config.batch_size * config.offline_ratio)
@@ -485,6 +501,9 @@ def main():
     # PHASE's bookkeeping. An intervention is a maximal run of human-controlled
     # steps; its states s_0..s_K and buffer rows are kept until it ends.
     intervention_states, intervention_rows = [], []
+    # With an oracle control: for each of its human actions, whether the
+    # oracle lets BC use it (decided when the action is taken).
+    intervention_cloneable = []
     # Robot-controlled states this episode since the last intervention: they
     # join D_good if the episode succeeds.
     robot_states = []
@@ -492,7 +511,8 @@ def main():
     cases = ("on_route", "split", "no_return")
 
     def finish_intervention(step: int):
-        label = phase.label(np.stack(intervention_states))
+        label = phase.label(np.stack(intervention_states), np.array(intervention_cloneable) if oracle else None)
+        intervention_cloneable.clear()
         online.set_bc([row for row, cloned in zip(intervention_rows, label.bc) if cloned])
         num_actions = len(intervention_rows)
         label_counts[label.case] += 1
@@ -545,6 +565,15 @@ def main():
         intervened = human_action is not None
         if intervened:
             action = human_action
+            if oracle:
+                cloneable = (
+                    not phase_config.oracle_correctors or human.active_corrector in phase_config.oracle_correctors
+                )
+                if cloneable and phase_config.oracle_advantage:
+                    # Against the learner as it is at this step.
+                    own_action = agent.act(observation, deterministic=True)
+                    cloneable = reference_q(observation, action) > reference_q(observation, own_action)
+                intervention_cloneable.append(cloneable)
         elif i < config.start_training:
             action = env.action_space.sample()
         else:

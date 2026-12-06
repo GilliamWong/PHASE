@@ -9,7 +9,7 @@ features, each divided by its standard deviation over the demo states.
 """
 
 from dataclasses import dataclass
-from typing import Callable, Dict, NamedTuple, Optional
+from typing import Callable, Dict, NamedTuple, Optional, Tuple
 
 import numpy as np
 import torch
@@ -76,6 +76,17 @@ class PhaseConfig:
     # among all intervention states, and the rule's labels are only an input
     # to its BC weights, so neither side of the split is imposed.
     shape_all_interventions: bool = False
+    # Oracle controls: they use ground truth a real system would not have, to
+    # measure how much choosing what to clone could gain at best. Both only
+    # remove BC labels the rule gave (shaping centers are unaffected); with
+    # both, an action must pass both.
+    # oracle_correctors: only actions by these correctors (indices into
+    # --corrector) are cloned; empty is off. Chooses whose takeovers to copy.
+    # oracle_advantage: only human actions that the reference critic
+    # (--progress_reference, a well-trained agent) values above the learner's
+    # own mean action in that state are cloned. Chooses which steps to copy.
+    oracle_correctors: Tuple[int, ...] = ()
+    oracle_advantage: bool = False
 
 
 def lift_features(observations: torch.Tensor) -> torch.Tensor:
@@ -299,11 +310,16 @@ class Phase:
         if len(observations):
             self.good.add(self.features(self._to_device(observations)))
 
-    def label(self, states: np.ndarray) -> Label:
+    def label(self, states: np.ndarray, cloneable: Optional[np.ndarray] = None) -> Label:
         """Labels an intervention from its states s_0..s_K (takeover to
         handback, K + 1 rows) and adds its shaping centers to the support.
-        The takeover state is never a center."""
+        The takeover state is never a center. cloneable, if given, is a (K,)
+        bool array from the oracle controls (see PhaseConfig): actions it
+        marks False are never cloned, whatever the rule says."""
         num_actions = len(states) - 1
+        if cloneable is not None and len(cloneable) != num_actions:
+            # A misaligned mask would silently filter the wrong actions.
+            raise ValueError(f"cloneable has {len(cloneable)} entries for {num_actions} actions")
         features = self.features(self._to_device(states))
         near = (self.good.min_distance(features) < self.epsilon).cpu().numpy()
         near = _absorb_short_runs(near, self.config.hysteresis_steps)
@@ -326,6 +342,8 @@ class Phase:
             bc, centers = steps[:num_actions] < switch, steps[switch:]
         else:
             bc, centers = np.ones(num_actions, bool), steps[:0]
+        if cloneable is not None:
+            bc = bc & np.asarray(cloneable, dtype=bool)
         if self.config.shape_all_interventions:
             centers = steps[1:]
         if len(centers):
