@@ -315,6 +315,29 @@ mean action on held-out states (the first critic minibatch); logged as
 targets, it cannot raise that value by changing them; it learns which human
 actions are worth imitating for the critic's judgment of the policy.
 
+`--allocator_inputs=takeover` (with `--bc_weighting=meta`) makes the allocator
+judge whole takeovers instead of single steps. A takeover is a maximal run of
+human-controlled steps; the allocator then sees only its first state, its
+handback state and the log of its length, nothing about the single row and
+nothing from the critic, so every action of a takeover gets the same weight
+and the meta-gradient pools over them. Rows of a takeover still in progress
+are not cloned until it ends. The buffer stores each takeover's two states
+and length on its rows.
+
+`--bc_weighting=takeover_outcome` weighs human actions with no critic and no
+learned allocator, by how their takeover turned out. Each action's weight is
+exp(score / `--outcome_beta`), clipped to [1 / `--bc_weight_max`,
+`--bc_weight_max`], where the score sums the z-scores, among the batch's
+human actions whose episode has ended, of the signals in
+`--takeover_outcome_signals` (default both): `success`, whether the episode
+went on to succeed, and `progress`, how much nearer to D_good the takeover's
+handback state is than its first state (needs `--phase`, e.g. with
+`--label_rule=all --shaping_scale=0`). Actions whose episode is still running
+weigh 1. With `--bc_normalize_weights` the weights average 1, so the rule only
+moves a fixed cloning budget toward the takeovers that turned out well.
+Logged as `training/takeover_scored_fraction` and
+`training/takeover_success_fraction`.
+
 `--task_critic_num_qs N` (with meta weighting) trains a second, small critic
 ensemble of N members on the task reward only, with its own target network,
 and grades the meta step with it instead of the shaped critic. Learned shaping

@@ -322,10 +322,21 @@ def main():
     obs_dim = env.observation_space.shape[0]
     action_dim = env.action_space.shape[0]
     # The loop below runs max_steps + 1 steps, so every transition fits.
-    # Self-imitation needs each row's collected return (filled in when its
-    # episode ends); the demo buffer then gets the same row width.
-    track_returns = agent_config.sil != "off" or agent_config.allocator_objective == "outcome"
-    online = TransitionBuffer(obs_dim, action_dim, config.max_steps + 1, device, with_returns=track_returns)
+    # Takeover-level weighting needs each human row's takeover (its first and
+    # handback states and its length, filled in when it ends).
+    outcome_rule = agent_config.bc_weighting == "takeover_outcome"
+    track_takeovers = agent_config.allocator_inputs == "takeover" or (
+        outcome_rule and "progress" in agent_config.takeover_outcome_signals
+    )
+    # Self-imitation and the outcome rule need each row's collected return
+    # (filled in when its episode ends); the takeover columns follow the
+    # return column. The demo buffer gets the same row width.
+    track_returns = (
+        agent_config.sil != "off" or agent_config.allocator_objective == "outcome" or outcome_rule or track_takeovers
+    )
+    online = TransitionBuffer(
+        obs_dim, action_dim, config.max_steps + 1, device, with_returns=track_returns, with_takeovers=track_takeovers
+    )
     episode_rows, episode_rewards, episode_masks = [], [], []
 
     human = reference_q = None
@@ -353,6 +364,7 @@ def main():
         demos = load_demo_buffer(
             dataset_path, config.success_reward, device, config.num_demos,
             as_interventions=config.demos_as_interventions, with_returns=track_returns,
+            with_takeovers=track_takeovers,
         )
     phase = None
     if phase_config.phase:
@@ -394,7 +406,14 @@ def main():
     )
     # PHASE's distance to D_good: for the shaping bands and for the
     # allocator's direct D_good input.
-    region = phase.good_distance if agent_config.shaping_scale_bins or agent_config.allocator_dgood_input else None
+    outcome_progress = outcome_rule and "progress" in agent_config.takeover_outcome_signals
+    if outcome_progress and not phase_config.phase:
+        raise ValueError("--bc_weighting=takeover_outcome's progress signal needs --phase (it measures the "
+                         "distance to PHASE's D_good)")
+    region = (
+        phase.good_distance
+        if agent_config.shaping_scale_bins or agent_config.allocator_dgood_input or outcome_progress else None
+    )
     if agent_config.meta_shaping:
         # The agent forms F from PHASE's potential and its learned scale.
         agent = RLPDAgent(obs_dim, action_dim, agent_config, device, potential=phase.potential, region=region,
@@ -407,7 +426,7 @@ def main():
     # Q-OIL's D_int: the intervention transitions, sampled for the BC term.
     # PHASE and advantage-weighted BC instead clone rows of the actor's own
     # minibatch: PHASE's labeled ones, or every intervention, weighted.
-    weighs_by_advantage = agent_config.bc_weighting in ("advantage", "meta", "progress")
+    weighs_by_advantage = agent_config.bc_weighting in ("advantage", "meta", "progress", "takeover_outcome")
     interventions = None
     if agent_config.bc_weight > 0 and phase is None and not weighs_by_advantage and agent_config.bc_weighting != "idm":
         if config.demos_as_interventions:
@@ -498,8 +517,10 @@ def main():
     # rate and the success rate of the last 20 training episodes.
     progress_stats = {}
     recent_successes = collections.deque(maxlen=20)
-    # PHASE's bookkeeping. An intervention is a maximal run of human-controlled
-    # steps; its states s_0..s_K and buffer rows are kept until it ends.
+    # PHASE's and the takeover columns' bookkeeping. An intervention (or
+    # takeover) is a maximal run of human-controlled steps; its states
+    # s_0..s_K and buffer rows are kept until it ends.
+    tracks_interventions = phase_config.phase or track_takeovers
     intervention_states, intervention_rows = [], []
     # With an oracle control: for each of its human actions, whether the
     # oracle lets BC use it (decided when the action is taken).
@@ -511,6 +532,14 @@ def main():
     cases = ("on_route", "split", "no_return")
 
     def finish_intervention(step: int):
+        if track_takeovers:
+            online.set_takeover(intervention_rows, intervention_states[0], intervention_states[-1])
+        if phase is not None:
+            label_intervention(step)
+        intervention_states.clear()
+        intervention_rows.clear()
+
+    def label_intervention(step: int):
         label = phase.label(np.stack(intervention_states), np.array(intervention_cloneable) if oracle else None)
         intervention_cloneable.clear()
         online.set_bc([row for row, cloned in zip(intervention_rows, label.bc) if cloned])
@@ -532,8 +561,6 @@ def main():
         if label.case == "split":
             metrics["switch_fraction"] = label.switch / num_actions
         log_scalars(writer, "phase", metrics, step)
-        intervention_states.clear()
-        intervention_rows.clear()
 
     first_step = 0
     if resume is not None:
@@ -613,7 +640,7 @@ def main():
             human_states.add(*transition, intervention=True)
         if idm_data is not None:
             idm_data.step(observation, action, next_observation, intervened)
-        if phase is not None:
+        if tracks_interventions:
             if intervened:
                 if not intervention_states:
                     intervention_states.append(observation)
@@ -637,10 +664,10 @@ def main():
                 episode_rows, episode_rewards, episode_masks = [], [], []
             if idm_data is not None:
                 idm_data.end_episode()
-            if phase is not None:
+            if tracks_interventions:
                 if intervention_states:
                     finish_intervention(step)
-                if terminated:
+                if phase is not None and terminated:
                     phase.add_good(np.array(robot_states).reshape(-1, obs_dim))
                 robot_states.clear()
             observation, _ = env.reset()

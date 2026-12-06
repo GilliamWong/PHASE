@@ -108,14 +108,31 @@ class AgentConfig:
     #   --shape_all_interventions, to every human-visited state) by more than
     #   progress_margin, each with weight 1: self-imitation of the moves that
     #   got the robot nearer to where humans went, with no change to the reward.
+    #   "takeover_outcome": no critic and no learned allocator. Every human
+    #   action's weight is exp(score / outcome_beta), clipped to
+    #   [1 / bc_weight_max, bc_weight_max], where score sums, over the signals
+    #   in takeover_outcome_signals, the signal's z-score among the batch's
+    #   human actions whose episode has ended:
+    #   "success": 1 if the episode went on to succeed, else 0 (read from the
+    #     collected return being positive, which holds for the tasks'
+    #     success-only reward);
+    #   "progress": how much nearer to D_good the takeover's handback state is
+    #     than its first state (distances in epsilons, each capped at 10;
+    #     needs the agent built with a region, and a buffer that tracks
+    #     takeovers).
+    #   Both are the same for every action of a takeover, so it is judged as a
+    #   whole. Actions whose episode is still running weigh 1. With
+    #   bc_normalize_weights the rule only moves a fixed cloning budget toward
+    #   the takeovers that turned out well.
     bc_weighting: str = "label"
+    takeover_outcome_signals: Tuple[str, ...] = ("success", "progress")
     bc_temperature: float = 1.0
     bc_weight_max: float = 20.0
     bc_agreement_k: float = 1.0
-    # With bc_weighting="advantage": rescale the weights to average 1 over
-    # the batch's intervention rows, so the total amount of BC matches
-    # cloning every intervention and only its allocation between actions
-    # differs (a matched-amount control).
+    # With bc_weighting="advantage", "meta" or "takeover_outcome": rescale
+    # the weights to average 1 over the batch's eligible rows, so the total
+    # amount of BC matches cloning every intervention and only its allocation
+    # between actions differs (a matched-amount control).
     bc_normalize_weights: bool = False
     # Which rows advantage or meta weighting may clone: "interventions" (every
     # human action) or "labels" (the rows with bc = 1, i.e. PHASE's recovery
@@ -153,6 +170,7 @@ class AgentConfig:
     # estimate Q(s, a) - V(s) instead; the allocator's "return known" input
     # tells the two apart. beta is outcome_beta times the spread of the gaps
     # in the batch. Needs sil != "off" (returns tracked, outcome inputs).
+    # outcome_beta is also the temperature of bc_weighting="takeover_outcome".
     allocator_objective: str = "meta"
     outcome_beta: float = 1.0
     # Give the allocator the state's proximity to D_good directly: its
@@ -164,6 +182,15 @@ class AgentConfig:
     # without making the robot's own moves BC candidates. Needs the agent
     # built with closeness and good_closeness.
     allocator_progress_input: bool = False
+    # What the allocator sees. "row": each row's own state and action, the
+    # critic's advantage of it, and the extras above. "takeover": only the
+    # takeover the row belongs to (its first state, its handback state and
+    # the log of its length), nothing about the single row and nothing from
+    # the critic. Every action of a takeover then gets the same weight, so the
+    # meta-gradient's evidence is pooled over them and a takeover is judged as
+    # a whole. Rows of a takeover still in progress are not cloned yet. Needs
+    # a buffer that tracks takeovers, and none of the per-row extras.
+    allocator_inputs: str = "row"
     meta_unroll_steps: int = 1
     meta_inner_rl: bool = False
     meta_direction_only: bool = False
@@ -478,9 +505,21 @@ class RLPDAgent(nn.Module):
             raise ValueError(f"bc_action_eps={config.bc_action_eps} is too small for float32")
         if config.bc_loss not in ("log_prob", "mse"):
             raise ValueError(f"unknown bc_loss {config.bc_loss!r}; use 'log_prob' or 'mse'")
-        if config.bc_weighting not in ("label", "advantage", "meta", "idm", "progress"):
+        if config.bc_weighting not in ("label", "advantage", "meta", "idm", "progress", "takeover_outcome"):
             raise ValueError(f"unknown bc_weighting {config.bc_weighting!r}; "
-                             "use 'label', 'advantage', 'meta', 'idm' or 'progress'")
+                             "use 'label', 'advantage', 'meta', 'idm', 'progress' or 'takeover_outcome'")
+        signals = config.takeover_outcome_signals
+        if not signals or len(set(signals)) != len(signals) or not set(signals) <= {"success", "progress"}:
+            raise ValueError(f"takeover_outcome_signals {signals} must be 'success', 'progress' or both")
+        if config.allocator_inputs not in ("row", "takeover"):
+            raise ValueError(f"unknown allocator_inputs {config.allocator_inputs!r}; use 'row' or 'takeover'")
+        if config.allocator_inputs == "takeover":
+            row_extras = (config.bc_progress or config.allocator_progress_input or config.allocator_dgood_input
+                          or config.sil != "off" or (config.meta_shaping and config.meta_hints))
+            if config.bc_weighting != "meta" or config.allocator_objective != "meta" or row_extras:
+                raise ValueError("allocator_inputs='takeover' needs bc_weighting='meta' with the meta objective, and "
+                                 "none of the options that add per-row inputs (bc_progress, the allocator_*_input "
+                                 "options, sil, or meta_shaping's hints)")
         if config.actor_rl_weight < 0 or (config.actor_rl_weight == 0 and config.bc_weight <= 0):
             raise ValueError("need actor_rl_weight >= 0, and bc_weight > 0 when it is 0 (the actor needs a loss)")
         if config.bc_progress and config.bc_weighting != "meta":
@@ -581,6 +620,9 @@ class RLPDAgent(nn.Module):
             width = (obs_dim + action_dim + 2 + (2 if hinted else 0) + (3 if config.bc_progress else 0)
                      + (2 if config.allocator_progress_input else 0)
                      + (3 if config.sil != "off" else 0) + (2 if config.allocator_dgood_input else 0))
+            if config.allocator_inputs == "takeover":
+                # The takeover's first state, handback state and log length.
+                width = 2 * obs_dim + 1
             # Weight bc_weight_max * sigmoid(z): start at exactly 1 everywhere.
             self.allocator = _meta_network(
                 width, config.meta_hidden_dims,
@@ -704,6 +746,9 @@ class RLPDAgent(nn.Module):
         # which passes none of these, can still load such runs for acting.
         if self.config.allocator_dgood_input and (self.region is None or self.good_closeness is None):
             raise ValueError("allocator_dgood_input needs the agent built with a region and good_closeness")
+        if (self.config.bc_weighting == "takeover_outcome" and "progress" in self.config.takeover_outcome_signals
+                and self.region is None):
+            raise ValueError("takeover_outcome's progress signal needs the agent built with a region")
         if self.config.actor_human_state_fraction > 0 and human_batch is None:
             raise ValueError("actor_human_state_fraction > 0 needs a human_batch")
         if self.idm is not None and idm_batch is None:
@@ -907,6 +952,9 @@ class RLPDAgent(nn.Module):
     def _eligible(self, bc_batch: Batch) -> torch.Tensor:
         """1 on the rows advantage or meta weighting may clone, else 0."""
         human = bc_batch.interventions if self.config.bc_eligibility == "interventions" else bc_batch.bc
+        if self.config.allocator_inputs == "takeover":
+            # The allocator's inputs exist only once the takeover has ended.
+            human = human * (bc_batch.takeover_steps > 0).float()
         if self.config.sil == "all":
             # Human actions too only if what followed beat the critic's
             # expectation (NaN gaps, of unfinished episodes, never pass), but
@@ -992,8 +1040,13 @@ class RLPDAgent(nn.Module):
 
     def _allocator_weights(self, bc_batch: Batch) -> torch.Tensor:
         """The allocator's weight for each row, with gradient to its weights."""
-        advantages = self._advantages(bc_batch)
-        inputs = [bc_batch.observations, bc_batch.actions, advantages.mean(0)[:, None], advantages.std(0)[:, None]]
+        if self.config.allocator_inputs == "takeover":
+            # The same for every row of a takeover, so they share one weight.
+            # (The per-row extras below are excluded at construction.)
+            inputs = [bc_batch.takeover_start, bc_batch.takeover_end, torch.log1p(bc_batch.takeover_steps)[:, None]]
+        else:
+            advantages = self._advantages(bc_batch)
+            inputs = [bc_batch.observations, bc_batch.actions, advantages.mean(0)[:, None], advantages.std(0)[:, None]]
         if self.shaping_net is not None and self.config.meta_hints:
             # Where PHASE would clone or shape: closeness to the shaping
             # support, and the row's recovery label.
@@ -1132,10 +1185,48 @@ class RLPDAgent(nn.Module):
         mean, _ = torch.func.functional_call(self.actor, actor_params, (observations,))
         return self.config.actor_rl_weight * critic(observations, torch.tanh(mean)).mean()
 
+    def _takeover_outcome(self, bc_batch: Batch) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """For bc_weighting="takeover_outcome": 1 on the rows it may clone, 1
+        on those of them that are scored (their episode has ended), and each
+        row's score, the sum of its signals' z-scores over the scored rows (0
+        on the others). No gradient."""
+        config = self.config
+        with torch.no_grad():
+            eligible = self._eligible(bc_batch)
+            scored = eligible * (~torch.isnan(bc_batch.returns)).float()
+            signals = []
+            if "success" in config.takeover_outcome_signals:
+                signals.append((torch.nan_to_num(bc_batch.returns) > 0).float())
+            if "progress" in config.takeover_outcome_signals:
+                # A takeover's columns are written when it ends, at the latest
+                # with its episode's returns; rows without them are not scored.
+                scored = scored * (bc_batch.takeover_steps > 0).float()
+                start = self.region(bc_batch.takeover_start).clamp(max=10.0)
+                end = self.region(bc_batch.takeover_end).clamp(max=10.0)
+                signals.append(start - end)
+            count = scored.sum().clamp(min=1)
+            score = torch.zeros_like(scored)
+            for signal in signals:
+                mean = (scored * signal).sum() / count
+                spread = torch.sqrt((scored * (signal - mean) ** 2).sum() / count).clamp(min=1e-3)
+                score = score + scored * (signal - mean) / spread
+            return eligible, scored, score
+
+    def _takeover_outcome_weights(self, bc_batch: Batch) -> torch.Tensor:
+        eligible, _, score = self._takeover_outcome(bc_batch)
+        limit = math.log(self.config.bc_weight_max)
+        # Unscored rows have score 0, so they weigh 1.
+        weights = eligible * torch.exp((score / self.config.outcome_beta).clamp(-limit, limit))
+        if self.config.bc_normalize_weights:
+            weights = weights * eligible.sum().clamp(min=1) / weights.sum().clamp(min=1e-6)
+        return weights
+
     def bc_weights(self, bc_batch: Batch) -> torch.Tensor:
         """Each row's weight in the BC term (see AgentConfig.bc_weighting)."""
         if self.config.bc_weighting == "label":
             return bc_batch.bc
+        if self.config.bc_weighting == "takeover_outcome":
+            return self._takeover_outcome_weights(bc_batch)
         if self.config.bc_weighting == "idm":
             return bc_batch.interventions  # every filled row of the human-step buffer
         if self.config.bc_weighting == "progress":
@@ -1204,6 +1295,15 @@ class RLPDAgent(nn.Module):
                     bc_weight_std=((flags * (weights - mean_weight) ** 2).sum() / num_flagged).sqrt(),
                     bc_upweighted_fraction=(flags * (weights > 1)).sum() / num_flagged,
                 )
+                if self.config.bc_weighting == "takeover_outcome":
+                    _, scored, _ = self._takeover_outcome(bc_batch)
+                    succeeded = scored * (torch.nan_to_num(bc_batch.returns) > 0).float()
+                    info.update(
+                        # Of the human rows: the share whose episode has ended,
+                        # and of those, the share whose episode succeeded.
+                        takeover_scored_fraction=scored.sum() / num_flagged,
+                        takeover_success_fraction=succeeded.sum() / scored.sum().clamp(min=1),
+                    )
                 if self.config.bc_progress:
                     robot_weights = weights * (1.0 - bc_batch.interventions)
                     # The robot's moves' share of all BC weight, and where they led.

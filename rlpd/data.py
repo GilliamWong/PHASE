@@ -26,6 +26,14 @@ class Batch(NamedTuple):
     # its episode, for self-imitation (--sil); NaN where unknown (the
     # episode is still running, or the buffer does not track returns).
     returns: torch.Tensor
+    # The takeover (a maximal run of human-controlled steps) the row belongs
+    # to, filled in when it ends: its first state, its handback state (the
+    # one after its last action) and its number of actions. All zeros (so
+    # takeover_steps 0) for rows outside a finished takeover, or when the
+    # buffer does not track takeovers.
+    takeover_start: torch.Tensor
+    takeover_end: torch.Tensor
+    takeover_steps: torch.Tensor
 
 
 class TransitionBuffer:
@@ -33,22 +41,40 @@ class TransitionBuffer:
 
     Each transition is one row [observation | action | reward | mask |
     intervention | next_observation | bc], plus a return column with
-    with_returns, so sampling a batch is a single gather. bc and the return
-    come last so that buffers saved before them keep their column positions
-    (scripts/imitation_analysis.py reads them). The fill level
+    with_returns, and after it, with with_takeovers (which needs
+    with_returns), [takeover start state | takeover handback state |
+    takeover steps], so sampling a batch is a single gather. bc and the
+    later columns come last so that buffers saved before them keep their
+    column positions (scripts/imitation_analysis.py reads them). The fill level
     is also kept on the device, so sampling never waits on the host and can be
     recorded into a CUDA graph.
     """
 
-    def __init__(self, obs_dim: int, action_dim: int, capacity: int, device: torch.device, with_returns: bool = False):
+    def __init__(
+        self,
+        obs_dim: int,
+        action_dim: int,
+        capacity: int,
+        device: torch.device,
+        with_returns: bool = False,
+        with_takeovers: bool = False,
+    ):
+        if with_takeovers and not with_returns:
+            # split() tells the layouts apart by row width alone.
+            raise ValueError("with_takeovers needs with_returns (the takeover columns follow the return column)")
         self.obs_dim = obs_dim
         self.action_dim = action_dim
         self.capacity = capacity
         self.with_returns = with_returns
+        self.with_takeovers = with_takeovers
         self._bc_column = 2 * obs_dim + action_dim + 3
-        self.rows = torch.zeros((capacity, self._bc_column + 1 + int(with_returns)), device=device)
+        self._returns_column = self._bc_column + 1
+        # The takeover's start state, handback state and steps.
+        self._takeover_width = (2 * obs_dim + 1) if with_takeovers else 0
+        width = self._bc_column + 1 + int(with_returns) + self._takeover_width
+        self.rows = torch.zeros((capacity, width), device=device)
         if with_returns:
-            self.rows[:, -1] = float("nan")
+            self.rows[:, self._returns_column] = float("nan")
         self._num_added = 0
         # float64 so that rand * size stays below size for any realistic capacity.
         self._size = torch.zeros((), dtype=torch.float64, device=device)
@@ -70,6 +96,7 @@ class TransitionBuffer:
         row = np.concatenate(
             [observation, action, [reward, mask, float(intervention)], next_observation, [float(bc)]]
             + ([[np.nan]] if self.with_returns else [])
+            + ([np.zeros(self._takeover_width)] if self.with_takeovers else [])
         )
         index = self._num_added % self.capacity
         self.rows[index] = torch.from_numpy(row.astype(np.float32))
@@ -86,8 +113,18 @@ class TransitionBuffer:
         """Records the discounted returns collected from these rows (from
         add) to the end of their episode, once it has ended."""
         assert self.with_returns
-        self.rows[torch.as_tensor(indices, dtype=torch.long), -1] = torch.as_tensor(
+        self.rows[torch.as_tensor(indices, dtype=torch.long), self._returns_column] = torch.as_tensor(
             np.asarray(returns, dtype=np.float32), device=self.rows.device
+        )
+
+    def set_takeover(self, indices, start, end):
+        """Records, on the rows of one finished takeover (indices from add,
+        one per human action), its first state, its handback state and its
+        number of actions."""
+        assert self.with_takeovers
+        values = np.concatenate([start, end, [float(len(indices))]]).astype(np.float32)
+        self.rows[torch.as_tensor(indices, dtype=torch.long), self._returns_column + 1 :] = torch.as_tensor(
+            values, device=self.rows.device
         )
 
     def add_many(
@@ -116,6 +153,8 @@ class TransitionBuffer:
         ]
         if self.with_returns:
             columns.append(np.full_like(rewards, np.nan)[:, None])
+        if self.with_takeovers:
+            columns.append(np.zeros((len(rewards), self._takeover_width), dtype=np.float32))
         rows = np.concatenate(columns, axis=1)
         self.rows[: len(rows)] = torch.from_numpy(rows.astype(np.float32))
         self._num_added = len(rows)
@@ -127,7 +166,15 @@ class TransitionBuffer:
         return self.rows[indices]
 
     def split(self, rows: torch.Tensor) -> Batch:
+        """rows as a Batch. The layout is read from the rows' own width (not
+        this buffer's), so saved rows with or without the return and takeover
+        columns can be split by any buffer of the same dimensions."""
         o, a = self.obs_dim, self.action_dim
+        base = 2 * o + a + 4
+        extra = rows.shape[-1] - base
+        if extra not in (0, 1, 2 * o + 2):
+            raise ValueError(f"rows have {rows.shape[-1]} columns, which is no layout for obs_dim {o}, action_dim {a}")
+        has_takeovers = extra == 2 * o + 2
         return Batch(
             observations=rows[..., :o],
             actions=rows[..., o : o + a],
@@ -136,8 +183,11 @@ class TransitionBuffer:
             interventions=rows[..., o + a + 2],
             next_observations=rows[..., o + a + 3 : 2 * o + a + 3],
             bc=rows[..., 2 * o + a + 3],
-            returns=rows[..., 2 * o + a + 4] if rows.shape[-1] > 2 * o + a + 4
-            else torch.full_like(rows[..., o + a], float("nan")),
+            returns=rows[..., base] if extra > 0 else torch.full_like(rows[..., o + a], float("nan")),
+            takeover_start=rows[..., base + 1 : base + 1 + o] if has_takeovers else torch.zeros_like(rows[..., :o]),
+            takeover_end=rows[..., base + 1 + o : base + 1 + 2 * o] if has_takeovers
+            else torch.zeros_like(rows[..., :o]),
+            takeover_steps=rows[..., base + 1 + 2 * o] if has_takeovers else torch.zeros_like(rows[..., o + a]),
         )
 
 
@@ -187,6 +237,7 @@ def load_demo_buffer(
     extra_capacity: int = 0,
     filter_key: Optional[str] = None,
     with_returns: bool = False,
+    with_takeovers: bool = False,
 ) -> TransitionBuffer:
     """Robomimic demos as a TransitionBuffer of (s, a, r, s') transitions in
     RobomimicEnv's MDP: the first num_demos in the file's numeric order, or
@@ -240,8 +291,11 @@ def load_demo_buffer(
     # gripper action is always exactly -1 or 1 in these demos.
     t["actions"] = np.clip(t["actions"], -1 + eps, 1 - eps)
     obs_dim, action_dim = t["observations"].shape[1], t["actions"].shape[1]
-    # with_returns only matches the online buffer's row width (the two are
-    # concatenated into minibatches); demo rows are never self-imitated.
-    buffer = TransitionBuffer(obs_dim, action_dim, len(t["rewards"]) + extra_capacity, device, with_returns)
+    # with_returns and with_takeovers only match the online buffer's row
+    # width (the two are concatenated into minibatches); demo rows are never
+    # self-imitated and belong to no takeover.
+    buffer = TransitionBuffer(
+        obs_dim, action_dim, len(t["rewards"]) + extra_capacity, device, with_returns, with_takeovers
+    )
     buffer.add_many(**t, interventions=as_interventions, bc=as_interventions)
     return buffer

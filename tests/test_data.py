@@ -2,6 +2,7 @@
 
 import h5py
 import numpy as np
+import pytest
 import torch
 
 from rlpd.data import TransitionBuffer, load_demo_buffer, sample_mixed
@@ -124,6 +125,35 @@ def test_bc_labels_set_after_adding_reach_only_those_rows():
     batch = buffer.split(buffer.rows[:3])
     np.testing.assert_array_equal(batch.bc, [1, 1, 0])
     np.testing.assert_array_equal(batch.next_observations[:, 0], [1, 2, 3])
+
+
+def test_takeover_columns_reach_only_their_rows_and_leave_the_others_in_place():
+    # Catches the takeover columns shifting bc or the return (set_returns
+    # writing into them, split reading the wrong columns), a takeover written
+    # to rows outside it, or rows saved without the columns failing to split.
+    buffer = TransitionBuffer(3, 2, 6, torch.device("cpu"), with_returns=True, with_takeovers=True)
+    for i in range(5):
+        buffer.add(np.full(3, i), np.full(2, 0.1 * i), 0.0, 1.0, np.full(3, i + 1.0), intervention=i in (1, 2, 3))
+    buffer.set_bc([2])
+    buffer.set_returns([0, 1, 2, 3], [1.0, 2.0, 3.0, 4.0])
+    buffer.set_takeover([1, 2, 3], np.full(3, 1.0), np.full(3, 4.0))
+    batch = buffer.split(buffer.rows[:5])
+    torch.testing.assert_close(batch.takeover_steps, torch.tensor([0.0, 3.0, 3.0, 3.0, 0.0]))
+    torch.testing.assert_close(batch.takeover_start[1:4], torch.ones(3, 3))
+    torch.testing.assert_close(batch.takeover_end[1:4], torch.full((3, 3), 4.0))
+    assert not batch.takeover_start[[0, 4]].any() and not batch.takeover_end[[0, 4]].any()
+    torch.testing.assert_close(batch.bc, torch.tensor([0.0, 0.0, 1.0, 0.0, 0.0]))
+    torch.testing.assert_close(batch.returns[:4], torch.tensor([1.0, 2.0, 3.0, 4.0]))
+    assert torch.isnan(batch.returns[4])
+    torch.testing.assert_close(batch.next_observations[:, 0], torch.tensor([1.0, 2.0, 3.0, 4.0, 5.0]))
+    # Narrower saved rows split to "no takeover"; an impossible width is refused.
+    narrow = buffer.split(buffer.rows[:5, : 2 * 3 + 2 + 5])
+    torch.testing.assert_close(narrow.returns[:4], batch.returns[:4])
+    assert not narrow.takeover_steps.any() and narrow.takeover_start.shape == (5, 3)
+    with pytest.raises(ValueError, match="columns"):
+        buffer.split(buffer.rows[:5, :-1])
+    with pytest.raises(ValueError, match="with_returns"):
+        TransitionBuffer(3, 2, 6, torch.device("cpu"), with_takeovers=True)
 
 
 def test_sampling_only_returns_filled_rows():

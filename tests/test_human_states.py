@@ -302,6 +302,88 @@ def _stacked(batch, copies=2):
     return Batch(*(field[None].expand(copies, *field.shape) for field in batch))
 
 
+def _takeover_batch():
+    """Rows: a robot move; a two-action takeover (rows 1-2) that began far
+    from D_good's stand-in (_region is 0 at (2, 2, 2, 2, 2)) and handed back
+    on it, in an episode that went on to succeed; a two-action takeover
+    (rows 3-4) that began on it and handed back far away, in an episode that
+    failed; and a human action whose takeover and episode are still running."""
+    buffer = TransitionBuffer(5, 2, 6, torch.device("cpu"), with_returns=True, with_takeovers=True)
+    for i, human in enumerate([False, True, True, True, True, True]):
+        buffer.add(np.full(5, 0.1 * i), np.full(2, 0.1 * i), 0.0, 1.0, np.full(5, 0.1 * i), intervention=human)
+    buffer.set_returns([0, 1, 2, 3, 4], [5.0, 5.0, 6.0, 0.0, 0.0])
+    far, near = np.zeros(5), np.full(5, 2.0)
+    buffer.set_takeover([1, 2], far, near)
+    buffer.set_takeover([3, 4], near, far)
+    return buffer.split(buffer.rows)
+
+
+TAKEOVER_OUTCOME = dataclasses.replace(SMALL, bc_weight=1.0, bc_loss="mse", bc_weighting="takeover_outcome")
+TAKEOVER_INPUTS = dataclasses.replace(
+    SMALL, bc_weight=1.0, bc_loss="mse", bc_weighting="meta", meta_hidden_dims=(16,), allocator_inputs="takeover"
+)
+
+
+@pytest.mark.parametrize("signals", [("success",), ("progress",), ("success", "progress")])
+def test_takeover_outcome_weighs_takeovers_by_how_they_turned_out(signals):
+    # Catches a signal ignored or read with the wrong sign (the takeover that
+    # led to success and ended nearer D_good must be cloned more), rows of one
+    # takeover weighted differently, robot moves cloned, or rows of a running
+    # episode scored. Each signal is +1 / -1 standard deviations on the two
+    # takeovers, so the weights are e^k and e^-k with k signals.
+    agent = RLPDAgent(5, 2, dataclasses.replace(TAKEOVER_OUTCOME, takeover_outcome_signals=signals),
+                      torch.device("cpu"), region=_region)
+    weights = agent.bc_weights(_takeover_batch())
+    expected = math.exp(len(signals))
+    torch.testing.assert_close(
+        weights, torch.tensor([0.0, expected, expected, 1 / expected, 1 / expected, 1.0]), rtol=1e-4, atol=1e-6
+    )
+
+
+def test_takeover_outcome_budget_and_its_requirements():
+    # Catches the budget not applied or changing which takeover is preferred,
+    # the progress signal used without a distance to D_good (it would raise
+    # deep in the update, or score garbage), or an unknown signal accepted.
+    batch = _takeover_batch()
+    budget = RLPDAgent(5, 2, dataclasses.replace(TAKEOVER_OUTCOME, bc_normalize_weights=True),
+                       torch.device("cpu"), region=_region)
+    weights = budget.bc_weights(batch)
+    torch.testing.assert_close(weights[1:].mean(), torch.tensor(1.0))
+    assert weights[0] == 0 and weights[1] > weights[5] > weights[3]
+    info = budget.update(_stacked(batch), batch)
+    assert all(torch.isfinite(v) for v in info.values())
+    # 4 of the 5 human rows are scored, half of them in the episode that succeeded.
+    torch.testing.assert_close(info["takeover_scored_fraction"], torch.tensor(0.8))
+    torch.testing.assert_close(info["takeover_success_fraction"], torch.tensor(0.5))
+    with pytest.raises(ValueError, match="region"):
+        RLPDAgent(5, 2, TAKEOVER_OUTCOME, torch.device("cpu")).update(_stacked(batch), batch)
+    with pytest.raises(ValueError, match="takeover_outcome_signals"):
+        RLPDAgent(5, 2, dataclasses.replace(TAKEOVER_OUTCOME, takeover_outcome_signals=("return",)),
+                  torch.device("cpu"))
+
+
+def test_takeover_inputs_give_each_takeover_one_weight():
+    # Catches per-row information reaching the takeover-level allocator (the
+    # rows of a takeover have different states and actions but must share a
+    # weight), takeovers not told apart, rows of an unfinished takeover
+    # cloned, the meta step not training it, or per-row extras accepted.
+    agent = RLPDAgent(5, 2, TAKEOVER_INPUTS, torch.device("cpu"))
+    with torch.no_grad():
+        agent.allocator[-1].weight.normal_(0.0, 1.0)
+    batch = _takeover_batch()
+    weights = agent.bc_weights(batch)
+    assert weights[0] == 0 and weights[5] == 0
+    assert weights[1] == weights[2] and weights[3] == weights[4]
+    assert not torch.isclose(weights[1], weights[3])
+    before = agent.allocator[-1].weight.detach().clone()
+    info = agent.update(_stacked(batch), batch)
+    assert all(torch.isfinite(v) for v in info.values())
+    assert not torch.equal(before, agent.allocator[-1].weight)
+    for extra in (dict(allocator_dgood_input=True), dict(sil="inputs"), dict(allocator_objective="outcome")):
+        with pytest.raises(ValueError, match="takeover"):
+            RLPDAgent(5, 2, dataclasses.replace(TAKEOVER_INPUTS, **extra), torch.device("cpu"))
+
+
 # Second-critic shaping whose allocator also gets the outcome, D_good and
 # closeness-change inputs, on human actions only.
 SHAPING_ALL_INPUTS = dataclasses.replace(
@@ -499,9 +581,10 @@ def test_progress_updates_need_closeness_and_run(config):
                dataclasses.replace(SMALL_META_PROGRESS, sil="all", bc_normalize_weights=True),
                dataclasses.replace(SMALL_META_PROGRESS, sil="inputs", bc_normalize_weights=True, meta_grade_lcb=1.0,
                                    **GREEDY_FREE),
-               dataclasses.replace(OUTCOME, allocator_dgood_input=True), SHAPING_ALL_INPUTS],
+               dataclasses.replace(OUTCOME, allocator_dgood_input=True), SHAPING_ALL_INPUTS,
+               TAKEOVER_INPUTS, TAKEOVER_OUTCOME],
     ids=["human_states", "idm", "progress", "meta_progress", "sil_budget", "robust_objective", "outcome_dgood",
-         "shaping_all_inputs"],
+         "shaping_all_inputs", "takeover_inputs", "takeover_outcome"],
 )
 def test_new_update_paths_replay_in_a_cuda_graph(config):
     # Catches the human-state actor or the inverse-dynamics update failing to
@@ -510,16 +593,21 @@ def test_new_update_paths_replay_in_a_cuda_graph(config):
     from rlpd.data import sample_mixed
 
     device = torch.device("cuda")
-    online = TransitionBuffer(5, 2, 64, device, with_returns=config.sil != "off")
+    takeovers = config.allocator_inputs == "takeover" or config.bc_weighting == "takeover_outcome"
+    with_returns = config.sil != "off" or takeovers
+    online = TransitionBuffer(5, 2, 64, device, with_returns=with_returns, with_takeovers=takeovers)
     rng = np.random.default_rng(0)
     for i in range(64):
         online.add(rng.normal(size=5), rng.uniform(-1, 1, 2), 0.0, 1.0, rng.normal(size=5), intervention=i % 2 == 0)
-    if config.sil != "off":
+    if with_returns:
         online.set_returns(list(range(48)), rng.normal(size=48))
+    if takeovers:
+        for row in range(0, 48, 2):  # the human rows, as one-action takeovers
+            online.set_takeover([row], rng.normal(size=5), rng.normal(size=5))
     gains = config.bc_weighting == "progress" or config.bc_progress or config.allocator_progress_input
     closeness = _closeness if gains or config.allocator_dgood_input else None
     good = _good_closeness if closeness is not None else None
-    region = _region if config.allocator_dgood_input else None
+    region = _region if config.allocator_dgood_input or config.bc_weighting == "takeover_outcome" else None
     potential = _closeness if config.meta_shaping else None
     agent = RLPDAgent(5, 2, config, device, closeness=closeness, good_closeness=good, region=region,
                       potential=potential)
