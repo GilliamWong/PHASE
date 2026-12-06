@@ -231,6 +231,31 @@ def test_min_distance_is_accurate_with_tf32_on():
     assert torch.get_float32_matmul_precision() == precision
 
 
+def test_support_on_success_keeps_only_centers_of_episodes_that_succeeded():
+    # Catches centers joining the support before their episode's outcome is
+    # known, a failed episode's centers kept, a successful one's lost (it may
+    # hold several interventions), or the default no longer adding at once.
+    def support_xs(phase):
+        return (phase.support.points[: len(phase.support), 0] * phase.feature_std[0] + phase.feature_mean[0]).numpy()
+
+    phase = _phase(label_rule="all", support_on_success=True)
+    phase.label(_lift_observations([5.0, 3.0, 4.0]))
+    assert len(phase.support) == 0
+    phase.end_episode(succeeded=False)
+    assert len(phase.support) == 0
+    phase.label(_lift_observations([5.0, 6.0]))
+    phase.label(_lift_observations([7.0, 8.0, 9.0]))
+    assert len(phase.support) == 0
+    phase.end_episode(succeeded=True)
+    np.testing.assert_allclose(support_xs(phase), [6.0, 8.0, 9.0], rtol=1e-5)
+    phase.end_episode(succeeded=True)  # nothing pending: adds nothing twice
+    assert len(phase.support) == 3
+    plain = _phase(label_rule="all")
+    plain.label(_lift_observations([5.0, 3.0, 4.0]))
+    plain.end_episode(succeeded=False)
+    np.testing.assert_allclose(support_xs(plain), [3.0, 4.0], rtol=1e-5)
+
+
 def test_d_good_grows_and_changes_later_labels():
     # Catches add_good not reaching the reference set the labels use.
     phase = _phase()

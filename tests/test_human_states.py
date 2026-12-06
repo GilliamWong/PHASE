@@ -319,6 +319,32 @@ def _takeover_batch():
 
 
 TAKEOVER_OUTCOME = dataclasses.replace(SMALL, bc_weight=1.0, bc_loss="mse", bc_weighting="takeover_outcome")
+REFERENCE_ADVANTAGE = dataclasses.replace(SMALL, bc_weight=1.0, bc_loss="mse", bc_weighting="reference_advantage")
+
+
+def _reference_q(observations, actions):
+    """A stand-in reference critic: the higher the first action entry, the better."""
+    return actions[:, 0]
+
+
+def test_reference_advantage_clones_what_beats_the_current_policy():
+    # Catches the live oracle judging against anything but the policy's
+    # current mean action (the kept set must change when the policy does),
+    # cloning robot moves, or running without its reference critic.
+    agent = RLPDAgent(5, 2, REFERENCE_ADVANTAGE, torch.device("cpu"), reference_q=_reference_q)
+    batch = _takeover_batch()  # human actions 0.1, 0.2, 0.3, 0.4, 0.5 on rows 1-5; row 0 is the robot's
+    with torch.no_grad():
+        for parameter in agent.actor.mean.parameters():
+            parameter.zero_()
+        agent.actor.mean.bias[0] = math.atanh(0.25)  # the policy's mean action: 0.25 in every state
+    torch.testing.assert_close(agent.bc_weights(batch), torch.tensor([0.0, 0.0, 0.0, 1.0, 1.0, 1.0]))
+    with torch.no_grad():
+        agent.actor.mean.bias[0] = math.atanh(0.45)  # the learner improved: fewer human actions beat it
+    torch.testing.assert_close(agent.bc_weights(batch), torch.tensor([0.0, 0.0, 0.0, 0.0, 0.0, 1.0]))
+    info = agent.update(_stacked(batch), batch)
+    assert all(torch.isfinite(v) for v in info.values())
+    with pytest.raises(ValueError, match="reference_q"):
+        RLPDAgent(5, 2, REFERENCE_ADVANTAGE, torch.device("cpu")).update(_stacked(batch), batch)
 TAKEOVER_INPUTS = dataclasses.replace(
     SMALL, bc_weight=1.0, bc_loss="mse", bc_weighting="meta", meta_hidden_dims=(16,), allocator_inputs="takeover"
 )
@@ -525,6 +551,21 @@ def test_progress_clones_only_the_robots_own_moves_toward_human_states():
     torch.testing.assert_close(agent.bc_weights(_progress_batch()), torch.tensor([0.0, 1.0, 0.0, 0.0, 0.0]))
 
 
+def test_progress_with_bc_labels_also_clones_the_labeled_human_actions():
+    # Catches the combined mode dropping the robot's progress moves or the
+    # labeled human actions, cloning a human action PHASE did not label, or
+    # the option accepted without progress weighting (it would do nothing).
+    batch = _progress_batch()
+    labeled = batch._replace(bc=batch.interventions)  # as under label_rule="all"
+    agent = _progress_agent(dataclasses.replace(SMALL_PROGRESS, progress_with_bc_labels=True))
+    torch.testing.assert_close(agent.bc_weights(labeled), torch.tensor([0.0, 1.0, 0.0, 1.0, 0.0]))
+    torch.testing.assert_close(agent.bc_weights(batch), torch.tensor([0.0, 1.0, 0.0, 0.0, 0.0]))
+    info = agent.update(_stacked(labeled), labeled)
+    torch.testing.assert_close(info["robot_bc_share"], torch.tensor(0.5))
+    with pytest.raises(ValueError, match="progress_with_bc_labels"):
+        RLPDAgent(5, 2, dataclasses.replace(SMALL, bc_weight=1.0, progress_with_bc_labels=True), torch.device("cpu"))
+
+
 def test_progress_target_picks_which_moves_count():
     # Catches the target choice being ignored: toward D_good (2, ..., 2),
     # the move from the origin out to 2 is progress and the moves to the
@@ -582,9 +623,10 @@ def test_progress_updates_need_closeness_and_run(config):
                dataclasses.replace(SMALL_META_PROGRESS, sil="inputs", bc_normalize_weights=True, meta_grade_lcb=1.0,
                                    **GREEDY_FREE),
                dataclasses.replace(OUTCOME, allocator_dgood_input=True), SHAPING_ALL_INPUTS,
-               TAKEOVER_INPUTS, TAKEOVER_OUTCOME],
+               TAKEOVER_INPUTS, TAKEOVER_OUTCOME, dataclasses.replace(SMALL_PROGRESS, progress_with_bc_labels=True),
+               REFERENCE_ADVANTAGE],
     ids=["human_states", "idm", "progress", "meta_progress", "sil_budget", "robust_objective", "outcome_dgood",
-         "shaping_all_inputs", "takeover_inputs", "takeover_outcome"],
+         "shaping_all_inputs", "takeover_inputs", "takeover_outcome", "progress_labels", "reference_advantage"],
 )
 def test_new_update_paths_replay_in_a_cuda_graph(config):
     # Catches the human-state actor or the inverse-dynamics update failing to
@@ -609,8 +651,9 @@ def test_new_update_paths_replay_in_a_cuda_graph(config):
     good = _good_closeness if closeness is not None else None
     region = _region if config.allocator_dgood_input or config.bc_weighting == "takeover_outcome" else None
     potential = _closeness if config.meta_shaping else None
+    reference_q = _reference_q if config.bc_weighting == "reference_advantage" else None
     agent = RLPDAgent(5, 2, config, device, closeness=closeness, good_closeness=good, region=region,
-                      potential=potential)
+                      potential=potential, reference_q=reference_q)
 
     def step():
         rows = online.split(online.sample_rows((16,)))

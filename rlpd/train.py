@@ -339,19 +339,26 @@ def main():
     )
     episode_rows, episode_rewards, episode_masks = [], [], []
 
-    human = reference_q = None
+    human = reference_q = reference_batch_q = None
     if human_config.corrector:
         correctors = [load_corrector(path, device) for path in human_config.corrector]
         for path, corrector in zip(human_config.corrector, correctors):
             if (corrector.obs_dim, corrector.action_dim) != (obs_dim, action_dim):
                 raise ValueError(f"{path} was trained on a different task")
         value = None
-        if human_config.gate == "progress" or phase_config.oracle_advantage:
+        live_oracle = agent_config.bc_weighting == "reference_advantage"
+        if live_oracle and not human_config.progress_reference:
+            raise ValueError("--bc_weighting=reference_advantage needs --progress_reference (the critic that judges)")
+        if human_config.gate == "progress" or phase_config.oracle_advantage or live_oracle:
             reference = RLPDAgent.from_checkpoint(human_config.progress_reference, device)
             if human_config.gate == "progress":
                 value = critic_value(reference)
             if phase_config.oracle_advantage:
                 reference_q = critic_q(reference)
+            if live_oracle:
+                # The reference critic's ensemble-mean Q for a batch, on the
+                # device; called inside the update (graph-safe).
+                reference_batch_q = lambda observations, actions: reference.critic(observations, actions).mean(dim=0)
         human = SyntheticHuman(human_config, correctors, np.random.default_rng(config.seed), value)
         human.reset()
     demos_per_minibatch = int(config.batch_size * config.offline_ratio)
@@ -421,12 +428,14 @@ def main():
     else:
         agent = RLPDAgent(
             obs_dim, action_dim, agent_config, device, shaping=phase.shaping if phase else None, region=region,
-            **closeness
+            reference_q=reference_batch_q, **closeness
         )
     # Q-OIL's D_int: the intervention transitions, sampled for the BC term.
     # PHASE and advantage-weighted BC instead clone rows of the actor's own
     # minibatch: PHASE's labeled ones, or every intervention, weighted.
-    weighs_by_advantage = agent_config.bc_weighting in ("advantage", "meta", "progress", "takeover_outcome")
+    weighs_by_advantage = agent_config.bc_weighting in (
+        "advantage", "meta", "progress", "takeover_outcome", "reference_advantage"
+    )
     interventions = None
     if agent_config.bc_weight > 0 and phase is None and not weighs_by_advantage and agent_config.bc_weighting != "idm":
         if config.demos_as_interventions:
@@ -667,8 +676,10 @@ def main():
             if tracks_interventions:
                 if intervention_states:
                     finish_intervention(step)
-                if phase is not None and terminated:
-                    phase.add_good(np.array(robot_states).reshape(-1, obs_dim))
+                if phase is not None:
+                    if terminated:
+                        phase.add_good(np.array(robot_states).reshape(-1, obs_dim))
+                    phase.end_episode(succeeded=terminated)
                 robot_states.clear()
             observation, _ = env.reset()
             episode = info["episode"]
@@ -768,6 +779,7 @@ def replay_phase(phase: Phase, batch: Batch):
                 intervention_states = []
             if terminated:
                 phase.add_good(np.array(robot_states).reshape(-1, observations.shape[1]))
+            phase.end_episode(succeeded=bool(terminated))
             robot_states = []
 
 

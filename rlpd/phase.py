@@ -76,6 +76,12 @@ class PhaseConfig:
     # among all intervention states, and the rule's labels are only an input
     # to its BC weights, so neither side of the split is imposed.
     shape_all_interventions: bool = False
+    # Shaping centers join the support only once their episode has gone on to
+    # succeed (decided when it ends); those of episodes that did not are
+    # dropped. The support then holds the human-visited states that led to
+    # success, as targets for progress self-imitation (--bc_weighting=progress)
+    # or shaping.
+    support_on_success: bool = False
     # Oracle controls: they use ground truth a real system would not have, to
     # measure how much choosing what to clone could gain at best. Both only
     # remove BC labels the rule gave (shaping centers are unaffected); with
@@ -271,6 +277,8 @@ class Phase:
         self.good = FeatureSet(len(demo_features) + capacity, dim, device)
         self.good.add(demo_features)
         self.support = FeatureSet(capacity, dim, device)
+        # With support_on_success: this episode's centers, until it ends.
+        self._pending_centers = []
 
     def features(self, observations: torch.Tensor) -> torch.Tensor:
         return (self._raw_features(observations) - self.feature_mean) / self.feature_std
@@ -347,8 +355,20 @@ class Phase:
         if self.config.shape_all_interventions:
             centers = steps[1:]
         if len(centers):
-            self.support.add(features[torch.as_tensor(centers, device=features.device)])
+            center_features = features[torch.as_tensor(centers, device=features.device)]
+            if self.config.support_on_success:
+                self._pending_centers.append(center_features)
+            else:
+                self.support.add(center_features)
         return Label(case, bc, centers, switch, takeover_potential)
+
+    def end_episode(self, succeeded: bool):
+        """Call when an episode ends, after labeling its last intervention.
+        With support_on_success, its interventions' shaping centers join the
+        support now if it succeeded, and are dropped otherwise."""
+        if succeeded and self._pending_centers:
+            self.support.add(torch.cat(self._pending_centers))
+        self._pending_centers = []
 
     def _to_device(self, array: np.ndarray) -> torch.Tensor:
         return torch.as_tensor(array, dtype=torch.float32, device=self.feature_std.device)

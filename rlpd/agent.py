@@ -108,6 +108,15 @@ class AgentConfig:
     #   --shape_all_interventions, to every human-visited state) by more than
     #   progress_margin, each with weight 1: self-imitation of the moves that
     #   got the robot nearer to where humans went, with no change to the reward.
+    #   With progress_with_bc_labels the rows with bc = 1 (PHASE's labels, e.g.
+    #   every human action under --label_rule=all) are cloned as well, each
+    #   with weight 1: human cloning plus self-imitation toward human states.
+    #   "reference_advantage": an oracle control. Every eligible row weighs 1
+    #   if a reference critic (a well-trained agent's, given to the agent as
+    #   reference_q) values its action above the policy's current mean action
+    #   in that state, else 0. Judged again at every update, so cloning stops
+    #   wherever the learner has caught up: an upper bound on choosing which
+    #   steps to copy, as far as that critic can be trusted.
     #   "takeover_outcome": no critic and no learned allocator. Every human
     #   action's weight is exp(score / outcome_beta), clipped to
     #   [1 / bc_weight_max, bc_weight_max], where score sums, over the signals
@@ -125,6 +134,7 @@ class AgentConfig:
     #   bc_normalize_weights the rule only moves a fixed cloning budget toward
     #   the takeovers that turned out well.
     bc_weighting: str = "label"
+    progress_with_bc_labels: bool = False
     takeover_outcome_signals: Tuple[str, ...] = ("success", "progress")
     bc_temperature: float = 1.0
     bc_weight_max: float = 20.0
@@ -489,6 +499,7 @@ class RLPDAgent(nn.Module):
         closeness: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
         demo_rows: int = 0,
         good_closeness: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
+        reference_q: Optional[Callable[[torch.Tensor, torch.Tensor], torch.Tensor]] = None,
     ):
         """shaping, if given, maps (observations, next_observations, masks)
         to a shaping reward added to the task reward in the critic targets
@@ -505,9 +516,11 @@ class RLPDAgent(nn.Module):
             raise ValueError(f"bc_action_eps={config.bc_action_eps} is too small for float32")
         if config.bc_loss not in ("log_prob", "mse"):
             raise ValueError(f"unknown bc_loss {config.bc_loss!r}; use 'log_prob' or 'mse'")
-        if config.bc_weighting not in ("label", "advantage", "meta", "idm", "progress", "takeover_outcome"):
-            raise ValueError(f"unknown bc_weighting {config.bc_weighting!r}; "
-                             "use 'label', 'advantage', 'meta', 'idm', 'progress' or 'takeover_outcome'")
+        weightings = ("label", "advantage", "meta", "idm", "progress", "takeover_outcome", "reference_advantage")
+        if config.bc_weighting not in weightings:
+            raise ValueError(f"unknown bc_weighting {config.bc_weighting!r}; use one of {weightings}")
+        if config.progress_with_bc_labels and config.bc_weighting != "progress":
+            raise ValueError("progress_with_bc_labels needs bc_weighting='progress'")
         signals = config.takeover_outcome_signals
         if not signals or len(set(signals)) != len(signals) or not set(signals) <= {"success", "progress"}:
             raise ValueError(f"takeover_outcome_signals {signals} must be 'success', 'progress' or both")
@@ -580,6 +593,10 @@ class RLPDAgent(nn.Module):
         self.closeness = closeness
         self.demo_rows = demo_rows
         self.good_closeness = good_closeness
+        # For bc_weighting="reference_advantage": maps (observations, actions)
+        # to the reference critic's Q, one value per row. A plain callable,
+        # not a submodule, so it stays out of this agent's checkpoints.
+        self.reference_q = reference_q
         self.obs_dim = obs_dim
         self.action_dim = action_dim
         self.target_entropy = (
@@ -746,6 +763,8 @@ class RLPDAgent(nn.Module):
         # which passes none of these, can still load such runs for acting.
         if self.config.allocator_dgood_input and (self.region is None or self.good_closeness is None):
             raise ValueError("allocator_dgood_input needs the agent built with a region and good_closeness")
+        if self.config.bc_weighting == "reference_advantage" and self.reference_q is None:
+            raise ValueError("bc_weighting='reference_advantage' needs the agent built with a reference_q")
         if (self.config.bc_weighting == "takeover_outcome" and "progress" in self.config.takeover_outcome_signals
                 and self.region is None):
             raise ValueError("takeover_outcome's progress signal needs the agent built with a region")
@@ -1227,10 +1246,17 @@ class RLPDAgent(nn.Module):
             return bc_batch.bc
         if self.config.bc_weighting == "takeover_outcome":
             return self._takeover_outcome_weights(bc_batch)
+        if self.config.bc_weighting == "reference_advantage":
+            with torch.no_grad():
+                observations = bc_batch.observations
+                own = self.reference_q(observations, self.actor.mode(observations))
+                better = self.reference_q(observations, bc_batch.actions) > own
+                return self._eligible(bc_batch) * better.float()
         if self.config.bc_weighting == "idm":
             return bc_batch.interventions  # every filled row of the human-step buffer
         if self.config.bc_weighting == "progress":
-            return self._progress_rows(bc_batch)
+            rows = self._progress_rows(bc_batch)
+            return torch.maximum(rows, bc_batch.bc) if self.config.progress_with_bc_labels else rows
         if self.config.bc_weighting == "meta":
             with torch.no_grad():
                 return self._meta_bc_weights(bc_batch)
@@ -1271,8 +1297,12 @@ class RLPDAgent(nn.Module):
             if self.config.bc_weighting == "label":
                 info["batch_bc_fraction"] = bc_batch.bc.mean()
             elif self.config.bc_weighting == "progress":
-                info["batch_bc_fraction"] = self._progress_rows(bc_batch).mean()
-                info.update(self._progress_kinds(bc_batch, self._progress_rows(bc_batch)))
+                robot_rows, weights = self._progress_rows(bc_batch), self.bc_weights(bc_batch)
+                info["batch_bc_fraction"] = weights.mean()
+                if self.config.progress_with_bc_labels:
+                    # The robot's moves' share of everything cloned.
+                    info["robot_bc_share"] = robot_rows.sum() / weights.sum().clamp(min=1e-6)
+                info.update(self._progress_kinds(bc_batch, robot_rows))
             elif self.config.bc_weighting == "idm":
                 info["batch_bc_fraction"] = bc_batch.interventions.mean()
                 if self.config.idm_targets:

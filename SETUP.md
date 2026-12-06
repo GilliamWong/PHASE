@@ -259,7 +259,14 @@ python -m rlpd.train --dataset=lift/ph --num_demos=20 --utd_ratio=10     --init_
     (indices into `--corrector`), i.e. chooses whose takeovers to copy;
     `--oracle_advantage` clones only the human actions that the reference
     critic (`--progress_reference`) values above the learner's own mean
-    action in that state, i.e. chooses which steps to copy.
+    action in that state, i.e. chooses which steps to copy. That label is
+    decided once, when the action is taken, against the learner as it then
+    was. `--bc_weighting=reference_advantage` (no `--phase` needed) is the
+    stronger version: it judges every human action again at each update
+    against the learner's current mean action, so cloning stops where the
+    learner has caught up; the share kept is `training/bc_mean_weight`. The
+    reference critic was not trained on the humans' actions, so its
+    judgment of them is an extrapolation.
 - BC (`--bc_weight`, `--bc_loss`; the write-up's form is `mse`) runs on the
   BC-labeled rows of the actor's own minibatch and is averaged over the whole
   minibatch, so its effective weight is λ times the labeled share
@@ -379,6 +386,12 @@ typically `--shaping_scale=0 --shape_all_interventions`) clones no human
 action at all: it clones the robot's own actions whose transition raised the
 closeness to the human-visited states by more than `--progress_margin`, a
 self-imitation of moves toward where humans went, with the reward unchanged.
+`--progress_with_bc_labels` clones the BC-labeled human actions as well (all
+of them under `--label_rule=all`), each with weight 1: human cloning plus the
+self-imitation. `--support_on_success` (a PHASE option) lets a takeover's
+states join the human-visited set only once their episode has gone on to
+succeed, so the robot's moves are judged against human states that led to
+success rather than every state a human visited.
 `--bc_progress` (with `--bc_weighting=meta`) lets the allocator weigh those
 robot actions alongside the human ones, seeing which kind each row is.
 `--progress_target` sets what a move must get closer to: `human` (every
