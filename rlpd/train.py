@@ -328,11 +328,12 @@ def main():
     track_takeovers = agent_config.allocator_inputs == "takeover" or (
         outcome_rule and "progress" in agent_config.takeover_outcome_signals
     )
-    # Self-imitation and the outcome rule need each row's collected return
-    # (filled in when its episode ends); the takeover columns follow the
-    # return column. The demo buffer gets the same row width.
+    # Self-imitation, the outcome rule and success-only cloning need each
+    # row's collected return (filled in when its episode ends); the takeover
+    # columns follow the return column. The demo buffer gets the same row width.
     track_returns = (
         agent_config.sil != "off" or agent_config.allocator_objective == "outcome" or outcome_rule or track_takeovers
+        or agent_config.bc_weighting == "success"
     )
     online = TransitionBuffer(
         obs_dim, action_dim, config.max_steps + 1, device, with_returns=track_returns, with_takeovers=track_takeovers
@@ -434,7 +435,7 @@ def main():
     # PHASE and advantage-weighted BC instead clone rows of the actor's own
     # minibatch: PHASE's labeled ones, or every intervention, weighted.
     weighs_by_advantage = agent_config.bc_weighting in (
-        "advantage", "meta", "progress", "takeover_outcome", "reference_advantage"
+        "advantage", "meta", "progress", "takeover_outcome", "success", "reference_advantage"
     )
     interventions = None
     if agent_config.bc_weight > 0 and phase is None and not weighs_by_advantage and agent_config.bc_weighting != "idm":

@@ -320,6 +320,7 @@ def _takeover_batch():
 
 TAKEOVER_OUTCOME = dataclasses.replace(SMALL, bc_weight=1.0, bc_loss="mse", bc_weighting="takeover_outcome")
 REFERENCE_ADVANTAGE = dataclasses.replace(SMALL, bc_weight=1.0, bc_loss="mse", bc_weighting="reference_advantage")
+SUCCESS_ONLY = dataclasses.replace(SMALL, bc_weight=1.0, bc_loss="mse", bc_weighting="success")
 
 
 def _reference_q(observations, actions):
@@ -386,6 +387,17 @@ def test_takeover_outcome_budget_and_its_requirements():
     with pytest.raises(ValueError, match="takeover_outcome_signals"):
         RLPDAgent(5, 2, dataclasses.replace(TAKEOVER_OUTCOME, takeover_outcome_signals=("return",)),
                   torch.device("cpu"))
+
+
+def test_success_weighting_clones_only_human_actions_of_episodes_that_succeeded():
+    # Catches cloning the takeovers of failed or still-running episodes (most
+    # human steps on Can), or robot moves of an episode that succeeded.
+    agent = RLPDAgent(5, 2, SUCCESS_ONLY, torch.device("cpu"))
+    batch = _takeover_batch()  # row 0 robot (succeeded); 1-2 human, succeeded; 3-4 human, failed; 5 human, running
+    torch.testing.assert_close(agent.bc_weights(batch), torch.tensor([0.0, 1.0, 1.0, 0.0, 0.0, 0.0]))
+    info = agent.update(_stacked(batch), batch)
+    assert all(torch.isfinite(v) for v in info.values())
+    torch.testing.assert_close(info["bc_mean_weight"], torch.tensor(0.4))  # 2 of the 5 human rows
 
 
 def test_takeover_inputs_give_each_takeover_one_weight():
@@ -624,9 +636,10 @@ def test_progress_updates_need_closeness_and_run(config):
                                    **GREEDY_FREE),
                dataclasses.replace(OUTCOME, allocator_dgood_input=True), SHAPING_ALL_INPUTS,
                TAKEOVER_INPUTS, TAKEOVER_OUTCOME, dataclasses.replace(SMALL_PROGRESS, progress_with_bc_labels=True),
-               REFERENCE_ADVANTAGE],
+               REFERENCE_ADVANTAGE, SUCCESS_ONLY],
     ids=["human_states", "idm", "progress", "meta_progress", "sil_budget", "robust_objective", "outcome_dgood",
-         "shaping_all_inputs", "takeover_inputs", "takeover_outcome", "progress_labels", "reference_advantage"],
+         "shaping_all_inputs", "takeover_inputs", "takeover_outcome", "progress_labels", "reference_advantage",
+         "success_only"],
 )
 def test_new_update_paths_replay_in_a_cuda_graph(config):
     # Catches the human-state actor or the inverse-dynamics update failing to
@@ -636,7 +649,7 @@ def test_new_update_paths_replay_in_a_cuda_graph(config):
 
     device = torch.device("cuda")
     takeovers = config.allocator_inputs == "takeover" or config.bc_weighting == "takeover_outcome"
-    with_returns = config.sil != "off" or takeovers
+    with_returns = config.sil != "off" or takeovers or config.bc_weighting == "success"
     online = TransitionBuffer(5, 2, 64, device, with_returns=with_returns, with_takeovers=takeovers)
     rng = np.random.default_rng(0)
     for i in range(64):

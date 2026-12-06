@@ -345,6 +345,15 @@ moves a fixed cloning budget toward the takeovers that turned out well.
 Logged as `training/takeover_scored_fraction` and
 `training/takeover_success_fraction`.
 
+`--bc_weighting=success` is the hard version of that rule's success signal:
+a human action is cloned (weight 1) only if its episode went on to succeed,
+and not at all otherwise or while the episode is still running. On option 1
+about a tenth of the human steps qualify, since most come from takeovers that
+ran to the time limit. `training/bc_mean_weight` is the share cloned. Its
+budget control is PHASE's random labels, which clone a fixed random share of
+the human actions: `--phase --label_rule=random --random_bc_fraction=F
+--shaping_scale=0`.
+
 `--task_critic_num_qs N` (with meta weighting) trains a second, small critic
 ensemble of N members on the task reward only, with its own target network,
 and grades the meta step with it instead of the shaped critic. Learned shaping

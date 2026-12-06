@@ -133,6 +133,10 @@ class AgentConfig:
     #   whole. Actions whose episode is still running weigh 1. With
     #   bc_normalize_weights the rule only moves a fixed cloning budget toward
     #   the takeovers that turned out well.
+    #   "success": no critic and no learned allocator. A human action weighs 1
+    #   if its episode went on to succeed (a positive collected return, as for
+    #   takeover_outcome's success signal), else 0; actions whose episode is
+    #   still running weigh 0 until it ends. Needs a buffer that tracks returns.
     bc_weighting: str = "label"
     progress_with_bc_labels: bool = False
     takeover_outcome_signals: Tuple[str, ...] = ("success", "progress")
@@ -516,7 +520,9 @@ class RLPDAgent(nn.Module):
             raise ValueError(f"bc_action_eps={config.bc_action_eps} is too small for float32")
         if config.bc_loss not in ("log_prob", "mse"):
             raise ValueError(f"unknown bc_loss {config.bc_loss!r}; use 'log_prob' or 'mse'")
-        weightings = ("label", "advantage", "meta", "idm", "progress", "takeover_outcome", "reference_advantage")
+        weightings = (
+            "label", "advantage", "meta", "idm", "progress", "takeover_outcome", "success", "reference_advantage"
+        )
         if config.bc_weighting not in weightings:
             raise ValueError(f"unknown bc_weighting {config.bc_weighting!r}; use one of {weightings}")
         if config.progress_with_bc_labels and config.bc_weighting != "progress":
@@ -1246,6 +1252,9 @@ class RLPDAgent(nn.Module):
             return bc_batch.bc
         if self.config.bc_weighting == "takeover_outcome":
             return self._takeover_outcome_weights(bc_batch)
+        if self.config.bc_weighting == "success":
+            # NaN returns (the episode is still running) count as not succeeded.
+            return self._eligible(bc_batch) * (torch.nan_to_num(bc_batch.returns) > 0).float()
         if self.config.bc_weighting == "reference_advantage":
             with torch.no_grad():
                 observations = bc_batch.observations
