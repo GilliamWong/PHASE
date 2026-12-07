@@ -6,7 +6,8 @@ import types
 import gymnasium as gym
 import numpy as np
 
-from rlpd.live import FAST, MAIN_CAMERA, SLOW, WRIST_CAMERA, LiveHuman, key_action, level_rotation, quarter_turns, screen_axes
+from rlpd.live import (FAST, MAIN_CAMERA, MAIN_FOVY, MAIN_PULL_BACK, MAIN_RAISE, SLOW, WRIST_CAMERA, LiveHuman, key_action,
+                       level_rotation, quarter_turns, screen_axes)
 
 # A camera in front of the table looking back at the robot and a little down,
 # like Robomimic's agentview: its right is world +y, it looks along -x.
@@ -75,14 +76,15 @@ class ScriptedScreen:
     def __init__(self, script):
         self._script = list(script)
         self.closed = False
-        self.frames = []
+        self.frames, self.alerts = [], []
 
     def poll(self):
         held, pressed = self._script.pop(0)
         return set(held), list(pressed)
 
-    def show(self, frames, status):
-        self.frames = frames
+    def show(self, frames, status, alert):
+        self.frames, self.status = frames, status
+        self.alerts.append(alert)
 
 
 class FakeEnv:
@@ -90,10 +92,12 @@ class FakeEnv:
 
     def __init__(self, gripper_closing=False, gripper_direction=DOWN):
         cameras = [MAIN_CAMERA, WRIST_CAMERA]
+        self.forwards = 0
         self.sim = types.SimpleNamespace(
-            model=types.SimpleNamespace(camera_name2id=cameras.index),
+            model=types.SimpleNamespace(camera_name2id=cameras.index, cam_pos=np.array([[0.5, 0.0, 1.35], [0.0, 0.0, 1.0]]),
+                                        cam_fovy=np.array([45.0, 75.0])),
             data=types.SimpleNamespace(cam_xmat=np.stack([AGENTVIEW.reshape(9), WRIST.reshape(9)])),
-            render=self._render,
+            forward=self._forward,
         )
         self.action_space = gym.spaces.Box(-1, 1, (7,), np.float32)
         self.gripper_closing = gripper_closing
@@ -101,13 +105,15 @@ class FakeEnv:
         self.abandoned = 0
 
     @staticmethod
-    def _render(width, height, camera_name):
-        # MuJoCo's buffer is upside down: its last row is the image's top. The
-        # wrist image has a mark at the middle of its left edge.
-        frame = np.zeros((height, width, 3), np.uint8)
-        if camera_name == WRIST_CAMERA:
-            frame[height // 2, 0] = 255
+    def render_camera(camera, size):
+        # The wrist image has a mark at the middle of its left edge.
+        frame = np.zeros((size, size, 3), np.uint8)
+        if camera == WRIST_CAMERA:
+            frame[size // 2, 0] = 255
         return frame
+
+    def _forward(self):
+        self.forwards += 1
 
     def abandon_episode(self):
         self.abandoned += 1
@@ -141,6 +147,39 @@ def test_takeover_keeps_the_grippers_side_until_space_toggles_it():
     # Space alone also takes over, and its first press already toggles.
     human = _human([((), ("space",))], FakeEnv(gripper_closing=True))
     assert human.act(np.zeros(3))[-1] == -1.0
+
+
+def test_control_returns_to_the_robot_after_a_second_without_keys():
+    # Catches a person who forgets Enter staying in control (every idle step
+    # recorded as theirs), a hand-back while they still steer or work the
+    # gripper, or the option to hand back at Enter only being ignored.
+    idle = [((), ())]
+    script = [(("d",), ("d",))] + idle * 3 + [((), ("space",))] + idle * 4
+    human = _human(script, idle_handback_steps=3)
+    controlled = [human.act(np.zeros(3)) is not None for _ in script]
+    #            key   3 idle steps        Space resets  3 idle, then handed back
+    assert controlled == [True, True, True, True, True, True, True, True, False]
+    # The status bar stands out while they control (each frame is drawn before its step's keys are read).
+    assert human._screen.alerts == [False] + controlled[:-1]
+    enter_only = _human([(("d",), ("d",))] + idle * 50, idle_handback_steps=0)
+    assert all(enter_only.act(np.zeros(3)) is not None for _ in range(51))
+
+
+def test_main_view_is_raised_pulled_back_and_widened_once_per_simulation():
+    # Catches the arm staying out of the picture (camera as the task defines
+    # it), the camera creeping further away at every frame, or a new episode's
+    # simulation being left unframed.
+    env = FakeEnv()
+    human = _human([((), ())] * 3, env)
+    human.act(np.zeros(3))
+    human.act(np.zeros(3))
+    expected = np.array([0.5, 0.0, 1.35]) + MAIN_RAISE * AGENTVIEW[:, 1] + MAIN_PULL_BACK * AGENTVIEW[:, 2]
+    np.testing.assert_allclose(env.sim.model.cam_pos[0], expected)
+    assert env.sim.model.cam_fovy[0] == MAIN_FOVY and env.forwards == 1
+    np.testing.assert_allclose(env.sim.model.cam_pos[1], [0.0, 0.0, 1.0])  # the wrist camera is left alone
+    env.sim = FakeEnv().sim  # a reset builds a new simulation
+    human.act(np.zeros(3))
+    np.testing.assert_allclose(env.sim.model.cam_pos[0], expected)
 
 
 def test_person_turns_a_tilted_gripper_only_when_levelling_is_on():
@@ -190,8 +229,18 @@ def test_steps_run_in_real_time_for_the_person_and_faster_for_the_robot():
     human.reset()
     for _ in script:
         human.act(np.zeros(3))
-    # No wait before the first step; x2 by default, x4 after the key; 20 Hz once in control.
-    np.testing.assert_allclose(sleeps, [1 / 40, 1 / 80, 1 / 80, 1 / 20, 1 / 20])
+    # No wait before the first step; real time by default, x4 after the key; 20 Hz once in control.
+    np.testing.assert_allclose(sleeps, [1 / 20, 1 / 80, 1 / 80, 1 / 20, 1 / 20])
+
+
+def test_notice_replaces_the_status_line_for_one_frame():
+    # Catches the window showing a stale "robot" status through a long
+    # evaluation (it looked hung), or the notice sticking afterwards.
+    human = _human([((), ()), ((), ())])
+    human.notice("Testing the robot on its own")
+    assert human._screen.status == "Testing the robot on its own"
+    human.act(np.zeros(3))
+    assert human._screen.status.startswith("robot")
 
 
 def test_closing_the_window_or_stop_ends_the_persons_part():

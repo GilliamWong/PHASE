@@ -413,7 +413,7 @@ def main():
         human = SyntheticHuman(human_config, correctors, np.random.default_rng(config.seed), value, regions)
         human.reset()
     elif live:
-        human = LiveHuman(env.unwrapped, TkScreen(), level=human_config.live_level)
+        human = LiveHuman(env.unwrapped, TkScreen(), human_config.live_level, human_config.live_idle_handback)
         human.reset()
         # Ctrl-C ends the run like closing the window does: saved, at the next step.
         signal.signal(signal.SIGINT, lambda *_: human.stop())
@@ -795,6 +795,9 @@ def main():
             log_scalars(writer, "training", actor_gradient_norms(), step)
 
         if i % config.eval_interval == 0:
+            if live:
+                # The window does not respond while the robot is tested alone.
+                human.notice("Testing the robot on its own - back in a few seconds")
             video_path = None
             if video_dir is not None:
                 video_path = os.path.join(video_dir, f"evaluation_{step:07d}.mp4")

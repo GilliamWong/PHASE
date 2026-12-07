@@ -109,3 +109,17 @@ def test_without_rotation_the_gripper_keeps_its_orientation_but_still_moves():
     eef_height = 10 + 2  # the object's 10 numbers, then the gripper's x, y, z
     assert moved[eef_height] > observation[eef_height] + 0.05
     np.testing.assert_array_equal(turn_and_rise, [0, 0, 1, 1, 1, 1, -1])  # the caller's action is not edited
+
+
+def test_rendering_survives_an_old_simulation_being_freed():
+    # Catches black frames for the rest of an episode once Python frees an
+    # earlier simulation's OpenGL context (which happened as soon as the
+    # learner was built: a live intervener saw nothing for the first episode).
+    import gc
+
+    env = RobomimicEnv(read_env_args(cached_dataset("lift/ph")), render_mode="rgb_array")
+    env.reset(seed=0)
+    env.reset()  # the first simulation is now garbage
+    assert env.render_camera("agentview", 32).mean() > 50
+    gc.collect()
+    assert env.render_camera("agentview", 32).mean() > 50

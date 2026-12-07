@@ -8,13 +8,19 @@ robot in a window and lets the person take over, steer the arm and hand back:
     A / D       left / right on the main view           Shift        faster (hold)
     Space       close / open the gripper                P            pause
     Enter       hand control back to the robot          Backspace    give up on this episode
-    1 - 4       how fast the robot's own steps play (x real time)
+    1 - 4       how fast the robot's own steps play: x0.5, x1, x2, x4 of real time
 
-The window shows the main view and the wrist camera's, which looks down the
-gripper at what it points at (turned so that left, right and away are as on
-the main view).
+The window shows the main view (the task's agentview camera, raised, pulled
+back and widened so the arm stays in the picture) and the wrist camera's,
+which looks down the gripper at what it points at (turned so that left, right
+and away are as on the main view). The status line turns red while the person
+controls.
 
-Pressing any movement key or Space takes over. Movement keys are mapped
+Pressing any movement key or Space takes over. Control goes back to the robot
+at Enter, or by itself once no movement key has been held and Space not
+pressed for idle_handback_steps steps (a second by default): at a keyboard a
+person forgets to hand back, and every step they stay in control is recorded
+as an action of theirs. Movement keys are mapped
 through the main camera's pose, so "left" is left on the screen whatever the
 task's camera. The gripper stays on the side (closing or opening) the robot
 left it on until Space. While the person controls, steps run in real time
@@ -43,6 +49,11 @@ CONTROL_HZ = 20.0  # robosuite's control rate for the Robomimic tasks
 MOVE_KEYS = {"w", "s", "a", "d", "r", "f"}
 SLOW, FAST = 0.5, 1.0  # action magnitude without / with Shift, in [-1, 1]
 MAIN_CAMERA, WRIST_CAMERA = "agentview", "robot0_eye_in_hand"
+# The main view as shown: the camera's vertical field of view (degrees), and
+# how far it is moved along its own up and backward directions (meters). As
+# the tasks define it, the arm is mostly above the picture.
+MAIN_FOVY, MAIN_RAISE, MAIN_PULL_BACK = 60.0, 0.25, 0.3
+WATCH_SPEEDS = {"1": 0.5, "2": 1.0, "3": 2.0, "4": 4.0}  # of real time, for the robot's steps
 DOWN = np.array([0.0, 0.0, -1.0])
 
 
@@ -51,8 +62,9 @@ class Screen(Protocol):
         """The keys held now, and the keys pressed since the last poll."""
         ...
 
-    def show(self, frames: List[np.ndarray], status: str) -> None:
-        """Draws the camera frames side by side with a status line."""
+    def show(self, frames: List[np.ndarray], status: str, alert: bool) -> None:
+        """Draws the camera frames side by side with a status line, which
+        stands out while alert (the person controls)."""
         ...
 
     @property
@@ -108,13 +120,17 @@ def level_rotation(direction: np.ndarray) -> np.ndarray:
 class LiveHuman:
     """Call reset() at the start of every episode and act() at every step."""
 
-    def __init__(self, env, screen: Screen, level: bool = False, frame_size: int = 384,
-                 sleep=time.sleep, clock=time.perf_counter):
+    def __init__(self, env, screen: Screen, level: bool = False, idle_handback_steps: int = 20,
+                 frame_size: int = 384, sleep=time.sleep, clock=time.perf_counter):
         """env is the RobomimicEnv being trained on (built with
-        render_mode="rgb_array"), already reset."""
+        render_mode="rgb_array"), already reset. idle_handback_steps: 0 hands
+        back at Enter only."""
         self._env = env
         self._screen = screen
         self._level = level
+        self._idle_handback_steps = idle_handback_steps
+        self._idle_steps = 0
+        self._framed_sim = None  # the simulation whose main camera has been moved
         self._frame_size = frame_size
         self._sleep, self._clock = sleep, clock
         self.active_corrector = 0  # one person; the training loop's logs index by it
@@ -127,7 +143,7 @@ class LiveHuman:
         self._gripper_closed = False
         self._paused = False
         self._stopped = False
-        self._watch_speed = 2.0
+        self._watch_speed = 1.0
         self._last_step = None
         self._episodes = self._takeovers = self._given_up = 0
 
@@ -143,6 +159,13 @@ class LiveHuman:
     def reset(self):
         self._controlling = False
         self._episodes += 1
+
+    def notice(self, text: str):
+        """Shows text as the status line, before the training loop does
+        something long during which the window is not redrawn."""
+        if not self.stopped:
+            self._draw_and_poll(notice=text)
+            self._last_step = None  # no catching up on the time away
 
     def act(self, observation: np.ndarray) -> Optional[np.ndarray]:
         """The person's action if they control this step, else None."""
@@ -164,10 +187,13 @@ class LiveHuman:
             self._takeovers += 1
             self._gripper_closed = self._env.gripper_closing
         for key in pressed:
-            if key in ("1", "2", "3", "4"):
-                self._watch_speed = float(key)
+            if key in WATCH_SPEEDS:
+                self._watch_speed = WATCH_SPEEDS[key]
             elif key == "space" and self._controlling:
                 self._gripper_closed = not self._gripper_closed
+        self._idle_steps = 0 if held & MOVE_KEYS or "space" in pressed else self._idle_steps + 1
+        if self._controlling and 0 < self._idle_handback_steps < self._idle_steps:
+            self._controlling = False
         self._pace(CONTROL_HZ if self._controlling else CONTROL_HZ * self._watch_speed)
         if not self._controlling:
             return None
@@ -177,19 +203,39 @@ class LiveHuman:
             action[3:6] = np.clip(level_rotation(self._env.gripper_direction), -1.0, 1.0)
         return action
 
-    def _draw_and_poll(self) -> Tuple[Set[str], List[str]]:
+    def _draw_and_poll(self, notice: Optional[str] = None) -> Tuple[Set[str], List[str]]:
         size = self._frame_size
-        # MuJoCo's offscreen buffer is upside down.
-        main = self._env.sim.render(width=size, height=size, camera_name=MAIN_CAMERA)[::-1]
-        wrist = np.rot90(self._env.sim.render(width=size, height=size, camera_name=WRIST_CAMERA)[::-1], -self._wrist_turns)
-        who = "YOU (Enter hands back)" if self._controlling else "robot (move keys or Space take over)"
+        self._frame_main_view()
+        main = self._env.render_camera(MAIN_CAMERA, size)
+        wrist = np.rot90(self._env.render_camera(WRIST_CAMERA, size), -self._wrist_turns)
+        if not self._controlling:
+            who = "robot (move keys or Space take over)"
+        elif self._idle_handback_steps:
+            left = (self._idle_handback_steps - self._idle_steps) / CONTROL_HZ
+            who = f"YOU (hands back in {max(left, 0):.1f} s without keys, or Enter)"
+        else:
+            who = "YOU (Enter hands back)"
         status = (f"{who}   episode {self._episodes}   takeovers {self._takeovers}   given up {self._given_up}   "
                   f"robot speed x{self._watch_speed:g}{'   PAUSED (P)' if self._paused else ''}")
-        self._screen.show([main, wrist], status)
+        self._screen.show([main, wrist], notice or status, alert=self._controlling)
         held, pressed = self._screen.poll()
         if "p" in pressed:
             self._paused = not self._paused
         return held, pressed
+
+    def _frame_main_view(self):
+        """Moves and widens the main camera of the current simulation (each
+        reset builds a new one). Its direction is kept, so the movement keys'
+        screen directions are unchanged."""
+        sim = self._env.sim
+        if sim is self._framed_sim:
+            return
+        camera = sim.model.camera_name2id(MAIN_CAMERA)
+        rotation = self._camera_rotation(MAIN_CAMERA)
+        sim.model.cam_pos[camera] += MAIN_RAISE * rotation[:, 1] + MAIN_PULL_BACK * rotation[:, 2]
+        sim.model.cam_fovy[camera] = MAIN_FOVY
+        sim.forward()
+        self._framed_sim = sim
 
     def _camera_rotation(self, camera: str) -> np.ndarray:
         sim = self._env.sim
@@ -209,24 +255,30 @@ class TkScreen:
     it has the focus (so typing elsewhere does not move the robot)."""
 
     def __init__(self, title: str = "PHASE live intervention"):
-        import tkinter
-
-        self._tk = tkinter
-        self._root = tkinter.Tk()
-        self._root.title(title)
-        self._image_label = tkinter.Label(self._root)
-        self._image_label.pack()
-        self._status = tkinter.StringVar()
-        tkinter.Label(self._root, textvariable=self._status, font=("Consolas", 11), anchor="w").pack(fill="x")
-        tkinter.Label(self._root, font=("Consolas", 9), anchor="w", justify="left", text=(
-            "W/S away/toward  A/D left/right  R/F up/down  Space gripper  Shift fast\n"
-            "Enter hand back  Backspace give up on the episode  P pause  1-4 robot speed\n"
-            "Left: main view. Right: looking down the gripper. Close the window to stop and save."
-            "  (click this window first)")).pack(fill="x")
+        self._title = title
+        self._root = None  # opened at the first frame: a window made earlier hangs through the run's setup
         self._held: Set[str] = set()
         self._pressed: List[str] = []
         self._photo = None
         self.closed = False
+
+    def _open(self):
+        import tkinter
+
+        self._tk = tkinter
+        self._root = tkinter.Tk()
+        self._root.title(self._title)
+        self._image_label = tkinter.Label(self._root)
+        self._image_label.pack()
+        self._status = tkinter.StringVar()
+        self._status_label = tkinter.Label(self._root, textvariable=self._status, font=("Consolas", 12, "bold"), anchor="w")
+        self._status_label.pack(fill="x")
+        self._plain_background = self._status_label.cget("background")
+        tkinter.Label(self._root, font=("Consolas", 9), anchor="w", justify="left", text=(
+            "W/S away/toward  A/D left/right  R/F up/down  Space gripper  Shift fast\n"
+            "Enter hand back  Backspace give up on the episode  P pause  1-4 robot speed (x0.5 x1 x2 x4)\n"
+            "Left: main view. Right: looking down the gripper. Close the window to stop and save."
+            "  (click this window first)")).pack(fill="x")
         self._root.bind("<KeyPress>", self._on_press)
         self._root.bind("<KeyRelease>", self._on_release)
         self._root.bind("<FocusOut>", lambda event: self._held.clear())
@@ -251,17 +303,21 @@ class TkScreen:
         self._root.destroy()
 
     def poll(self) -> Tuple[Set[str], List[str]]:
-        if not self.closed:
+        if not self.closed and self._root is not None:
             self._root.update()
         pressed, self._pressed = self._pressed, []
         return set(self._held), pressed
 
-    def show(self, frames: List[np.ndarray], status: str) -> None:
+    def show(self, frames: List[np.ndarray], status: str, alert: bool) -> None:
         if self.closed:
             return
+        if self._root is None:
+            self._open()
         image = np.ascontiguousarray(np.concatenate(frames, axis=1))
         height, width = image.shape[:2]
         header = f"P6 {width} {height} 255 ".encode()
         self._photo = self._tk.PhotoImage(data=header + image.tobytes(), format="PPM")
         self._image_label.configure(image=self._photo)
         self._status.set(status)
+        self._status_label.configure(background="#d32f2f" if alert else self._plain_background,
+                                     foreground="white" if alert else "black")

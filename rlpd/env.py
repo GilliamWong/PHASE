@@ -151,6 +151,7 @@ class RobomimicEnv(gym.Env):
         super().reset(seed=seed)
         if seed is not None:
             self._placement_rng = np.random.RandomState(seed)
+        self._free_render_context()
         with _use_as_global_numpy_rng(self._placement_rng):
             raw_obs = self._env.reset()
         self._num_steps = 0
@@ -177,13 +178,25 @@ class RobomimicEnv(gym.Env):
         return obs, reward, success, truncated, info
 
     def render(self):
-        frame = self._env.sim.render(
-            width=_RENDER_SIZE,
-            height=_RENDER_SIZE,
-            camera_name=_RENDER_CAMERA,
-        )
+        return self.render_camera(_RENDER_CAMERA, _RENDER_SIZE)
+
+    def render_camera(self, camera: str, size: int) -> np.ndarray:
+        """A size x size image from one of the simulation's cameras."""
         # MuJoCo's offscreen buffer is upside down.
-        return frame[::-1]
+        return self._env.sim.render(width=size, height=size, camera_name=camera)[::-1]
+
+    def _free_render_context(self):
+        """Frees the simulation's rendering buffers before a reset replaces
+        it. robosuite leaves that to the old simulation's garbage collection,
+        which runs at some later moment, when the next simulation's OpenGL
+        context is the current one: the buffers freed are then that one's
+        (they are numbered alike), and its frames are black until the reset
+        after. Freed here, under their own context, the later call finds
+        nothing left to free."""
+        context = getattr(self._env.sim, "_render_context_offscreen", None)
+        if context is not None and self._env.hard_reset:
+            context.gl_ctx.make_current()
+            context.con.free()
 
     def close(self):
         self._env.close()

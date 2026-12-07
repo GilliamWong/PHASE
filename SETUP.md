@@ -150,8 +150,10 @@ human can pair the mean-acting RL corrector with sampling operator clones
   back, and the run records your steps as interventions like a synthetic
   human's. Keys: W/S away/toward the main camera, A/D left/right, R/F
   up/down, Space gripper, Shift faster, P pause, 1-4 how fast the robot's
-  own steps play, Backspace gives up on the episode (it ends there as a
-  failure). You do not turn the gripper, so an episode in which the robot
+  own steps play (x0.5, x1, x2, x4 of real time; x1 at first), Backspace
+  gives up on the episode (it ends there as a failure). Control also returns
+  to the robot by itself after a second without keys
+  (`--live_idle_handback` steps at 20 per second; 0 turns that off). You do not turn the gripper, so an episode in which the robot
   has tilted it is one to give up on; with `--live_level` it is turned back
   to point straight down while you control, and those rotation commands are
   recorded as yours. The gripper stays closed or open as the robot left it

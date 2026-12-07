@@ -35,6 +35,10 @@ class HumanConfig:
     # straight down (they have no keys to turn it). Off, their actions never
     # rotate it, and an episode in which the robot tilted it is one to give up on.
     live_level: bool = False
+    # gate="live": control returns to the robot once the person has held no
+    # movement key (nor pressed the gripper key) for this many steps, 20 per
+    # second; 0: only when they press Enter.
+    live_idle_handback: int = 20
     intervention_rate: float = 0.005  # PAM's beta when gate=progress
     # Checkpoint whose critic scores progress as V(s) = mean_i Q_i(s, mean
     # action), for gate=progress. Its rewards set the scale of
