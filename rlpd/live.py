@@ -7,7 +7,7 @@ robot in a window and lets the person take over, steer the arm and hand back:
     W / S       away from / toward the main camera      R / F        up / down
     A / D       left / right on the main view           Shift        faster (hold)
     Space       close / open the gripper                P            pause
-    Enter       hand control back to the robot          Backspace    give up on this episode
+    E / Enter   hand control back to the robot          Q / Backspace   give up on this episode
     1 - 4       how fast the robot's own steps play: x0.5, x1, x2, x4 of real time
 
 The window shows the main view (the task's agentview camera, raised, pulled
@@ -17,10 +17,12 @@ and away are as on the main view). The status line turns red while the person
 controls.
 
 Pressing any movement key or Space takes over. Control goes back to the robot
-at Enter, or by itself once no movement key has been held and Space not
-pressed for idle_handback_steps steps (a second by default): at a keyboard a
+at E or Enter, or by itself once no movement key has been held and Space not
+pressed for idle_handback_steps steps (0.4 s by default): at a keyboard a
 person forgets to hand back, and every step they stay in control is recorded
-as an action of theirs. Movement keys are mapped
+as an action of theirs (in a first 40,000-step session with a one-second
+wait and only the far-away Enter, every hand-back was by the wait, and the
+waiting was a quarter of the person's recorded steps). Movement keys are mapped
 through the main camera's pose, so "left" is left on the screen whatever the
 task's camera. The gripper stays on the side (closing or opening) the robot
 left it on until Space. While the person controls, steps run in real time
@@ -47,6 +49,7 @@ import numpy as np
 
 CONTROL_HZ = 20.0  # robosuite's control rate for the Robomimic tasks
 MOVE_KEYS = {"w", "s", "a", "d", "r", "f"}
+HAND_BACK_KEYS, GIVE_UP_KEYS = {"e", "return"}, {"q", "backspace"}  # one of each by the left hand
 SLOW, FAST = 0.5, 1.0  # action magnitude without / with Shift, in [-1, 1]
 MAIN_CAMERA, WRIST_CAMERA = "agentview", "robot0_eye_in_hand"
 # The main view as shown: the camera's vertical field of view (degrees), and
@@ -120,7 +123,7 @@ def level_rotation(direction: np.ndarray) -> np.ndarray:
 class LiveHuman:
     """Call reset() at the start of every episode and act() at every step."""
 
-    def __init__(self, env, screen: Screen, level: bool = False, idle_handback_steps: int = 20,
+    def __init__(self, env, screen: Screen, level: bool = False, idle_handback_steps: int = 8,
                  frame_size: int = 384, sleep=time.sleep, clock=time.perf_counter):
         """env is the RobomimicEnv being trained on (built with
         render_mode="rgb_array"), already reset. idle_handback_steps: 0 hands
@@ -175,12 +178,12 @@ class LiveHuman:
         while self._paused and not self.stopped:
             self._sleep(0.02)
             held, pressed = self._draw_and_poll()
-        if "backspace" in pressed:
+        if GIVE_UP_KEYS.intersection(pressed):
             # This step is the episode's last. Whoever controls it still does:
             # a takeover given up on ends with the failed episode, not handed back.
             self._env.abandon_episode()
             self._given_up += 1
-        if "return" in pressed:
+        if HAND_BACK_KEYS.intersection(pressed):
             self._controlling = False
         elif not self._controlling and (held & MOVE_KEYS or "space" in pressed):
             self._controlling = True
@@ -212,9 +215,9 @@ class LiveHuman:
             who = "robot (move keys or Space take over)"
         elif self._idle_handback_steps:
             left = (self._idle_handback_steps - self._idle_steps) / CONTROL_HZ
-            who = f"YOU (hands back in {max(left, 0):.1f} s without keys, or Enter)"
+            who = f"YOU (hands back in {max(left, 0):.1f} s without keys, or E)"
         else:
-            who = "YOU (Enter hands back)"
+            who = "YOU (E hands back)"
         status = (f"{who}   episode {self._episodes}   takeovers {self._takeovers}   given up {self._given_up}   "
                   f"robot speed x{self._watch_speed:g}{'   PAUSED (P)' if self._paused else ''}")
         self._screen.show([main, wrist], notice or status, alert=self._controlling)
@@ -276,7 +279,7 @@ class TkScreen:
         self._plain_background = self._status_label.cget("background")
         tkinter.Label(self._root, font=("Consolas", 9), anchor="w", justify="left", text=(
             "W/S away/toward  A/D left/right  R/F up/down  Space gripper  Shift fast\n"
-            "Enter hand back  Backspace give up on the episode  P pause  1-4 robot speed (x0.5 x1 x2 x4)\n"
+            "E hand back  Q give up on the episode  P pause  1-4 robot speed (x0.5 x1 x2 x4)\n"
             "Left: main view. Right: looking down the gripper. Close the window to stop and save."
             "  (click this window first)")).pack(fill="x")
         self._root.bind("<KeyPress>", self._on_press)

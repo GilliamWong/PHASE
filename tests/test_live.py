@@ -194,6 +194,15 @@ def test_person_turns_a_tilted_gripper_only_when_levelling_is_on():
     np.testing.assert_allclose(action[2], SLOW)
 
 
+def test_left_hand_keys_hand_back_and_give_up_like_enter_and_backspace():
+    # Catches the keys by the left hand not working (with only the far-away
+    # ones a person waited out the timer every time instead).
+    env = FakeEnv()
+    human = _human([(("d",), ("d",)), (("d",), ("e",)), (("d",), ("d",)), (("d",), ("q",))], env)
+    controlled = [human.act(np.zeros(3)) is not None for _ in range(4)]
+    assert controlled == [True, False, True, True] and env.abandoned == 1
+
+
 def test_backspace_gives_up_on_the_episode_without_handing_back():
     # Catches the give-up key not ending the episode, or handing the last
     # step back to the robot (the takeover would look returned, not failed).
