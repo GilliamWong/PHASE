@@ -274,6 +274,9 @@ def main():
         or phase_config.phase
         or agent_config.actor_human_state_fraction > 0
     )
+    if agent_config.critic_return_floor > 0 and phase_config.phase and phase_config.shaping_scale != 0:
+        # The floor is the return of the task reward; a shaped critic's values are not comparable.
+        raise ValueError("--critic_return_floor needs --shaping_scale=0")
     live = human_config.gate == "live"  # a person at the keyboard, no corrector
     if live:
         # A person's steps cannot be redone: a live run always saves them.
@@ -380,7 +383,7 @@ def main():
     # columns follow the return column. The demo buffer gets the same row width.
     track_returns = (
         agent_config.sil != "off" or agent_config.allocator_objective == "outcome" or outcome_rule or track_takeovers
-        or agent_config.bc_weighting == "success"
+        or agent_config.bc_weighting == "success" or agent_config.critic_return_floor > 0
     )
     online = TransitionBuffer(
         obs_dim, action_dim, config.max_steps + 1, device, with_returns=track_returns, with_takeovers=track_takeovers

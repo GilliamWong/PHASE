@@ -400,6 +400,43 @@ def test_success_weighting_clones_only_human_actions_of_episodes_that_succeeded(
     torch.testing.assert_close(info["bc_mean_weight"], torch.tensor(0.4))  # 2 of the 5 human rows
 
 
+RETURN_FLOOR = dataclasses.replace(SMALL, critic_return_floor=1.0)
+
+
+def test_return_floor_penalises_critics_below_the_return_a_human_action_led_to():
+    # Catches the floor applied to robot moves, to failed or still-running
+    # episodes (their return 0 or NaN would pull Q toward 0 or poison the
+    # loss), a penalty for valuing an action above its return, or a floor
+    # that does not raise the critic.
+    torch.manual_seed(0)
+    agent = RLPDAgent(5, 2, RETURN_FLOOR, torch.device("cpu"))
+    torch.manual_seed(0)
+    plain = RLPDAgent(5, 2, SMALL, torch.device("cpu"))
+    batch = _takeover_batch()  # row 0 robot (succeeded); 1-2 human, returns 5 and 6; 3-4 human, failed; 5 human, running
+    with torch.no_grad():
+        qs = agent.critic(batch.observations, batch.actions)  # about 0 at first: below both returns
+        shortfall = torch.relu(torch.tensor([5.0, 6.0]) - qs[:, 1:3])
+        expected = (shortfall ** 2).sum() / qs.numel()
+    info = agent._update_critic(batch)
+    torch.testing.assert_close(info["critic_floor_loss"], expected)
+    torch.testing.assert_close(info["critic_floor_fraction"], torch.tensor(2 / 6))
+    for _ in range(200):
+        agent._update_critic(batch)
+        plain._update_critic(batch)
+    with torch.no_grad():
+        floored = agent.critic(batch.observations, batch.actions).mean(dim=0)
+        unfloored = plain.critic(batch.observations, batch.actions).mean(dim=0)
+    assert (floored[1:3] > unfloored[1:3] + 1.0).all()  # raised toward 5 and 6
+    assert torch.isfinite(floored).all()
+    # Above its return nothing pushes an action down: the loss is one-sided.
+    lower_returns = batch._replace(returns=torch.tensor([5.0, 0.5, 0.5, 0.0, 0.0, float("nan")]))
+    assert agent._update_critic(lower_returns)["critic_floor_loss"] == 0
+    with pytest.raises(ValueError):
+        RLPDAgent(5, 2, dataclasses.replace(RETURN_FLOOR, bonus=0.5), torch.device("cpu"))
+    with pytest.raises(ValueError):
+        RLPDAgent(5, 2, dataclasses.replace(SMALL, critic_return_floor=-1.0), torch.device("cpu"))
+
+
 def test_takeover_inputs_give_each_takeover_one_weight():
     # Catches per-row information reaching the takeover-level allocator (the
     # rows of a takeover have different states and actions but must share a
@@ -636,10 +673,10 @@ def test_progress_updates_need_closeness_and_run(config):
                                    **GREEDY_FREE),
                dataclasses.replace(OUTCOME, allocator_dgood_input=True), SHAPING_ALL_INPUTS,
                TAKEOVER_INPUTS, TAKEOVER_OUTCOME, dataclasses.replace(SMALL_PROGRESS, progress_with_bc_labels=True),
-               REFERENCE_ADVANTAGE, SUCCESS_ONLY],
+               REFERENCE_ADVANTAGE, SUCCESS_ONLY, RETURN_FLOOR],
     ids=["human_states", "idm", "progress", "meta_progress", "sil_budget", "robust_objective", "outcome_dgood",
          "shaping_all_inputs", "takeover_inputs", "takeover_outcome", "progress_labels", "reference_advantage",
-         "success_only"],
+         "success_only", "return_floor"],
 )
 def test_new_update_paths_replay_in_a_cuda_graph(config):
     # Catches the human-state actor or the inverse-dynamics update failing to
@@ -649,7 +686,8 @@ def test_new_update_paths_replay_in_a_cuda_graph(config):
 
     device = torch.device("cuda")
     takeovers = config.allocator_inputs == "takeover" or config.bc_weighting == "takeover_outcome"
-    with_returns = config.sil != "off" or takeovers or config.bc_weighting == "success"
+    with_returns = (config.sil != "off" or takeovers or config.bc_weighting == "success"
+                    or config.critic_return_floor > 0)
     online = TransitionBuffer(5, 2, 64, device, with_returns=with_returns, with_takeovers=takeovers)
     rng = np.random.default_rng(0)
     for i in range(64):

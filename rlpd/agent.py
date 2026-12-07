@@ -276,6 +276,17 @@ class AgentConfig:
     # records returns.
     sil: str = "off"
     sil_margin: float = 0.0
+    # A floor under the critic from what actually happened, for human actions
+    # the BC term does not clone as well as those it does: for a human action
+    # whose episode went on to succeed, the discounted return then collected
+    # is a lower bound on the action's value, whoever acted after it. Each
+    # critic is penalised by critic_return_floor times the squared amount by
+    # which it values the action below that return (mean over the minibatch,
+    # other rows counting 0). The actor is not pulled toward these actions; it
+    # only learns from a critic that knows they were at least this good. 0 is
+    # off. Needs a replay buffer that records returns, and rewards without
+    # shaping or bonus: the returns are of the task reward alone.
+    critic_return_floor: float = 0.0
     # Meta weighting: if > 0, a second, small critic ensemble with this many
     # members (and its own target network) is trained on the task reward
     # only (no shaping, no bonus), and the meta-objective is its value of the
@@ -580,6 +591,12 @@ class RLPDAgent(nn.Module):
             raise ValueError(f"unknown bc_eligibility {config.bc_eligibility!r}; use 'interventions' or 'labels'")
         if config.bc_temperature <= 0 or config.bc_weight_max <= 0:
             raise ValueError("bc_temperature and bc_weight_max must be positive")
+        if config.critic_return_floor < 0:
+            raise ValueError("critic_return_floor must not be negative")
+        if config.critic_return_floor > 0 and (config.bonus != 0 or config.meta_shaping):
+            # The collected returns are of the task reward: no floor for a
+            # critic whose targets also carry a bonus or learned shaping.
+            raise ValueError("critic_return_floor needs bonus = 0 and no meta_shaping")
         if config.meta_shaping:
             if config.bc_weighting != "meta" or config.optimistic_critic or shaping is not None:
                 raise ValueError("meta_shaping needs bc_weighting='meta', no optimistic critic, "
@@ -887,6 +904,14 @@ class RLPDAgent(nn.Module):
             info["shaping"] = shaping.mean()
             info["shaping_abs"] = shaping.abs().mean()
         loss = critic_loss
+        if config.critic_return_floor > 0:
+            # NaN returns (the episode is still running) and those of failed
+            # episodes (0) set no floor.
+            returns = torch.nan_to_num(batch.returns)
+            floored = batch.interventions * (returns > 0).float()
+            floor_loss = ((torch.relu(returns - qs) * floored) ** 2).mean()
+            loss = loss + config.critic_return_floor * floor_loss
+            info.update(critic_floor_loss=floor_loss.detach(), critic_floor_fraction=floored.mean())
         if self.task_critic is not None:
             task_qs = self.task_critic(batch.observations, batch.actions)
             task_loss = ((task_qs - self._task_targets(batch, self.task_target_critic)) ** 2).mean()

@@ -135,6 +135,13 @@ human can pair the mean-acting RL corrector with sampling operator clones
   trained corrector rescued about 40% of its takeovers, against 80-100% when
   taking over at 2.6-4 spacings.
 
+- `--critic_return_floor=w` (0 is off): for every human action whose episode
+  went on to succeed, each critic is penalised (weight w) for valuing the
+  action below the discounted return that was then collected. It uses the
+  human steps a label rule leaves uncloned without pulling the actor toward
+  them. Not with shaping (`--shaping_scale` must be 0), `--bonus` or
+  `--meta_shaping`: the returns are of the task reward alone.
+
 - `--no-rotation`: the gripper cannot be turned, by the learner or by any
   human, as in Q-OIL's data collection (position and gripper only): the env
   ignores the rotation entries of every action and holds the orientation the
