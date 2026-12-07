@@ -176,7 +176,8 @@ thinking; the steps are recorded as their actions.
   own steps play (x0.5, x1, x2, x4 of real time; x1 at first), T or
   Backspace gives up on the episode (it ends there as a failure). Control
   returns to the robot as soon as you let go (after 0.2 s without keys:
-  `--live_idle_handback` steps at 20 per second; 0 turns that off), or at
+  `--live_idle_handback` steps at 20 per second; 0 turns that off; a Space
+  press keeps control 0.8 s longer, so the fingers can close), or at
   once with E or Enter. You do not turn the gripper, so an episode in which the robot
   has tilted it is one to give up on; with `--live_level` it is turned back
   to point straight down while you control, and those rotation commands are

@@ -6,7 +6,7 @@ import types
 import gymnasium as gym
 import numpy as np
 
-from rlpd.live import (FAST, MAIN_CAMERA, MAIN_FOVY, MAIN_PULL_BACK, MAIN_RAISE, SLOW, WRIST_CAMERA, LiveHuman, key_action,
+from rlpd.live import (FAST, GRIPPER_WAIT_STEPS, MAIN_CAMERA, MAIN_FOVY, MAIN_PULL_BACK, MAIN_RAISE, SLOW, WRIST_CAMERA, LiveHuman, key_action,
                        level_rotation, quarter_turns, screen_axes)
 
 # A camera in front of the table looking back at the robot and a little down,
@@ -155,13 +155,16 @@ def test_takeover_keeps_the_grippers_side_until_space_toggles_it():
 def test_control_returns_to_the_robot_after_a_second_without_keys():
     # Catches a person who forgets Enter staying in control (every idle step
     # recorded as theirs), a hand-back while they still steer or work the
-    # gripper, or the option to hand back at Enter only being ignored.
+    # gripper (a Space press buys the fingers time to close), a movement key
+    # after Space keeping that longer wait, or the option to hand back at
+    # Enter only being ignored.
     idle = [((), ())]
-    script = [(("d",), ("d",))] + idle * 3 + [((), ("space",))] + idle * 4
+    wait = GRIPPER_WAIT_STEPS + 3
+    script = [(("d",), ("d",))] + idle * 3 + [((), ("space",))] + idle * (wait + 1) + [(("d",), ("d",))] + idle * 4
     human = _human(script, idle_handback_steps=3)
     controlled = [human.act(np.zeros(3)) is not None for _ in script]
-    #            key   3 idle steps        Space resets  3 idle, then handed back
-    assert controlled == [True, True, True, True, True, True, True, True, False]
+    #            key, 3 idle steps  Space and its wait      handed back   key, 3 idle, handed back
+    assert controlled == [True] * 4 + [True] * (1 + wait) + [False] + [True] * 4 + [False]
     # The status bar stands out while they control (each frame is drawn before its step's keys are read).
     assert human._screen.alerts == [False] + controlled[:-1]
     enter_only = _human([(("d",), ("d",))] + idle * 50, idle_handback_steps=0)

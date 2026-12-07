@@ -20,6 +20,9 @@ Pressing any movement key or Space takes over. Control goes back to the robot
 at E or Enter, or by itself as soon as the person lets go: once no movement
 key has been held and Space not pressed for idle_handback_steps steps (4,
 i.e. 0.2 s, by default: long enough to change keys without losing control).
+Space buys GRIPPER_WAIT_STEPS more: a person lets go of the movement keys to
+work the gripper, and the fingers need the time to close before they move on
+(without it the robot took control back in the middle of a grasp).
 That is how a SpaceMouse hands back, with no input, and every step a person
 stays in control is recorded as an action of theirs (in a first 40,000-step
 session with a one-second wait and only the far-away Enter, every hand-back
@@ -58,6 +61,7 @@ MAIN_CAMERA, WRIST_CAMERA = "agentview", "robot0_eye_in_hand"
 # the tasks define it, the arm is mostly above the picture.
 MAIN_FOVY, MAIN_RAISE, MAIN_PULL_BACK = 60.0, 0.25, 0.3
 WATCH_SPEEDS = {"1": 0.5, "2": 1.0, "3": 2.0, "4": 4.0}  # of real time, for the robot's steps
+GRIPPER_WAIT_STEPS = 16  # further steps (0.8 s) a Space press keeps control without keys
 DOWN = np.array([0.0, 0.0, -1.0])
 
 
@@ -195,7 +199,12 @@ class LiveHuman:
                 self._watch_speed = WATCH_SPEEDS[key]
             elif key == "space" and self._controlling:
                 self._gripper_closed = not self._gripper_closed
-        self._idle_steps = 0 if held & MOVE_KEYS or "space" in pressed else self._idle_steps + 1
+        if "space" in pressed:
+            self._idle_steps = -GRIPPER_WAIT_STEPS
+        elif held & MOVE_KEYS:
+            self._idle_steps = 0
+        else:
+            self._idle_steps += 1
         if self._controlling and 0 < self._idle_handback_steps < self._idle_steps:
             self._controlling = False
         self._pace(CONTROL_HZ if self._controlling else CONTROL_HZ * self._watch_speed)
