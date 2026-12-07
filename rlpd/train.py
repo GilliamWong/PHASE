@@ -30,6 +30,7 @@ from rlpd.agent import AgentConfig, RLPDAgent, capture_cuda_graph
 from rlpd.data import Batch, TransitionBuffer, discounted_returns, load_demo_buffer, sample_mixed
 from rlpd.env import DEFAULT_HORIZON, RobomimicEnv, download_dataset, read_env_args, seed_env
 from rlpd.human import HumanConfig, SyntheticHuman, critic_q, critic_value
+from rlpd.live import LiveHuman, TkScreen
 from rlpd.operator import load_corrector
 from rlpd.phase import Phase, PhaseConfig
 
@@ -268,7 +269,8 @@ def main():
         or phase_config.phase
         or agent_config.actor_human_state_fraction > 0
     )
-    if learns_from_interventions and not human_config.corrector:
+    live = human_config.gate == "live"  # a person at the keyboard, no corrector
+    if learns_from_interventions and not human_config.corrector and not live:
         # Without interventions these would silently train plain RLPD.
         raise ValueError("--bonus, --bc_weight, --optimistic_critic, --phase and "
                          "--actor_human_state_fraction need --corrector")
@@ -350,7 +352,8 @@ def main():
 
     dataset_path = download_dataset(config.dataset)
     env_args = read_env_args(dataset_path)
-    env = make_env(env_args, config)
+    # A live intervener watches the training env itself.
+    env = make_env(env_args, config, render_mode="rgb_array" if live else None)
     observation = seed_env(env, config.seed)
     eval_env = make_env(env_args, config, render_mode="rgb_array" if config.save_video else None)
     seed_env(eval_env, config.seed + 42)
@@ -400,6 +403,9 @@ def main():
         if human_config.gate == "region":
             regions = demo_regions(human_config, dataset_path, config, agent_config.discount, device)
         human = SyntheticHuman(human_config, correctors, np.random.default_rng(config.seed), value, regions)
+        human.reset()
+    elif live:
+        human = LiveHuman(env.unwrapped, TkScreen())
         human.reset()
     demos_per_minibatch = int(config.batch_size * config.offline_ratio)
     online_per_minibatch = config.batch_size - demos_per_minibatch
@@ -557,7 +563,7 @@ def main():
     buffer_rows_saved = 0
     episode_intervention_steps = total_intervention_steps = 0
     # Human steps so far by each corrector, logged when there are several.
-    corrector_steps = np.zeros(len(human_config.corrector), dtype=np.int64)
+    corrector_steps = np.zeros(max(1, len(human_config.corrector)), dtype=np.int64)  # one live person
     # Per action dimension, how many intervention actions so far are within
     # bc_action_eps of +-1, where BC clamps them (see Actor.log_prob).
     clamped_intervention_actions = np.zeros(action_dim)

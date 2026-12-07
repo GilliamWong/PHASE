@@ -28,6 +28,8 @@ class HumanConfig:
     # "random" with probability intervention_rate; "progress" (Q-OIL's PAM)
     # also with stall_intervention_prob when progress has stalled; "region"
     # when the learner has left the area the human demonstrated in (below).
+    # "live" is not a synthetic human at all: a person at the keyboard decides
+    # (rlpd/live.py), and no corrector is given.
     gate: str = "random"
     intervention_rate: float = 0.005  # PAM's beta when gate=progress
     # Checkpoint whose critic scores progress as V(s) = mean_i Q_i(s, mean

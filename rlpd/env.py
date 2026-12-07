@@ -99,6 +99,9 @@ class RobomimicEnv(gym.Env):
 
         self._placement_rng = np.random.RandomState()
         self._num_steps = 0
+        # The last action taken this episode (None before the first), for a
+        # live intervener who takes over with the gripper as the robot left it.
+        self.last_action = None
 
     @staticmethod
     def _get_obs_dict(raw_obs: Mapping[str, np.ndarray]) -> dict:
@@ -119,10 +122,12 @@ class RobomimicEnv(gym.Env):
         with _use_as_global_numpy_rng(self._placement_rng):
             raw_obs = self._env.reset()
         self._num_steps = 0
+        self.last_action = None
         return flatten_observation(self._get_obs_dict(raw_obs)), {}
 
     def step(self, action):
         raw_obs, _, _, info = self._env.step(action)
+        self.last_action = np.asarray(action)
         self._num_steps += 1
         success = bool(self._env._check_success())
         info = dict(info, is_success=success)

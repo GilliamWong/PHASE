@@ -135,6 +135,20 @@ human can pair the mean-acting RL corrector with sampling operator clones
   trained corrector rescued about 40% of its takeovers, against 80-100% when
   taking over at 2.6-4 spacings.
 
+- `--gate=live`: you are the intervener (no `--corrector`). A window shows
+  the training robot from two cameras; any movement key or Space takes over,
+  Enter hands back, and the run records your steps as interventions like a
+  synthetic human's. Keys: W/S away/toward the main camera, A/D left/right,
+  R/F up/down, Q/E turn, Space gripper, Shift faster, P pause, 1-4 how fast
+  the robot's own steps play. Your steps run in real time. Example (Lift,
+  cloning every action of yours):
+
+  ```
+  python -m rlpd.train --dataset=lift/ph --num_demos=20 --utd_ratio=10 --init_temperature=0.01 --temp_lr=0 --gate=live --phase --bc_weight=1.0 --bc_loss=mse --label_rule=all --shaping_scale=0 --max_steps=40000 --checkpoint_model --checkpoint_buffer --checkpoint_interval=10000 --run_name=live_bcall
+  ```
+
+  Closing the window lets the run finish without further interventions.
+
 A takeover lasts until the episode ends with probability
 `--full_takeover_prob` (0.5), otherwise for a uniform number of steps in
 [`--min_takeover_steps`, `--max_takeover_steps`] (10 to 40). Intervention
