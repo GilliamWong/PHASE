@@ -42,8 +42,11 @@ $$
 
 Two readings come from the same sets with different weights $w$:
 
-- $c_{\text{recent}}(s)$: evidence fades with age (half-life in episodes).
-- $c_{\text{past}}(s)$: all evidence counts equally.
+- $c_{\text{past}}(s)$: all evidence counts equally (the formula above).
+- $c_{\text{recent}}(s)$: evidence fades with age, halving every $H$ episodes, and the imagined failure
+  is replaced by the all-time reading, so a state with no recent evidence reads as it always has:
+  $c_{\text{recent}} = (G_r + a\,c_{\text{past}}) / (G_r + B_r + a)$, with $G_r$, $B_r$ the faded masses.
+- The robot's states before a takeover are in neither set: nobody saw what it would have done.
 
 A state near the demos where the robot keeps failing reads low (a fumbled grasp beside the can). A
 state far from everything reads 0. Both are cases distance to the demos gets wrong.
@@ -99,8 +102,8 @@ $$
 |---|---|---|
 | $\sigma$ | Width of "near", in cross-demo spacings | 1 |
 | $a$ | Imagined failures everywhere | 1 |
-| Half-life of $c_{\text{recent}}$ | How fast old evidence fades, in episodes | to set in stage 1 |
-| Ask threshold and patience | $c_{\text{recent}}$ and $c_{\text{past}}$ below it for some steps | to set in stage 1 |
+| Half-life $H$ of $c_{\text{recent}}$ | How fast old evidence fades, in episodes | 50 (`--standing_half_life`) |
+| Ask threshold and patience | The robot asks once $c_{\text{recent}}$ has been below the threshold for that many steps | 0.5 and 0.8 being compared; 3 steps (`--ask_threshold`, `--ask_patience`) |
 | $\lambda$, $\lambda_{\text{self}}$ | Weights of the two cloning terms | 1, to set in stage 2 |
 | $p$ | Penalty when the human fails an episode | 5 (success pays 10) |
 
@@ -124,7 +127,7 @@ is chosen to break that.
 
 | Stage | Contents | Scored on | State |
 |---|---|---|---|
-| 1 | Two-speed record; the robot asks; a simulated supervisor that answers requests (rescue, carry on, fail); request display in the live window | Human steps for the same success | in progress |
+| 1 | Two-speed record; the robot asks; a simulated supervisor that answers requests (rescue, carry on, fail); request display in the live window | Human steps for the same success | built Dec 7 (commit `f9df360`, 203 tests pass); first simulated test launched Dec 7 |
 | 2 | Cloning by need; recall of own past successes; penalty on human-failed episodes | Learning speed, convergence, speed | not started |
 
 Already in the code (branch `phase-dev2`, local): the all-time record and its use as a takeover-level
@@ -205,6 +208,13 @@ running (results below when in).
 ## Results for version 2
 
 Nothing yet. Tables go here per stage, with the scoring above.
+
+Stage 1 as built: the robot asks while its recent reading is below the threshold. It does not yet
+tell "regressed" from "never managed"; that needs stage 2's recall. A simulated supervisor keeps
+judging by its own trigger but starts a takeover only while asked, so a needless request is declined
+and a robot that does not ask is left alone. First test: clone everything with asking at thresholds
+0.5 and 0.8, releaser and finisher, against clone everything with a supervisor who decides alone
+(0.78 / 0.94 and 0.83 / 0.97, with the human taking about 35% and 37% of steps).
 
 ### Running on December 7 (to be filled in)
 
