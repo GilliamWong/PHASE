@@ -143,7 +143,9 @@ human can pair the mean-acting RL corrector with sampling operator clones
   `--value_regain` (0) above the best at the takeover (negative: never, they
   finish the task). A takeover that has not got there within
   `--max_takeover_steps` ends; with `--value_give_up` the human then fails
-  the episode, as a person does with a state they cannot rescue.
+  the episode, as a person does with a state they cannot rescue. With
+  `--value_idle_steps=N` they keep control for N more steps without moving
+  the arm before handing back, as a person does who waits before letting go.
 
 `--pause_prob=p` makes a human at the keyboard (see `--keyboard_correctors`
 below) stop the arm on a share p of their steps, as a person does while

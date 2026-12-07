@@ -340,6 +340,31 @@ def test_value_gate_supervisor_who_gives_up_ends_the_episode_when_the_takeover_r
         SyntheticHuman(config, [FixedCorrector()], np.random.default_rng(0), lambda o: o[0])
 
 
+def test_value_gate_supervisor_idles_before_handing_back():
+    # Catches the idle steps being skipped, never ending, moving the arm,
+    # dropping the gripper command, or being taken for a takeover that ran
+    # out of steps (which would fail the episode).
+    moving = np.array([0.5, -0.5, 1.0])
+
+    class Mover:
+        def act(self, observation, deterministic):
+            return moving
+
+    ended = []
+    config = HumanConfig(corrector=("unused",), gate="value", max_takeover_steps=3, value_drop=1.0,
+                         value_patience=1, value_regain=0.5, value_give_up=True, value_idle_steps=2)
+    human = SyntheticHuman(config, [Mover()], np.random.default_rng(0), lambda o: o[0],
+                           abandon=lambda: ended.append(True))
+    human.reset()
+    #                       falls rescuing  better: idle, idle   handed back
+    actions = [human.act(np.array([v])) for v in [3.0, 1.0, 2.0, 4.0, 4.0, 4.0, 4.0]]
+    assert [a is not None for a in actions] == [False, True, True, True, True, False, False]
+    assert all((a == moving).all() for a in actions[1:3])
+    assert all((a == [0.0, 0.0, 1.0]).all() for a in actions[3:5]) and not ended
+    with pytest.raises(ValueError):
+        _human(value_idle_steps=2)
+
+
 def test_pauses_stop_the_arm_only_for_the_humans_at_the_keyboard():
     # Catches pauses reaching the skilled humans too, the gripper command
     # being dropped during a pause, or no pauses at all.

@@ -87,6 +87,10 @@ class HumanConfig:
     # takeover; the robot then starts afresh from the score it is left with,
     # or, with value_give_up, the supervisor fails the episode there (as a
     # person does with a state they cannot rescue): it ends at that step.
+    # value_idle_steps: before handing back they keep control for that many
+    # more steps without moving the arm (the gripper keeps its command), as a
+    # person does who waits a moment before letting go; the steps are
+    # recorded as their actions.
     # The corrector is drawn at each takeover. Nothing here uses the
     # demonstrations, so this human shares nothing with PHASE's D_good.
     value_drop: float = 1.0
@@ -94,6 +98,7 @@ class HumanConfig:
     value_stall: int = 0
     value_regain: float = 0.0
     value_give_up: bool = False
+    value_idle_steps: int = 0
     # Per corrector, the dataset mask whose demos are that human's region
     # (e.g. "better_operator_2" in the multi-human datasets), so the humans
     # disagree about where the route is; empty: all the demos, for everyone.
@@ -177,6 +182,8 @@ class SyntheticHuman:
             raise ValueError(f"gate={config.gate} needs a value function (--progress_reference)")
         if config.gate == "value" and (config.value_drop <= 0 or config.value_patience < 1 or config.value_stall < 0):
             raise ValueError("need value_drop > 0, value_patience >= 1 and value_stall >= 0")
+        if config.value_idle_steps < 0 or (config.value_idle_steps > 0 and config.gate != "value"):
+            raise ValueError("value_idle_steps must be >= 0 and needs gate=value")
         if config.value_give_up and (config.gate != "value" or abandon is None):
             raise ValueError("value_give_up needs gate=value and a way to end the episode")
         if not 0.0 <= config.pause_prob < 1.0:
@@ -232,6 +239,8 @@ class SyntheticHuman:
         self._below_steps = 0
         self._best_at_takeover = -math.inf
         self._in_takeover = False
+        # The hand-back is decided and the supervisor is letting go (value_idle_steps).
+        self._idling = False
 
     def reset(self):
         self._takeover_steps_left = 0.0
@@ -241,6 +250,7 @@ class SyntheticHuman:
         self._handbacks = 0
         self._finishing = False
         self._best, self._since_best, self._below_steps, self._in_takeover = -math.inf, 0, 0, False
+        self._idling = False
         if self._config.gate == "region" and len(self._correctors) > 1:
             # This episode's supervisor: their region decides when to step in.
             self.active_corrector = int(self._rng.integers(len(self._correctors)))
@@ -270,6 +280,10 @@ class SyntheticHuman:
         if self._takeover_steps_left == 0:
             return None
         self._takeover_steps_left -= 1
+        if self._idling:
+            action = self._held_action.copy()  # their last command, the arm at rest
+            action[:-1] = 0.0
+            return action
         if self._held_steps_left > 0:
             self._held_steps_left -= 1
             return self._held_action
@@ -330,6 +344,7 @@ class SyntheticHuman:
         config = self._config
         value = self._value(observation)
         if self._takeover_steps_left == 0:
+            self._idling = False
             if self._in_takeover:
                 # The takeover ran out of steps without getting back: the
                 # robot goes on from here, judged against this score.
@@ -351,8 +366,12 @@ class SyntheticHuman:
                 self._best_at_takeover = self._best
                 self._takeover_steps_left = config.max_takeover_steps
             return
+        if self._idling:
+            return
         if config.value_regain >= 0 and value > self._best_at_takeover + config.value_regain:
-            self._takeover_steps_left = 0  # hand back: the learner acts in this state
+            # Hand back: the learner acts in this state, or after the idle steps.
+            self._takeover_steps_left = config.value_idle_steps
+            self._idling = config.value_idle_steps > 0
             self._in_takeover = False
             self._best, self._since_best, self._below_steps = value, 0, 0
 
