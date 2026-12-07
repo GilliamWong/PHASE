@@ -136,19 +136,25 @@ human can pair the mean-acting RL corrector with sampling operator clones
   taking over at 2.6-4 spacings.
 
 - `--gate=live`: you are the intervener (no `--corrector`). A window shows
-  the training robot from two cameras; any movement key or Space takes over,
-  Enter hands back, and the run records your steps as interventions like a
-  synthetic human's. Keys: W/S away/toward the main camera, A/D left/right,
-  R/F up/down, Space gripper, Shift faster, P pause, 1-4 how fast
-  the robot's own steps play. You do not turn the gripper (Lift and Can do
-  not need it). Your steps run in real time. Example (Lift,
-  cloning every action of yours):
+  the training robot from the main camera and from the wrist camera, which
+  looks down the gripper; any movement key or Space takes over, Enter hands
+  back, and the run records your steps as interventions like a synthetic
+  human's. Keys: W/S away/toward the main camera, A/D left/right, R/F
+  up/down, Space gripper, Shift faster, P pause, 1-4 how fast the robot's
+  own steps play, Backspace gives up on the episode (it ends there as a
+  failure). You do not turn the gripper: while you control, it is turned
+  back to point straight down. The gripper stays closed or open as the robot
+  left it until Space. Your steps run in real time. A live run always saves
+  its agent and buffer (as `--checkpoint_model --checkpoint_buffer`), every
+  `--checkpoint_interval` steps and when it ends. Example (Lift, cloning
+  every action of yours):
 
   ```
-  python -m rlpd.train --dataset=lift/ph --num_demos=20 --utd_ratio=10 --init_temperature=0.01 --temp_lr=0 --gate=live --phase --bc_weight=1.0 --bc_loss=mse --label_rule=all --shaping_scale=0 --max_steps=40000 --checkpoint_model --checkpoint_buffer --checkpoint_interval=10000 --run_name=live_bcall
+  python -m rlpd.train --dataset=lift/ph --num_demos=20 --utd_ratio=10 --init_temperature=0.01 --temp_lr=0 --gate=live --phase --bc_weight=1.0 --bc_loss=mse --label_rule=all --shaping_scale=0 --max_steps=40000 --checkpoint_interval=2000 --run_name=live_bcall
   ```
 
-  Closing the window lets the run finish without further interventions.
+  Closing the window (or Ctrl-C) ends the run after saving; `--resume_from`
+  continues it later.
 
 A takeover lasts until the episode ends with probability
 `--full_takeover_prob` (0.5), otherwise for a uniform number of steps in

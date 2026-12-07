@@ -65,7 +65,8 @@ class RobomimicEnv(gym.Env):
     """A Robomimic task with a sparse success reward.
 
     The episode terminates on success with reward success_reward; every other
-    step gives 0. Episodes are truncated after `horizon` steps.
+    step gives 0. Episodes are truncated after `horizon` steps, or at the step
+    after abandon_episode().
     """
 
     metadata = {"render_modes": ["rgb_array"], "render_fps": 20}
@@ -99,9 +100,7 @@ class RobomimicEnv(gym.Env):
 
         self._placement_rng = np.random.RandomState()
         self._num_steps = 0
-        # The last action taken this episode (None before the first), for a
-        # live intervener who takes over with the gripper as the robot left it.
-        self.last_action = None
+        self._abandoned = False
 
     @staticmethod
     def _get_obs_dict(raw_obs: Mapping[str, np.ndarray]) -> dict:
@@ -115,6 +114,23 @@ class RobomimicEnv(gym.Env):
         """The MuJoCo simulation, e.g. for saving and restoring states."""
         return self._env.sim
 
+    @property
+    def gripper_closing(self) -> bool:
+        """Whether the gripper's commanded opening is on the closed side of
+        half open (the commands so far add up to closing)."""
+        return bool(self._env.robots[0].gripper["right"].current_action[-1] > 0)
+
+    @property
+    def gripper_direction(self) -> np.ndarray:
+        """The world direction the gripper points along (unit vector)."""
+        site = self._env.robots[0].eef_site_id["right"]
+        return np.array(self._env.sim.data.site_xmat[site]).reshape(3, 3)[:, 2]
+
+    def abandon_episode(self):
+        """Makes the next step the episode's last: it is truncated there, as
+        if it had run out of time (a live intervener giving up on it)."""
+        self._abandoned = True
+
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
         if seed is not None:
@@ -122,17 +138,16 @@ class RobomimicEnv(gym.Env):
         with _use_as_global_numpy_rng(self._placement_rng):
             raw_obs = self._env.reset()
         self._num_steps = 0
-        self.last_action = None
+        self._abandoned = False
         return flatten_observation(self._get_obs_dict(raw_obs)), {}
 
     def step(self, action):
         raw_obs, _, _, info = self._env.step(action)
-        self.last_action = np.asarray(action)
         self._num_steps += 1
         success = bool(self._env._check_success())
         info = dict(info, is_success=success)
         reward = self._success_reward if success else 0.0
-        truncated = self._num_steps >= self._horizon and not success
+        truncated = (self._num_steps >= self._horizon or self._abandoned) and not success
         obs = flatten_observation(self._get_obs_dict(raw_obs))
         return obs, reward, success, truncated, info
 

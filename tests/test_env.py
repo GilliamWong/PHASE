@@ -59,3 +59,37 @@ def test_seeded_resets_are_reproducible():
     obs_b, _ = env_b.reset(seed=3)
     np.testing.assert_array_equal(obs_a, obs_b)
     assert not np.allclose(env_a.reset()[0], obs_a)  # later resets still vary
+
+
+def test_abandoned_episode_ends_at_the_next_step_and_reset_clears_it():
+    # Catches a given-up episode running on to the horizon, or the next
+    # episode ending at its first step as well.
+    env = RobomimicEnv(read_env_args(cached_dataset("lift/ph")))
+    env.reset(seed=0)
+    still = np.zeros(7, dtype=np.float32)
+    assert not env.step(still)[3]
+    env.abandon_episode()
+    _, reward, terminated, truncated, info = env.step(still)
+    assert truncated and not terminated and reward == 0 and not info["is_success"]
+    env.reset()
+    assert not env.step(still)[3]
+
+
+def test_gripper_state_follows_the_commands_and_the_arm():
+    # Catches the gripper's side read from the wrong finger or sign (a live
+    # takeover would open a closed gripper), and the pointing direction read
+    # from the wrong axis.
+    env = RobomimicEnv(read_env_args(cached_dataset("lift/ph")))
+    env.reset(seed=0)
+    assert not env.gripper_closing  # half open at reset counts as open
+    assert env.gripper_direction[2] < -0.95  # pointing down at the table
+    close, open_, tilt = (np.array([0, 0, 0, *turn, grip], dtype=np.float32)
+                          for turn, grip in (((0, 0, 0), 1), ((0, 0, 0), -1), ((0, 1, 0), 1)))
+    env.step(close)
+    assert env.gripper_closing
+    env.step(open_)
+    env.step(open_)
+    assert not env.gripper_closing
+    for _ in range(20):
+        env.step(tilt)
+    assert env.gripper_direction[2] > -0.5  # turned well away from straight down

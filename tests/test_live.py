@@ -6,11 +6,15 @@ import types
 import gymnasium as gym
 import numpy as np
 
-from rlpd.live import FAST, SLOW, LiveHuman, key_action, screen_axes
+from rlpd.live import FAST, MAIN_CAMERA, SLOW, WRIST_CAMERA, LiveHuman, key_action, level_rotation, quarter_turns, screen_axes
 
 # A camera in front of the table looking back at the robot and a little down,
 # like Robomimic's agentview: its right is world +y, it looks along -x.
 AGENTVIEW = np.array([[0.0, 0.5, 0.866], [1.0, 0.0, 0.0], [0.0, 0.866, -0.5]])
+# A camera looking straight down whose image right is world -y and image up
+# world +x, as the Panda's wrist camera is at reset: upside down next to AGENTVIEW.
+WRIST = np.array([[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
+DOWN = np.array([0.0, 0.0, -1.0])
 
 
 def test_screen_axes_are_the_cameras_horizontal_right_and_away():
@@ -32,36 +36,85 @@ def test_key_action_moves_along_the_screen_and_sets_the_gripper():
     np.testing.assert_allclose(key_action({"a", "d", "f"}, right, away, False, 7), [0, 0, -SLOW, 0, 0, 0, -1])
 
 
+def _rotate(vector, rotation):
+    """vector turned by the rotation vector (Rodrigues' formula)."""
+    angle = np.linalg.norm(rotation)
+    if angle == 0:
+        return vector
+    axis = rotation / angle
+    return (vector * np.cos(angle) + np.cross(axis, vector) * np.sin(angle)
+            + axis * (axis @ vector) * (1 - np.cos(angle)))
+
+
+def test_level_rotation_turns_the_gripper_straight_down():
+    # Catches the rotation's sign or axis being wrong (the gripper would tip
+    # further over), a gripper already level being turned, or one pointing
+    # straight up (no unique axis) being left there.
+    for direction in ([1.0, 0.0, 0.0], [0.0, -0.6, 0.8], [0.3, 0.4, -0.866], [0.0, 0.0, 1.0]):
+        direction = np.array(direction) / np.linalg.norm(direction)
+        np.testing.assert_allclose(_rotate(direction, level_rotation(direction)), DOWN, atol=1e-3)
+    np.testing.assert_allclose(level_rotation(DOWN), 0.0)
+    # The shortest way: a quarter turn for a gripper pointing sideways.
+    np.testing.assert_allclose(np.linalg.norm(level_rotation(np.array([0.0, 1.0, 0.0]))), np.pi / 2)
+
+
+def test_quarter_turns_bring_the_main_views_right_to_the_right():
+    # Catches the wrist view left as mounted (upside down next to the main
+    # view, so the person steers mirrored on it) or turned the wrong way.
+    right, _ = screen_axes(AGENTVIEW)
+    assert quarter_turns(WRIST, right) == 2
+    assert quarter_turns(AGENTVIEW, right) == 0
+    # A camera whose image up is the main view's right: one clockwise quarter turn.
+    up_is_right = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
+    assert quarter_turns(up_is_right, right) == 1
+
+
 class ScriptedScreen:
     """Each poll returns the next (held, pressed) pair of the script."""
 
     def __init__(self, script):
         self._script = list(script)
         self.closed = False
-        self.statuses = []
+        self.frames = []
 
     def poll(self):
         held, pressed = self._script.pop(0)
         return set(held), list(pressed)
 
     def show(self, frames, status):
-        self.statuses.append(status)
+        self.frames = frames
 
 
-def _env(last_action=None):
-    model = types.SimpleNamespace(
-        ncam=2, camera_id2name=lambda i: ["agentview", "sideview"][i],
-        camera_name2id=lambda name: ["agentview", "sideview"].index(name),
-    )
-    sim = types.SimpleNamespace(
-        model=model, data=types.SimpleNamespace(cam_xmat=np.stack([AGENTVIEW.reshape(9)] * 2)),
-        render=lambda width, height, camera_name: np.zeros((height, width, 3), np.uint8),
-    )
-    return types.SimpleNamespace(sim=sim, action_space=gym.spaces.Box(-1, 1, (7,), np.float32), last_action=last_action)
+class FakeEnv:
+    """The parts of RobomimicEnv the live human uses."""
+
+    def __init__(self, gripper_closing=False, gripper_direction=DOWN):
+        cameras = [MAIN_CAMERA, WRIST_CAMERA]
+        self.sim = types.SimpleNamespace(
+            model=types.SimpleNamespace(camera_name2id=cameras.index),
+            data=types.SimpleNamespace(cam_xmat=np.stack([AGENTVIEW.reshape(9), WRIST.reshape(9)])),
+            render=self._render,
+        )
+        self.action_space = gym.spaces.Box(-1, 1, (7,), np.float32)
+        self.gripper_closing = gripper_closing
+        self.gripper_direction = gripper_direction
+        self.abandoned = 0
+
+    @staticmethod
+    def _render(width, height, camera_name):
+        # MuJoCo's buffer is upside down: its last row is the image's top. The
+        # wrist image has a mark at the middle of its left edge.
+        frame = np.zeros((height, width, 3), np.uint8)
+        if camera_name == WRIST_CAMERA:
+            frame[height // 2, 0] = 255
+        return frame
+
+    def abandon_episode(self):
+        self.abandoned += 1
 
 
 def _human(script, env=None, **kwargs):
-    human = LiveHuman(env or _env(), ScriptedScreen(script), sleep=lambda seconds: None, **kwargs)
+    human = LiveHuman(env or FakeEnv(), ScriptedScreen(script), sleep=lambda seconds: None, **kwargs)
     human.reset()
     return human
 
@@ -75,20 +128,50 @@ def test_person_takes_over_with_a_move_key_and_hands_back_with_enter():
     actions = [human.act(np.zeros(3)) for _ in script]
     assert [a is not None for a in actions] == [False, True, True, True, False, False]
     np.testing.assert_allclose(actions[1][:3], [0, SLOW, 0])
-    np.testing.assert_allclose(actions[2][:3], [0, 0, 0])  # in control, holding still
+    np.testing.assert_allclose(actions[2], [0, 0, 0, 0, 0, 0, -1])  # in control, holding still
 
 
-def test_takeover_keeps_the_robots_gripper_until_space_toggles_it():
+def test_takeover_keeps_the_grippers_side_until_space_toggles_it():
     # Catches a takeover that opens the gripper on an object the robot is
-    # holding, or Space not toggling.
-    holding = np.array([0, 0, 0, 0, 0, 0, 1.0])
+    # holding (or closes an open one), or Space not toggling.
     script = [(("r",), ("r",)), (("r",), ("space",)), (("r",), ("space",))]
-    human = _human(script, _env(last_action=holding))
-    grippers = [human.act(np.zeros(3))[-1] for _ in script]
-    assert grippers == [1.0, -1.0, 1.0]
+    grippers = lambda env: [human.act(np.zeros(3))[-1] for human in [_human(script, env)] for _ in script]
+    assert grippers(FakeEnv(gripper_closing=True)) == [1.0, -1.0, 1.0]
+    assert grippers(FakeEnv(gripper_closing=False)) == [-1.0, 1.0, -1.0]
     # Space alone also takes over, and its first press already toggles.
-    human = _human([((), ("space",))], _env(last_action=holding))
+    human = _human([((), ("space",))], FakeEnv(gripper_closing=True))
     assert human.act(np.zeros(3))[-1] == -1.0
+
+
+def test_person_in_control_levels_a_tilted_gripper():
+    # Catches a gripper the robot left pointing sideways staying that way
+    # under the person (who has no keys to turn it), or commands past the
+    # action range.
+    sideways = FakeEnv(gripper_direction=np.array([1.0, 0.0, 0.0]))
+    action = _human([(("r",), ("r",))], sideways).act(np.zeros(3))
+    np.testing.assert_allclose(action[3:6], [0.0, 1.0, 0.0])  # a quarter turn about +y, clipped to 1
+    np.testing.assert_allclose(action[2], SLOW)
+
+
+def test_backspace_gives_up_on_the_episode_without_handing_back():
+    # Catches the give-up key not ending the episode, or handing the last
+    # step back to the robot (the takeover would look returned, not failed).
+    env = FakeEnv()
+    human = _human([(("d",), ("d",)), (("d",), ("backspace",)), ((), ("backspace",))], env)
+    assert human.act(np.zeros(3)) is not None and env.abandoned == 0
+    assert human.act(np.zeros(3)) is not None and env.abandoned == 1
+    human.reset()  # the next episode: the robot's, and it can be given up too
+    assert human.act(np.zeros(3)) is None and env.abandoned == 2
+
+
+def test_wrist_view_is_shown_turned_to_match_the_main_view():
+    # Catches the wrist image drawn as mounted: its left edge must be drawn
+    # on the right, since its right is the main view's left.
+    human = _human([((), ())], frame_size=8)
+    human.act(np.zeros(3))
+    main, wrist = human._screen.frames
+    assert main.shape == wrist.shape == (8, 8, 3)
+    assert wrist[:, -1].any() and not wrist[:, 0].any()
 
 
 def test_steps_run_in_real_time_for_the_person_and_faster_for_the_robot():
@@ -101,7 +184,7 @@ def test_steps_run_in_real_time_for_the_person_and_faster_for_the_robot():
         now[0] += seconds
 
     script = [((), ()), ((), ()), ((), ("4",)), ((), ()), (("d",), ("d",)), (("d",), ())]
-    human = LiveHuman(_env(), ScriptedScreen(script), sleep=sleep, clock=lambda: now[0])
+    human = LiveHuman(FakeEnv(), ScriptedScreen(script), sleep=sleep, clock=lambda: now[0])
     human.reset()
     for _ in script:
         human.act(np.zeros(3))
@@ -109,9 +192,13 @@ def test_steps_run_in_real_time_for_the_person_and_faster_for_the_robot():
     np.testing.assert_allclose(sleeps, [1 / 40, 1 / 80, 1 / 80, 1 / 20, 1 / 20])
 
 
-def test_closing_the_window_leaves_the_robot_alone():
-    # Catches a closed window crashing the run or freezing the last command.
+def test_closing_the_window_or_stop_ends_the_persons_part():
+    # Catches a closed window crashing the run, freezing the last command, or
+    # not telling the training loop to stop.
     human = _human([(("d",), ("d",))])
-    assert human.act(np.zeros(3)) is not None
+    assert human.act(np.zeros(3)) is not None and not human.stopped
     human._screen.closed = True
-    assert human.act(np.zeros(3)) is None
+    assert human.stopped and human.act(np.zeros(3)) is None
+    human = _human([])
+    human.stop()
+    assert human.stopped and human.act(np.zeros(3)) is None

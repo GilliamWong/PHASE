@@ -14,6 +14,7 @@ import dataclasses
 import glob
 import json
 import os
+import signal
 import time
 import typing
 from dataclasses import dataclass
@@ -270,6 +271,9 @@ def main():
         or agent_config.actor_human_state_fraction > 0
     )
     live = human_config.gate == "live"  # a person at the keyboard, no corrector
+    if live:
+        # A person's steps cannot be redone: a live run always saves them.
+        config = dataclasses.replace(config, checkpoint_model=True, checkpoint_buffer=True)
     if learns_from_interventions and not human_config.corrector and not live:
         # Without interventions these would silently train plain RLPD.
         raise ValueError("--bonus, --bc_weight, --optimistic_critic, --phase and "
@@ -407,6 +411,8 @@ def main():
     elif live:
         human = LiveHuman(env.unwrapped, TkScreen())
         human.reset()
+        # Ctrl-C ends the run like closing the window does: saved, at the next step.
+        signal.signal(signal.SIGINT, lambda *_: human.stop())
     demos_per_minibatch = int(config.batch_size * config.offline_ratio)
     online_per_minibatch = config.batch_size - demos_per_minibatch
     use_demos = demos_per_minibatch > 0 or config.pretrain_steps > 0
@@ -641,8 +647,30 @@ def main():
         rebuilt = f", D_good {len(phase.good)}, support {len(phase.support)}" if phase is not None else ""
         print(f"resumed {run_dir} at step {first_step} with {len(rows)} buffer rows{rebuilt}", flush=True)
     progress = tqdm.tqdm(range(first_step, config.max_steps + 1), smoothing=0.1, disable=not config.tqdm)
+    def save_checkpoint(step: int, rows_end: int):
+        """Saves the agent, and the online buffer's rows up to rows_end that
+        no earlier save holds, under the step's name."""
+        nonlocal buffer_rows_saved
+        if config.checkpoint_model:
+            torch.save({"step": step, **agent.checkpoint()}, os.path.join(checkpoint_dir, f"step_{step:07d}.pt"))
+        if config.checkpoint_buffer:
+            # Only the rows added since the previous save: full copies at
+            # every save would grow quadratically on disk. The online buffer
+            # holds one row per step and never wraps, so concatenating the
+            # files in step order rebuilds it.
+            path = os.path.join(buffer_dir, f"step_{step:07d}.pt")
+            rows = online.rows[buffer_rows_saved:rows_end].cpu()
+            if os.path.exists(path):  # a live run's last save, at a step already saved
+                rows = torch.cat([torch.load(path, map_location="cpu"), rows])
+            torch.save(rows, path)
+            buffer_rows_saved = rows_end
+
+    last_step = first_step + config.pretrain_steps - 1  # the last step taken
     for i in progress:
         step = i + config.pretrain_steps
+        if live and human.stopped:
+            break
+        last_step = step
         human_action = human.act(observation) if human is not None else None
         intervened = human_action is not None
         if intervened:
@@ -772,25 +800,16 @@ def main():
             progress.set_postfix(progress_stats, refresh=False)
         # Files are named by the step on TensorBoard's x-axis.
         if i % config.checkpoint_interval == 0:
-            if config.checkpoint_model:
-                torch.save(
-                    {"step": step, **agent.checkpoint()},
-                    os.path.join(checkpoint_dir, f"step_{step:07d}.pt"),
-                )
-            if config.checkpoint_buffer:
-                # Only the rows added since the previous save: full copies at
-                # every save would grow quadratically on disk. The online
-                # buffer holds one row per step and never wraps, so
-                # concatenating the files in step order rebuilds it. Rows of
-                # an intervention still in progress wait for the next save,
-                # since PHASE writes their BC labels only when it ends.
-                rows_to_save = intervention_rows[0] if intervention_rows else len(online)
-                torch.save(
-                    online.rows[buffer_rows_saved:rows_to_save].cpu(),
-                    os.path.join(buffer_dir, f"step_{step:07d}.pt"),
-                )
-                buffer_rows_saved = rows_to_save
+            # Rows of an intervention still in progress wait for the next
+            # save, since PHASE writes their BC labels only when it ends.
+            save_checkpoint(step, intervention_rows[0] if intervention_rows else len(online))
 
+    if live:
+        # Whatever the last interval's save does not hold, when the person
+        # stops the run or it ends between intervals; a takeover in progress
+        # is saved without its PHASE labels.
+        save_checkpoint(last_step, len(online))
+        print(f"live run saved in {run_dir}: {len(online)} steps, the last one step {last_step}", flush=True)
     writer.close()
 
 
