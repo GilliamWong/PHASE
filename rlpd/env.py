@@ -79,6 +79,11 @@ class RobomimicEnv(gym.Env):
     With fixed_start_seed every episode starts from the same placement (the
     one that seed draws), as in Q-OIL's runs, instead of a new random one;
     envs given the same seed share it, whatever seed their resets get.
+
+    give_up_penalty: the reward of the step at which a given-up episode ends
+    is minus this, so the critic learns that whoever supervised judged the
+    state hopeless (without it the step gives 0 and the critic keeps its own
+    estimate of what would have followed).
     """
 
     metadata = {"render_modes": ["rgb_array"], "render_fps": 20}
@@ -91,7 +96,11 @@ class RobomimicEnv(gym.Env):
         render_mode: Optional[str] = None,
         rotation: bool = True,
         fixed_start_seed: Optional[int] = None,
+        give_up_penalty: float = 0.0,
     ):
+        if give_up_penalty < 0:
+            raise ValueError("give_up_penalty must be non-negative")
+        self._give_up_penalty = give_up_penalty
         self.render_mode = render_mode
         self._rotation = rotation
         self._fixed_start_seed = fixed_start_seed
@@ -180,7 +189,7 @@ class RobomimicEnv(gym.Env):
         self._num_steps += 1
         success = bool(self._env._check_success())
         info = dict(info, is_success=success)
-        reward = self._success_reward if success else 0.0
+        reward = self._success_reward if success else -self._give_up_penalty if self._abandoned else 0.0
         truncated = (self._num_steps >= self._horizon or self._abandoned) and not success
         obs = flatten_observation(self._get_obs_dict(raw_obs))
         return obs, reward, success, truncated, info

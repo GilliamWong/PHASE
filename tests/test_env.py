@@ -88,6 +88,19 @@ def test_abandoned_episode_ends_at_the_next_step_and_reset_clears_it():
     assert not env.step(still)[3]
 
 
+def test_give_up_penalty_is_the_reward_of_the_step_that_ends_a_given_up_episode():
+    # Catches the penalty on ordinary steps, on a later episode, or missing.
+    env = RobomimicEnv(read_env_args(cached_dataset("lift/ph")), give_up_penalty=3.0)
+    env.reset(seed=0)
+    still = np.zeros(7, dtype=np.float32)
+    assert env.step(still)[1] == 0
+    env.abandon_episode()
+    _, reward, terminated, truncated, _ = env.step(still)
+    assert reward == -3.0 and truncated and not terminated
+    env.reset()
+    assert env.step(still)[1] == 0
+
+
 def test_gripper_state_follows_the_commands_and_the_arm():
     # Catches the gripper's side read from the wrong finger or sign (a live
     # takeover would open a closed gripper), and the pointing direction read

@@ -343,6 +343,20 @@ def test_shaping_drops_the_next_potential_only_at_terminals():
     np.testing.assert_allclose(shaping.numpy(), [0.9, 0.0], atol=1e-6)
 
 
+def test_leave_cost_charges_each_step_that_ends_beyond_the_margin():
+    # Catches a charge inside the margin, one refunded on the way back (as a
+    # potential would), a missing cap, or charging the state left instead of
+    # the one reached. Epsilon is 0.2 in x and the demos end at x = 1.
+    phase = _phase(shaping_scale=0.0, leave_cost=0.1, leave_margin=2.0, leave_cap=5.0)
+    s = torch.as_tensor(_lift_observations([0.5, 0.5, 0.5, 5.0]))
+    s_next = torch.as_tensor(_lift_observations([0.95, 1.5, 5.0, 0.5]))
+    charge = phase.shaping(s, s_next, masks=torch.ones(4))
+    #                                          inside  0.5 eps beyond  capped  back inside
+    np.testing.assert_allclose(charge.numpy(), [0.0, -0.05, -0.5, 0.0], atol=1e-4)
+    with pytest.raises(ValueError):
+        _phase(leave_cost=-1.0)
+
+
 def test_shaping_enters_the_critic_target_as_extra_reward():
     # Catches shaping that is computed but never reaches the critic, or that
     # enters with the wrong sign or discount.

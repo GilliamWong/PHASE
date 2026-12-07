@@ -151,6 +151,15 @@ human can pair the mean-acting RL corrector with sampling operator clones
 below) stop the arm on a share p of their steps, as a person does while
 thinking; the steps are recorded as their actions.
 
+- `--give_up_penalty=p` (0 is off): the step at which a supervisor, live or
+  simulated, gives up on an episode gets reward -p, so the critic hears that
+  the state was judged not worth rescuing (success pays 10).
+- `--leave_cost=c` (0 is off; needs `--phase`): a charge in the critic's
+  reward for being far from D_good: c per step for every epsilon the state
+  reached lies beyond `--leave_margin` (2) epsilons, up to `--leave_cap` (5).
+  Not refunded on the way back, unlike shaping, so time spent outside costs
+  and returning is cheaper than staying out; D_good grows with the robot's
+  successes, so a new route is charged only until it has worked.
 - `--critic_return_floor=w` (0 is off): for every human action whose episode
   went on to succeed, each critic is penalised (weight w) for valuing the
   action below the discounted return that was then collected. It uses the

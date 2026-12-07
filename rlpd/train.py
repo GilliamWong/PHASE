@@ -62,6 +62,11 @@ class TrainConfig:
     # same object placement (the one --seed draws), as in Q-OIL's runs,
     # instead of a new random placement each episode.
     fixed_start: bool = False
+    # The step at which a supervisor (live or simulated) gives up on an
+    # episode gets minus this as its reward: their verdict that the state was
+    # not worth rescuing, which the critic otherwise never hears (success
+    # pays --success_reward). 0 is off.
+    give_up_penalty: float = 0.0
     max_steps: int = 300_000  # environment steps
     # Random-action steps before updates begin. 200 is the only "training
     # starts" value Q-OIL gives (its VLA table); with demos in every batch a
@@ -145,6 +150,7 @@ def make_env(
             render_mode=render_mode,
             rotation=config.rotation,
             fixed_start_seed=config.seed if config.fixed_start else None,
+            give_up_penalty=config.give_up_penalty,
         ),
         buffer_length=1,
     )
@@ -285,9 +291,11 @@ def main():
         or phase_config.phase
         or agent_config.actor_human_state_fraction > 0
     )
-    if agent_config.critic_return_floor > 0 and phase_config.phase and phase_config.shaping_scale != 0:
-        # The floor is the return of the task reward; a shaped critic's values are not comparable.
-        raise ValueError("--critic_return_floor needs --shaping_scale=0")
+    if agent_config.critic_return_floor > 0 and phase_config.phase and (
+        phase_config.shaping_scale != 0 or phase_config.leave_cost > 0
+    ):
+        # The floor is the return of the task reward; a shaped or charged critic's values are not comparable.
+        raise ValueError("--critic_return_floor needs --shaping_scale=0 and --leave_cost=0")
     live = human_config.gate == "live"  # a person at the keyboard, no corrector
     if live:
         # A person's steps cannot be redone: a live run always saves them.

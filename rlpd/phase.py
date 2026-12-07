@@ -49,6 +49,17 @@ class PhaseConfig:
     # which made the critic's targets jagged; a larger multiple smooths it
     # without changing the labels.
     kernel_width_multiple: float = 1.0
+    # A charge for being far from D_good (the demos and the robot's own states
+    # that led to success), in the critic's reward: each step costs leave_cost
+    # per epsilon that the state it reaches lies beyond leave_margin epsilons
+    # from D_good, up to leave_cap epsilons. Unlike the potential it is not
+    # refunded on the way back, so time spent outside costs and heading back
+    # is cheaper than staying out; inside the margin exploring is free. D_good
+    # grows with the robot's successes, so a new route is charged only until
+    # it has worked. 0 is off. (The task pays 10 at success.)
+    leave_cost: float = 0.0
+    leave_margin: float = 2.0
+    leave_cap: float = 5.0
     # Which human actions are cloned and which states become shaping centers:
     # "first_return" (the write-up): clone up to the first state near D_good,
     #   shape from there to the handback, even where the human drifts away
@@ -251,6 +262,8 @@ class Phase:
             raise ValueError(f"unknown finish_placement {config.finish_placement!r}; use 'end' or 'scattered'")
         if config.finish_placement == "scattered" and (rng is None or config.finish_steps == 0):
             raise ValueError("finish_placement='scattered' needs an rng and finish_steps > 0")
+        if config.leave_cost < 0 or config.leave_margin < 0 or config.leave_cap <= 0:
+            raise ValueError("need leave_cost >= 0, leave_margin >= 0 and leave_cap > 0")
         if config.label_rule not in rules:
             raise ValueError(f"unknown label_rule {config.label_rule!r}; use one of {rules}")
         if config.label_rule == "random" and rng is None:
@@ -325,10 +338,16 @@ class Phase:
         self, observations: torch.Tensor, next_observations: torch.Tensor, masks: torch.Tensor
     ) -> torch.Tensor:
         """F(s, s') = gamma * mask * Phi(s') - Phi(s), from the current support.
-        mask is 0 only at true terminals, so timeouts keep Phi(s')."""
+        mask is 0 only at true terminals, so timeouts keep Phi(s'). With
+        leave_cost, minus the charge for how far beyond the margin s' lies
+        from D_good."""
         potentials = self.potential(torch.cat([observations, next_observations]))
         potential, next_potential = potentials.split(len(observations))
-        return self.discount * masks * next_potential - potential
+        shaped = self.discount * masks * next_potential - potential
+        if self.config.leave_cost > 0:
+            beyond = (self.good_distance(next_observations) - self.config.leave_margin).clamp(0.0, self.config.leave_cap)
+            shaped = shaped - self.config.leave_cost * beyond
+        return shaped
 
     def add_good(self, observations: np.ndarray):
         """Adds robot-controlled states from which an episode succeeded."""
