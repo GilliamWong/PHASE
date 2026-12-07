@@ -68,6 +68,12 @@ class PhaseConfig:
     label_rule: str = "first_return"
     random_bc_fraction: float = 0.7
     finish_steps: int = 0
+    # A control for "recover_and_finish": "scattered" clones, in a takeover
+    # that ends with success, as many extra actions as "end" would (its last
+    # finish_steps), but picked at random among those the recovery left
+    # uncloned. The same takeovers and the same amount of cloning, so a
+    # difference from "end" is due to where in the takeover the actions are.
+    finish_placement: str = "end"
     # For label_rule="first_return": interventions whose takeover state is
     # near D_good are shaped (centers s_1..s_K) instead of cloned in full.
     on_route_shape_only: bool = False
@@ -241,6 +247,10 @@ class Phase:
         rules = ("first_return", "per_state", "recover_and_finish", "all", "random")
         if config.finish_steps < 0:
             raise ValueError("finish_steps must be 0 (the whole takeover) or a number of steps")
+        if config.finish_placement not in ("end", "scattered"):
+            raise ValueError(f"unknown finish_placement {config.finish_placement!r}; use 'end' or 'scattered'")
+        if config.finish_placement == "scattered" and (rng is None or config.finish_steps == 0):
+            raise ValueError("finish_placement='scattered' needs an rng and finish_steps > 0")
         if config.label_rule not in rules:
             raise ValueError(f"unknown label_rule {config.label_rule!r}; use one of {rules}")
         if config.label_rule == "random" and rng is None:
@@ -360,8 +370,12 @@ class Phase:
         else:
             bc, centers = np.ones(num_actions, bool), steps[:0]
         if self.config.label_rule == "recover_and_finish" and succeeded:
-            bc = bc.copy()
-            bc[num_actions - (self.config.finish_steps or num_actions):] = True
+            finish = steps[:num_actions] >= num_actions - (self.config.finish_steps or num_actions)
+            if self.config.finish_placement == "scattered":
+                extra = int((finish & ~bc).sum())
+                finish = np.zeros(num_actions, bool)
+                finish[self._rng.choice(np.flatnonzero(~bc), size=extra, replace=False)] = True
+            bc = bc | finish
         if cloneable is not None:
             bc = bc & np.asarray(cloneable, dtype=bool)
         if self.config.shape_all_interventions:

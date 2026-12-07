@@ -165,6 +165,22 @@ def test_recover_and_finish_adds_the_end_of_takeovers_that_complete_the_task(rul
     np.testing.assert_array_equal(label.bc, np.array(bc, bool))
 
 
+def test_scattered_finish_clones_as_many_actions_as_the_end_would_but_elsewhere():
+    # Catches the control cloning a different amount than the rule it is a
+    # control for, touching takeovers that did not succeed, or always
+    # picking the end after all.
+    demos = torch.as_tensor(_lift_observations(np.linspace(0.0, 1.0, 11)))
+    config = PhaseConfig(phase=True, label_rule="recover_and_finish", finish_steps=2, finish_placement="scattered")
+    phase = Phase(config, "lift", demos, capacity=1000, discount=0.9, rng=np.random.default_rng(0))
+    xs = [5.0, 3.0, 0.95, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4]  # recovery: the first two of eight actions
+    labels = np.array([phase.label(_lift_observations(xs), succeeded=True).bc for _ in range(30)])
+    assert (labels.sum(axis=1) == 4).all() and labels[:, :2].all()
+    assert labels[:, 2:6].any() and not labels[:, 6:].all()
+    np.testing.assert_array_equal(phase.label(_lift_observations(xs)).bc, [1, 1, 0, 0, 0, 0, 0, 0])
+    with pytest.raises(ValueError):
+        _phase(label_rule="recover_and_finish", finish_placement="scattered", finish_steps=2)  # no rng
+
+
 @pytest.mark.parametrize(
     "xs",
     [[0.55, 3.0, 0.5], [5.0, 3.0, 0.95, 2.0, 0.5], [5.0, 3.0, 4.0]],
