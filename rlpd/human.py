@@ -79,14 +79,18 @@ class HumanConfig:
     # even with corrector_deterministic, so one human can mix a mean-acting
     # RL corrector with sampling operator clones (a mixed-quality human).
     stochastic_correctors: Tuple[int, ...] = ()
-    # Keyboard-style teleoperation, applied to every corrector action alike
-    # (the write-up's synthetic human; 0 and 1 are off). keyboard_threshold:
+    # Keyboard-style teleoperation of the corrector's actions (the write-up's
+    # synthetic human; 0 and 1 are off). keyboard_threshold:
     # each arm axis becomes -1, 0 or +1 (0 where the corrector's |action| is
     # below it), as full-speed key presses, and the gripper (last dimension)
     # becomes -1 or +1. hold_steps: each command is kept for that many steps,
     # as a held key, before the human decides again.
     keyboard_threshold: float = 0.0
     hold_steps: int = 1
+    # Indices (into --corrector) of the correctors the two options above apply
+    # to, so some humans can be clumsier at the controls than others while
+    # knowing the task equally well; empty: all of them.
+    keyboard_correctors: Tuple[int, ...] = ()
 
 
 def keyboard_action(action: np.ndarray, threshold: float) -> np.ndarray:
@@ -153,9 +157,9 @@ class SyntheticHuman:
             raise ValueError("need max_takeover_steps >= 1")
         if not correctors:
             raise ValueError("SyntheticHuman needs at least one corrector")
-        if any(not 0 <= i < len(correctors) for i in config.stochastic_correctors):
-            raise ValueError(f"stochastic_correctors {config.stochastic_correctors} index past the "
-                             f"{len(correctors)} correctors")
+        for name in ("stochastic_correctors", "keyboard_correctors"):
+            if any(not 0 <= i < len(correctors) for i in getattr(config, name)):
+                raise ValueError(f"{name} {getattr(config, name)} index past the {len(correctors)} correctors")
         if not 0.0 <= config.keyboard_threshold < 1.0 or config.hold_steps < 1:
             raise ValueError("need 0 <= keyboard_threshold < 1 and hold_steps >= 1")
         self._config = config
@@ -220,10 +224,11 @@ class SyntheticHuman:
         corrector = self._correctors[self.active_corrector]
         deterministic = config.corrector_deterministic and self.active_corrector not in config.stochastic_correctors
         action = corrector.act(observation, deterministic=deterministic)
-        if config.keyboard_threshold > 0:
+        at_keyboard = not config.keyboard_correctors or self.active_corrector in config.keyboard_correctors
+        if at_keyboard and config.keyboard_threshold > 0:
             action = keyboard_action(action, config.keyboard_threshold)
         self._held_action = action
-        self._held_steps_left = config.hold_steps - 1
+        self._held_steps_left = config.hold_steps - 1 if at_keyboard else 0
         return action
 
     def _begin_takeover(self):

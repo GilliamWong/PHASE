@@ -161,6 +161,26 @@ def test_held_commands_repeat_and_reset_with_each_takeover():
     np.testing.assert_array_equal(keyboard.act(np.zeros(1)), [0.0, -1.0])
 
 
+def test_keyboard_options_apply_only_to_the_listed_correctors():
+    # Catches the keyboard handicap reaching every human (no skilled one left
+    # to compare with) or none of the listed ones.
+    correctors = [CountingCorrector(), CountingCorrector()]
+    human = _human(correctors, intervention_rate=1.0, full_takeover_prob=0.0, min_takeover_steps=4,
+                   max_takeover_steps=4, keyboard_threshold=0.5, hold_steps=2, keyboard_correctors=(1,))
+    seen = set()
+    for _ in range(20):
+        calls = [c.calls for c in correctors]
+        actions = [human.act(np.zeros(1)) for _ in range(4)]
+        i = human.active_corrector
+        seen.add(i)
+        if i == 0:  # skilled: decides every step, actions as the corrector gave them
+            assert correctors[0].calls - calls[0] == 4 and all(a[-1] == -0.5 for a in actions)
+        else:  # at the keyboard: full key presses, each held for two steps
+            assert correctors[1].calls - calls[1] == 2 and all(a[-1] == -1.0 for a in actions)
+            assert (actions[0] == actions[1]).all() and (actions[2] == actions[3]).all()
+    assert seen == {0, 1}
+
+
 def test_one_corrector_keeps_the_random_stream():
     # Catches the multi-corrector draw shifting single-corrector runs, whose
     # takeover times would then differ from runs made before the option.
