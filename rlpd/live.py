@@ -5,10 +5,14 @@ act() at each step), so the training loop treats the two alike. It shows the
 robot in a window and lets the person take over, steer the arm and hand back:
 
     W / S       away from / toward the main camera      R / F    up / down
-    A / D       left / right on the main view           Q / E    turn the gripper
-    Space       close / open the gripper                Shift    faster (hold)
-    Enter       hand control back to the robot          P        pause
+    A / D       left / right on the main view           Shift    faster (hold)
+    Space       close / open the gripper                P        pause
+    Enter       hand control back to the robot
     1 - 4       how fast the robot's own steps play (x real time)
+
+The person moves the gripper but does not turn it (the rotation entries of
+their actions stay 0): Lift and Can are done with it pointing down, and fewer
+keys are easier to steer with.
 
 Pressing any movement key or Space takes over. Movement keys are mapped
 through the main camera's pose, so "left" is left on the screen whatever the
@@ -25,9 +29,8 @@ from typing import List, Optional, Protocol, Set, Tuple
 import numpy as np
 
 CONTROL_HZ = 20.0  # robosuite's control rate for the Robomimic tasks
-MOVE_KEYS = {"w", "s", "a", "d", "r", "f", "q", "e"}
+MOVE_KEYS = {"w", "s", "a", "d", "r", "f"}
 SLOW, FAST = 0.5, 1.0  # action magnitude without / with Shift, in [-1, 1]
-TURN = 0.3  # yaw command of Q / E
 
 
 class Screen(Protocol):
@@ -53,7 +56,7 @@ def screen_axes(camera_rotation: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
 
 def key_action(held: Set[str], right: np.ndarray, away: np.ndarray, gripper_closed: bool, action_dim: int) -> np.ndarray:
     """The arm command for the keys held: a position delta along the screen's
-    directions (and world up), a yaw rate, and the gripper (last entry: +1
+    directions (and world up), no rotation, and the gripper (last entry: +1
     closed, -1 open). Opposite keys cancel."""
     speed = FAST if "shift" in held else SLOW
     move = (
@@ -63,8 +66,6 @@ def key_action(held: Set[str], right: np.ndarray, away: np.ndarray, gripper_clos
     )
     action = np.zeros(action_dim, dtype=np.float32)
     action[:3] = speed * move
-    if action_dim >= 7:
-        action[5] = TURN * (("q" in held) - ("e" in held))
     action[-1] = 1.0 if gripper_closed else -1.0
     return np.clip(action, -1.0, 1.0)
 
@@ -166,7 +167,7 @@ class TkScreen:
         self._status = tkinter.StringVar()
         tkinter.Label(self._root, textvariable=self._status, font=("Consolas", 11), anchor="w").pack(fill="x")
         tkinter.Label(self._root, font=("Consolas", 9), anchor="w", justify="left", text=(
-            "W/S away/toward  A/D left/right  R/F up/down  Q/E turn  Space gripper  Shift fast\n"
+            "W/S away/toward  A/D left/right  R/F up/down  Space gripper  Shift fast\n"
             "Enter hand back  P pause  1-4 robot speed  (click this window first)")).pack(fill="x")
         self._held: Set[str] = set()
         self._pressed: List[str] = []

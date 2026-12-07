@@ -27,7 +27,8 @@ def test_key_action_moves_along_the_screen_and_sets_the_gripper():
     right, away = screen_axes(AGENTVIEW)
     np.testing.assert_allclose(key_action({"d"}, right, away, False, 7), [0, SLOW, 0, 0, 0, 0, -1])
     np.testing.assert_allclose(key_action({"w", "shift"}, right, away, True, 7), [-FAST, 0, 0, 0, 0, 0, 1])
-    np.testing.assert_allclose(key_action({"r", "q"}, right, away, False, 7), [0, 0, SLOW, 0, 0, 0.3, -1])
+    # No key turns the gripper: the rotation entries stay 0.
+    np.testing.assert_allclose(key_action({"r", "q", "e"}, right, away, False, 7), [0, 0, SLOW, 0, 0, 0, -1])
     np.testing.assert_allclose(key_action({"a", "d", "f"}, right, away, False, 7), [0, 0, -SLOW, 0, 0, 0, -1])
 
 

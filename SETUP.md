@@ -139,8 +139,9 @@ human can pair the mean-acting RL corrector with sampling operator clones
   the training robot from two cameras; any movement key or Space takes over,
   Enter hands back, and the run records your steps as interventions like a
   synthetic human's. Keys: W/S away/toward the main camera, A/D left/right,
-  R/F up/down, Q/E turn, Space gripper, Shift faster, P pause, 1-4 how fast
-  the robot's own steps play. Your steps run in real time. Example (Lift,
+  R/F up/down, Space gripper, Shift faster, P pause, 1-4 how fast
+  the robot's own steps play. You do not turn the gripper (Lift and Can do
+  not need it). Your steps run in real time. Example (Lift,
   cloning every action of yours):
 
   ```
