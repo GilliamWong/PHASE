@@ -75,6 +75,10 @@ class RobomimicEnv(gym.Env):
     back to the orientation the episode started with. (Zero rotation commands
     would not hold it: the controller then follows the arm's own drift, up to
     57 degrees in 400 steps of random motion.)
+
+    With fixed_start_seed every episode starts from the same placement (the
+    one that seed draws), as in Q-OIL's runs, instead of a new random one;
+    envs given the same seed share it, whatever seed their resets get.
     """
 
     metadata = {"render_modes": ["rgb_array"], "render_fps": 20}
@@ -86,9 +90,11 @@ class RobomimicEnv(gym.Env):
         success_reward: float = 10.0,
         render_mode: Optional[str] = None,
         rotation: bool = True,
+        fixed_start_seed: Optional[int] = None,
     ):
         self.render_mode = render_mode
         self._rotation = rotation
+        self._fixed_start_seed = fixed_start_seed
         self._horizon = horizon
         self._success_reward = success_reward
 
@@ -151,6 +157,8 @@ class RobomimicEnv(gym.Env):
         super().reset(seed=seed)
         if seed is not None:
             self._placement_rng = np.random.RandomState(seed)
+        if self._fixed_start_seed is not None:
+            self._placement_rng = np.random.RandomState(self._fixed_start_seed)
         self._free_render_context()
         with _use_as_global_numpy_rng(self._placement_rng):
             raw_obs = self._env.reset()

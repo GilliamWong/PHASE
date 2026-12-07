@@ -61,6 +61,19 @@ def test_seeded_resets_are_reproducible():
     assert not np.allclose(env_a.reset()[0], obs_a)  # later resets still vary
 
 
+def test_fixed_start_gives_every_episode_and_every_env_the_same_placement():
+    # Catches later episodes drawing new placements, the evaluation env
+    # (seeded differently) getting another placement than training, or every
+    # fixed-start seed giving the same one.
+    env_args = read_env_args(cached_dataset("lift/ph"))
+    train, evaluation = RobomimicEnv(env_args, fixed_start_seed=5), RobomimicEnv(env_args, fixed_start_seed=5)
+    first, _ = train.reset(seed=1)
+    train.step(train.action_space.sample())
+    np.testing.assert_array_equal(train.reset()[0], first)
+    np.testing.assert_array_equal(evaluation.reset(seed=99)[0], first)
+    assert not np.allclose(RobomimicEnv(env_args, fixed_start_seed=6).reset()[0], first)
+
+
 def test_abandoned_episode_ends_at_the_next_step_and_reset_clears_it():
     # Catches a given-up episode running on to the horizon, or the next
     # episode ending at its first step as well.

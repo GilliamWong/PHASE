@@ -58,6 +58,10 @@ class TrainConfig:
     # (the env ignores every action's rotation entries), as in Q-OIL's data
     # collection. Correctors trained with rotation do not act the same without.
     rotation: bool = True
+    # --fixed_start: every training and evaluation episode starts from the
+    # same object placement (the one --seed draws), as in Q-OIL's runs,
+    # instead of a new random placement each episode.
+    fixed_start: bool = False
     max_steps: int = 300_000  # environment steps
     # Random-action steps before updates begin. 200 is the only "training
     # starts" value Q-OIL gives (its VLA table); with demos in every batch a
@@ -134,7 +138,14 @@ def make_env(
     # RecordEpisodeStatistics adds each finished episode's return, length and
     # duration to info["episode"].
     return gym.wrappers.RecordEpisodeStatistics(
-        RobomimicEnv(env_args, config.horizon, config.success_reward, render_mode=render_mode, rotation=config.rotation),
+        RobomimicEnv(
+            env_args,
+            config.horizon,
+            config.success_reward,
+            render_mode=render_mode,
+            rotation=config.rotation,
+            fixed_start_seed=config.seed if config.fixed_start else None,
+        ),
         buffer_length=1,
     )
 

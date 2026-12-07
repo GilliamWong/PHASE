@@ -158,6 +158,11 @@ thinking; the steps are recorded as their actions.
   them. Not with shaping (`--shaping_scale` must be 0), `--bonus` or
   `--meta_shaping`: the returns are of the task reward alone.
 
+- `--fixed_start`: every training and evaluation episode starts from the
+  same object placement (the one `--seed` draws) instead of a new random one,
+  as in Q-OIL's runs. An easier task, not comparable with random placements.
+  The evaluation episodes are then identical (the policy acts with its mean),
+  so each evaluation reads 0 or 1: `--eval_episodes=1` saves the time.
 - `--no-rotation`: the gripper cannot be turned, by the learner or by any
   human, as in Q-OIL's data collection (position and gripper only): the env
   ignores the rotation entries of every action and holds the orientation the
