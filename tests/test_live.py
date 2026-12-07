@@ -133,6 +133,9 @@ def test_person_takes_over_with_a_move_key_and_hands_back_with_enter():
     human = _human(script)
     actions = [human.act(np.zeros(3)) for _ in script]
     assert [a is not None for a in actions] == [False, True, True, True, False, False]
+    # Letting go hands back by itself: in control for the 4 steps after the last key, then not.
+    released = _human([(("d",), ("d",))] + [((), ())] * 6)
+    assert [released.act(np.zeros(3)) is not None for _ in range(7)] == [True] * 5 + [False] * 2
     np.testing.assert_allclose(actions[1][:3], [0, SLOW, 0])
     np.testing.assert_allclose(actions[2], [0, 0, 0, 0, 0, 0, -1])  # in control, holding still
 
@@ -198,7 +201,7 @@ def test_left_hand_keys_hand_back_and_give_up_like_enter_and_backspace():
     # Catches the keys by the left hand not working (with only the far-away
     # ones a person waited out the timer every time instead).
     env = FakeEnv()
-    human = _human([(("d",), ("d",)), (("d",), ("e",)), (("d",), ("d",)), (("d",), ("q",))], env)
+    human = _human([(("d",), ("d",)), (("d",), ("e",)), (("d",), ("d",)), (("d",), ("t",))], env)
     controlled = [human.act(np.zeros(3)) is not None for _ in range(4)]
     assert controlled == [True, False, True, True] and env.abandoned == 1
 

@@ -38,7 +38,7 @@ class HumanConfig:
     # gate="live": control returns to the robot once the person has held no
     # movement key (nor pressed the gripper key) for this many steps, 20 per
     # second; 0: only when they press E or Enter.
-    live_idle_handback: int = 8
+    live_idle_handback: int = 4
     intervention_rate: float = 0.005  # PAM's beta when gate=progress
     # Checkpoint whose critic scores progress as V(s) = mean_i Q_i(s, mean
     # action), for gate=progress. Its rewards set the scale of

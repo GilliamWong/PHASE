@@ -7,7 +7,7 @@ robot in a window and lets the person take over, steer the arm and hand back:
     W / S       away from / toward the main camera      R / F        up / down
     A / D       left / right on the main view           Shift        faster (hold)
     Space       close / open the gripper                P            pause
-    E / Enter   hand control back to the robot          Q / Backspace   give up on this episode
+    E / Enter   hand control back to the robot          T / Backspace   give up on this episode
     1 - 4       how fast the robot's own steps play: x0.5, x1, x2, x4 of real time
 
 The window shows the main view (the task's agentview camera, raised, pulled
@@ -17,12 +17,13 @@ and away are as on the main view). The status line turns red while the person
 controls.
 
 Pressing any movement key or Space takes over. Control goes back to the robot
-at E or Enter, or by itself once no movement key has been held and Space not
-pressed for idle_handback_steps steps (0.4 s by default): at a keyboard a
-person forgets to hand back, and every step they stay in control is recorded
-as an action of theirs (in a first 40,000-step session with a one-second
-wait and only the far-away Enter, every hand-back was by the wait, and the
-waiting was a quarter of the person's recorded steps). Movement keys are mapped
+at E or Enter, or by itself as soon as the person lets go: once no movement
+key has been held and Space not pressed for idle_handback_steps steps (4,
+i.e. 0.2 s, by default: long enough to change keys without losing control).
+That is how a SpaceMouse hands back, with no input, and every step a person
+stays in control is recorded as an action of theirs (in a first 40,000-step
+session with a one-second wait and only the far-away Enter, every hand-back
+was by the wait, and the waiting was a quarter of the recorded steps). Movement keys are mapped
 through the main camera's pose, so "left" is left on the screen whatever the
 task's camera. The gripper stays on the side (closing or opening) the robot
 left it on until Space. While the person controls, steps run in real time
@@ -49,7 +50,7 @@ import numpy as np
 
 CONTROL_HZ = 20.0  # robosuite's control rate for the Robomimic tasks
 MOVE_KEYS = {"w", "s", "a", "d", "r", "f"}
-HAND_BACK_KEYS, GIVE_UP_KEYS = {"e", "return"}, {"q", "backspace"}  # one of each by the left hand
+HAND_BACK_KEYS, GIVE_UP_KEYS = {"e", "return"}, {"t", "backspace"}  # one of each by the left hand
 SLOW, FAST = 0.5, 1.0  # action magnitude without / with Shift, in [-1, 1]
 MAIN_CAMERA, WRIST_CAMERA = "agentview", "robot0_eye_in_hand"
 # The main view as shown: the camera's vertical field of view (degrees), and
@@ -123,7 +124,7 @@ def level_rotation(direction: np.ndarray) -> np.ndarray:
 class LiveHuman:
     """Call reset() at the start of every episode and act() at every step."""
 
-    def __init__(self, env, screen: Screen, level: bool = False, idle_handback_steps: int = 8,
+    def __init__(self, env, screen: Screen, level: bool = False, idle_handback_steps: int = 4,
                  frame_size: int = 384, sleep=time.sleep, clock=time.perf_counter):
         """env is the RobomimicEnv being trained on (built with
         render_mode="rgb_array"), already reset. idle_handback_steps: 0 hands
@@ -279,7 +280,7 @@ class TkScreen:
         self._plain_background = self._status_label.cget("background")
         tkinter.Label(self._root, font=("Consolas", 9), anchor="w", justify="left", text=(
             "W/S away/toward  A/D left/right  R/F up/down  Space gripper  Shift fast\n"
-            "E hand back  Q give up on the episode  P pause  1-4 robot speed (x0.5 x1 x2 x4)\n"
+            "Let go to hand back (or E)  T give up on the episode  P pause  1-4 robot speed (x0.5 x1 x2 x4)\n"
             "Left: main view. Right: looking down the gripper. Close the window to stop and save."
             "  (click this window first)")).pack(fill="x")
         self._root.bind("<KeyPress>", self._on_press)
