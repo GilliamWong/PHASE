@@ -167,6 +167,12 @@ thinking; the steps are recorded as their actions.
   them. Not with shaping (`--shaping_scale` must be 0), `--bonus` or
   `--meta_shaping`: the returns are of the task reward alone.
 
+- `--live_gauge NEAR FAR` (with `--gate=live` and `--phase`): shows the
+  robot's distance from D_good as a bar on the main view, in spacings between
+  different demos' states, and advises in the status line: step in beyond
+  FAR, let go once within NEAR. Advice only: failures near the demos (a
+  fumbled grasp) still need the person's own judgement. `1.0 3.0` matches
+  where one person stepped in and handed back unprompted.
 - `--fixed_start`: every training and evaluation episode starts from the
   same object placement (the one `--seed` draws) instead of a new random one,
   as in Q-OIL's runs. An easier task, not comparable with random placements.

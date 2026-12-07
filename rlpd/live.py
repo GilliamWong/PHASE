@@ -47,7 +47,7 @@ tested with a scripted screen.
 """
 
 import time
-from typing import List, Optional, Protocol, Set, Tuple
+from typing import Callable, List, Optional, Protocol, Set, Tuple
 
 import numpy as np
 
@@ -62,6 +62,8 @@ MAIN_CAMERA, WRIST_CAMERA = "agentview", "robot0_eye_in_hand"
 MAIN_FOVY, MAIN_RAISE, MAIN_PULL_BACK = 60.0, 0.25, 0.3
 WATCH_SPEEDS = {"1": 0.5, "2": 1.0, "3": 2.0, "4": 4.0}  # of real time, for the robot's steps
 GRIPPER_WAIT_STEPS = 16  # further steps (0.8 s) a Space press keeps control without keys
+GAUGE_HEIGHT = 16  # rows of the main view the distance gauge covers
+GAUGE_COLORS = ((46, 160, 67), (227, 160, 8), (211, 47, 47))  # near the good states, in between, far
 DOWN = np.array([0.0, 0.0, -1.0])
 
 
@@ -97,6 +99,20 @@ def quarter_turns(camera_rotation: np.ndarray, right: np.ndarray) -> int:
     return int(np.rint(angle / (np.pi / 2))) % 4
 
 
+def draw_gauge(frame: np.ndarray, distance: float, near: float, far: float) -> np.ndarray:
+    """A copy of frame with a bar along its top edge whose length is the
+    robot's distance from the good states (the full width is twice `far`):
+    green up to `near`, amber up to `far`, red beyond, a white tick at each."""
+    frame = frame.copy()
+    width = frame.shape[1]
+    scale = width / (2 * far)
+    frame[:GAUGE_HEIGHT] = 40
+    frame[:GAUGE_HEIGHT, : int(round(min(distance * scale, width)))] = GAUGE_COLORS[(distance > near) + (distance > far)]
+    for mark in (near, far):
+        frame[:GAUGE_HEIGHT, int(mark * scale)] = 255
+    return frame
+
+
 def key_action(held: Set[str], right: np.ndarray, away: np.ndarray, gripper_closed: bool, action_dim: int) -> np.ndarray:
     """The arm command for the keys held: a position delta along the screen's
     directions (and world up), no rotation, and the gripper (last entry: +1
@@ -129,11 +145,17 @@ class LiveHuman:
     """Call reset() at the start of every episode and act() at every step."""
 
     def __init__(self, env, screen: Screen, level: bool = False, idle_handback_steps: int = 4,
-                 frame_size: int = 384, sleep=time.sleep, clock=time.perf_counter):
+                 frame_size: int = 384, sleep=time.sleep, clock=time.perf_counter,
+                 distance: Optional[Callable[[np.ndarray], float]] = None, gauge: Tuple[float, float] = (1.0, 3.0)):
         """env is the RobomimicEnv being trained on (built with
         render_mode="rgb_array"), already reset. idle_handback_steps: 0 hands
-        back at Enter only."""
+        back at Enter only. distance, if given, maps an observation to the
+        robot's distance from the good states; it is then shown as a gauge
+        (see draw_gauge; gauge is its near and far marks) with advice in the
+        status line: step in beyond far, let go once within near. The person
+        still decides."""
         self._env = env
+        self._distance, self._gauge, self._distance_now = distance, gauge, None
         self._screen = screen
         self._level = level
         self._idle_handback_steps = idle_handback_steps
@@ -179,6 +201,8 @@ class LiveHuman:
         """The person's action if they control this step, else None."""
         if self.stopped:
             return None
+        if self._distance is not None:
+            self._distance_now = self._distance(observation)
         held, pressed = self._draw_and_poll()
         while self._paused and not self.stopped:
             self._sleep(0.02)
@@ -228,6 +252,12 @@ class LiveHuman:
             who = f"YOU (hands back in {max(left, 0):.1f} s without keys, or E)"
         else:
             who = "YOU (E hands back)"
+        if self._distance_now is not None:
+            near, far = self._gauge
+            main = draw_gauge(main, self._distance_now, near, far)
+            advice = (" - STEP IN" if not self._controlling and self._distance_now > far
+                      else " - back: let go" if self._controlling and self._distance_now <= near else "")
+            who += f"   {self._distance_now:.1f} from good states{advice}"
         status = (f"{who}   episode {self._episodes}   takeovers {self._takeovers}   given up {self._given_up}   "
                   f"robot speed x{self._watch_speed:g}{'   PAUSED (P)' if self._paused else ''}")
         self._screen.show([main, wrist], notice or status, alert=self._controlling)

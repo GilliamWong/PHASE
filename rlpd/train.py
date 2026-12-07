@@ -437,7 +437,22 @@ def main():
         )
         human.reset()
     elif live:
-        human = LiveHuman(env.unwrapped, TkScreen(), human_config.live_level, human_config.live_idle_handback)
+        gauge_distance = None
+        if human_config.live_gauge:
+            if not phase_config.phase or len(human_config.live_gauge) != 2 or not (
+                0 < human_config.live_gauge[0] < human_config.live_gauge[1]
+            ):
+                raise ValueError("--live_gauge needs --phase and two distances, the nearer first")
+
+            def gauge_distance(observation: np.ndarray) -> float:
+                # In cross-demo spacings whatever epsilon is; D_good grows with the robot's successes.
+                state = torch.as_tensor(observation, dtype=torch.float32, device=device)[None]
+                return float(phase.good_distance(state)[0]) * phase.epsilon / phase.cross_demo_spacing
+
+        human = LiveHuman(
+            env.unwrapped, TkScreen(), human_config.live_level, human_config.live_idle_handback,
+            distance=gauge_distance, gauge=tuple(human_config.live_gauge) or (1.0, 3.0),
+        )
         human.reset()
         # Ctrl-C ends the run like closing the window does: saved, at the next step.
         signal.signal(signal.SIGINT, lambda *_: human.stop())

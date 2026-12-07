@@ -6,8 +6,8 @@ import types
 import gymnasium as gym
 import numpy as np
 
-from rlpd.live import (FAST, GRIPPER_WAIT_STEPS, MAIN_CAMERA, MAIN_FOVY, MAIN_PULL_BACK, MAIN_RAISE, SLOW, WRIST_CAMERA, LiveHuman, key_action,
-                       level_rotation, quarter_turns, screen_axes)
+from rlpd.live import (FAST, GAUGE_COLORS, GAUGE_HEIGHT, GRIPPER_WAIT_STEPS, MAIN_CAMERA, MAIN_FOVY, MAIN_PULL_BACK, MAIN_RAISE, SLOW, WRIST_CAMERA, LiveHuman, key_action,
+                       draw_gauge, level_rotation, quarter_turns, screen_axes)
 
 # A camera in front of the table looking back at the robot and a little down,
 # like Robomimic's agentview: its right is world +y, it looks along -x.
@@ -169,6 +169,34 @@ def test_control_returns_to_the_robot_after_a_second_without_keys():
     assert human._screen.alerts == [False] + controlled[:-1]
     enter_only = _human([(("d",), ("d",))] + idle * 50, idle_handback_steps=0)
     assert all(enter_only.act(np.zeros(3)) is not None for _ in range(51))
+
+
+def test_gauge_shows_the_distance_and_advises_when_to_step_in_and_let_go():
+    # Catches a bar that does not grow with the distance or keeps one colour,
+    # advice to step in while near (or to let go while far), the gauge drawn
+    # with no distance given, or the person's keys being overridden by it.
+    frame = np.zeros((64, 100, 3), np.uint8)
+    near, far = draw_gauge(frame, 0.5, 1.0, 3.0), draw_gauge(frame, 9.0, 1.0, 3.0)
+    assert tuple(near[0, 0]) == GAUGE_COLORS[0] and tuple(far[0, 99]) == GAUGE_COLORS[2]
+    assert tuple(near[0, 60]) == (40, 40, 40) and (near[GAUGE_HEIGHT:] == 0).all() and (frame == 0).all()
+    assert tuple(draw_gauge(frame, 2.0, 1.0, 3.0)[0, 0]) == GAUGE_COLORS[1]
+
+    distances = iter([5.0, 5.0, 5.0, 0.5])
+    script = [((), ()), (("d",), ("d",)), (("d",), ()), ((), ())]
+    human = _human(script, distance=lambda observation: next(distances), gauge=(1.0, 3.0))
+    statuses, controlled = [], []
+    for _ in script:
+        controlled.append(human.act(np.zeros(3)) is not None)
+        statuses.append(human._screen.status)
+    assert controlled == [False, True, True, True]  # far away it only advises; the keys decide
+    # Each frame is drawn before its step's keys are read, so the takeover shows from the third.
+    assert "5.0 from good states - STEP IN" in statuses[0] and "STEP IN" in statuses[1]
+    assert "5.0 from good states" in statuses[2] and "STEP IN" not in statuses[2] and "let go" not in statuses[2]
+    assert "0.5 from good states - back: let go" in statuses[3]
+    assert tuple(human._screen.frames[0][0, 0]) == GAUGE_COLORS[0]
+    plain = _human([((), ())])
+    plain.act(np.zeros(3))
+    assert "good states" not in plain._screen.status and (plain._screen.frames[0][0] == 0).all()
 
 
 def test_main_view_is_raised_pulled_back_and_widened_once_per_simulation():

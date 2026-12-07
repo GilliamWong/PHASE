@@ -39,6 +39,13 @@ class HumanConfig:
     # movement key (nor pressed the gripper key) for this many steps, 20 per
     # second; 0: only when they press E or Enter.
     live_idle_handback: int = 4
+    # gate="live": show the robot's distance from D_good (in spacings between
+    # different demos' states) as a gauge, with these two marks: within the
+    # first the robot is back among the good states (let go), beyond the
+    # second it has left them (step in). Advice only; empty: no gauge. Needs
+    # --phase. In two keyboard sessions the person took over at a median 3.4
+    # spacings and handed back at 1.0-1.4.
+    live_gauge: Tuple[float, ...] = ()
     intervention_rate: float = 0.005  # PAM's beta when gate=progress
     # Checkpoint whose critic scores progress as V(s) = mean_i Q_i(s, mean
     # action), for gate=progress. Its rewards set the scale of
