@@ -55,6 +55,10 @@ class PhaseConfig:
     #   again (on Lift most splits do);
     # "per_state": clone each action taken far from D_good, and make each
     #   state near D_good a shaping center.
+    # "recover_and_finish": as "first_return", and in a takeover that ends
+    #   with the task's success also clone its last finish_steps actions (0:
+    #   all of them): the recovery and the finish, but not what the human did
+    #   in between while already back near D_good.
     # Controls, which ignore D_good: "all" clones every action and makes
     # every state after the takeover a center (the write-up's BC-all +
     # shape-all; with --shaping_scale=0, BC-all alone); "random" clones each
@@ -63,6 +67,7 @@ class PhaseConfig:
     # amount of BC without its placement.
     label_rule: str = "first_return"
     random_bc_fraction: float = 0.7
+    finish_steps: int = 0
     # For label_rule="first_return": interventions whose takeover state is
     # near D_good are shaped (centers s_1..s_K) instead of cloned in full.
     on_route_shape_only: bool = False
@@ -233,7 +238,9 @@ class Phase:
         labels."""
         if task not in TASK_FEATURES:
             raise ValueError(f"PHASE has features for {sorted(TASK_FEATURES)}, not {task!r}")
-        rules = ("first_return", "per_state", "all", "random")
+        rules = ("first_return", "per_state", "recover_and_finish", "all", "random")
+        if config.finish_steps < 0:
+            raise ValueError("finish_steps must be 0 (the whole takeover) or a number of steps")
         if config.label_rule not in rules:
             raise ValueError(f"unknown label_rule {config.label_rule!r}; use one of {rules}")
         if config.label_rule == "random" and rng is None:
@@ -318,12 +325,14 @@ class Phase:
         if len(observations):
             self.good.add(self.features(self._to_device(observations)))
 
-    def label(self, states: np.ndarray, cloneable: Optional[np.ndarray] = None) -> Label:
+    def label(self, states: np.ndarray, cloneable: Optional[np.ndarray] = None, succeeded: bool = False) -> Label:
         """Labels an intervention from its states s_0..s_K (takeover to
         handback, K + 1 rows) and adds its shaping centers to the support.
         The takeover state is never a center. cloneable, if given, is a (K,)
         bool array from the oracle controls (see PhaseConfig): actions it
-        marks False are never cloned, whatever the rule says."""
+        marks False are never cloned, whatever the rule says. succeeded:
+        the takeover ended with the task's success (its last action completed
+        it), which label_rule="recover_and_finish" uses."""
         num_actions = len(states) - 1
         if cloneable is not None and len(cloneable) != num_actions:
             # A misaligned mask would silently filter the wrong actions.
@@ -350,6 +359,9 @@ class Phase:
             bc, centers = steps[:num_actions] < switch, steps[switch:]
         else:
             bc, centers = np.ones(num_actions, bool), steps[:0]
+        if self.config.label_rule == "recover_and_finish" and succeeded:
+            bc = bc.copy()
+            bc[num_actions - (self.config.finish_steps or num_actions):] = True
         if cloneable is not None:
             bc = bc & np.asarray(cloneable, dtype=bool)
         if self.config.shape_all_interventions:

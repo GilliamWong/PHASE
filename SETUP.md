@@ -289,6 +289,10 @@ python -m rlpd.train --dataset=lift/ph --num_demos=20 --utd_ratio=10     --init_
   it. Two options change this:
   - `--label_rule=per_state` clones each action taken farther than epsilon
     from D_good and makes each later state within epsilon a center;
+  - `--label_rule=recover_and_finish` clones as the first-return rule does,
+    and in a takeover that ends with the task's success also its last
+    `--finish_steps` actions (0, the default: all of them): the recovery and
+    the finish, not what the human did in between;
   - `--on_route_shape_only` (first-return rule only) shapes interventions
     whose takeover state is within epsilon (centers s_1..s_K) instead of
     cloning them.

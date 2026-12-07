@@ -141,6 +141,30 @@ def test_labeling_rules(rule, xs, case, bc, centers):
     np.testing.assert_allclose(np.asarray(xs)[label.centers], centers, rtol=1e-5)
 
 
+RF = {"label_rule": "recover_and_finish"}
+
+
+@pytest.mark.parametrize(
+    "rule, succeeded, bc",
+    [
+        # Handed back (or failed): as first_return, the recovery only.
+        ({**RF, "finish_steps": 2}, False, [1, 1, 0, 0, 0, 0]),
+        # Completing the task: the recovery and the last two actions, not the middle...
+        ({**RF, "finish_steps": 2}, True, [1, 1, 0, 0, 1, 1]),
+        # ...or the whole takeover, with 0 or more steps than it has.
+        (RF, True, [1, 1, 1, 1, 1, 1]),
+        ({**RF, "finish_steps": 50}, True, [1, 1, 1, 1, 1, 1]),
+        # The other rules do not look at how the takeover ended.
+        (FR, True, [1, 1, 0, 0, 0, 0]),
+    ],
+)
+def test_recover_and_finish_adds_the_end_of_takeovers_that_complete_the_task(rule, succeeded, bc):
+    # Catches the finish cloned for takeovers that did not succeed, the wrong
+    # end of the takeover cloned, or the middle cloned as well.
+    label = _phase(**rule).label(_lift_observations([5.0, 3.0, 0.95, 0.9, 0.8, 0.7, 0.5]), succeeded=succeeded)
+    np.testing.assert_array_equal(label.bc, np.array(bc, bool))
+
+
 @pytest.mark.parametrize(
     "xs",
     [[0.55, 3.0, 0.5], [5.0, 3.0, 0.95, 2.0, 0.5], [5.0, 3.0, 4.0]],

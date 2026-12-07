@@ -596,16 +596,19 @@ def main():
     label_counts = collections.Counter()
     cases = ("on_route", "split", "no_return")
 
-    def finish_intervention(step: int):
+    def finish_intervention(step: int, succeeded: bool = False):
+        """succeeded: the takeover ended with the task's success."""
         if track_takeovers:
             online.set_takeover(intervention_rows, intervention_states[0], intervention_states[-1])
         if phase is not None:
-            label_intervention(step)
+            label_intervention(step, succeeded)
         intervention_states.clear()
         intervention_rows.clear()
 
-    def label_intervention(step: int):
-        label = phase.label(np.stack(intervention_states), np.array(intervention_cloneable) if oracle else None)
+    def label_intervention(step: int, succeeded: bool):
+        label = phase.label(
+            np.stack(intervention_states), np.array(intervention_cloneable) if oracle else None, succeeded
+        )
         intervention_cloneable.clear()
         online.set_bc([row for row, cloned in zip(intervention_rows, label.bc) if cloned])
         num_actions = len(intervention_rows)
@@ -753,7 +756,7 @@ def main():
                 idm_data.end_episode()
             if tracks_interventions:
                 if intervention_states:
-                    finish_intervention(step)
+                    finish_intervention(step, succeeded=terminated)
                 if phase is not None:
                     if terminated:
                         phase.add_good(np.array(robot_states).reshape(-1, obs_dim))
