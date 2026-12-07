@@ -362,6 +362,24 @@ def test_standing_is_the_robots_own_local_success_rate():
     assert len(phase.good) == good_before + 3
 
 
+def test_recent_standing_fades_old_evidence_and_falls_back_on_the_past():
+    # Catches the recent reading ignoring age (a robot that has since learned
+    # a spot would keep reading low there), reading 0 where there is no
+    # recent evidence (it would ask for help where it has long been fine), or
+    # the all-time reading fading too.
+    phase = _phase(standing_half_life=1.0)
+    at = lambda *xs: torch.as_tensor(_lift_observations(list(xs)))
+    phase.add_failed(_lift_observations([0.5, 0.5, 0.5]))  # failed here three times
+    phase.add_good(_lift_observations([3.0, 3.0, 3.0, 3.0]))  # and succeeded from there four times
+    for _ in range(20):
+        phase.end_episode(succeeded=False)  # long ago
+    np.testing.assert_allclose(phase.standing(at(0.5, 3.0), recent=True).numpy(), [0.0, 0.8], atol=1e-4)
+    phase.add_good(_lift_observations([0.5]))  # now it succeeds from the first spot
+    np.testing.assert_allclose(phase.standing(at(0.5, 3.0)).numpy(), [1 / 5, 4 / 5], atol=1e-4)
+    # One recent success against faded failures: (1 + prior * 0.2) / (1 + 0 + prior).
+    np.testing.assert_allclose(phase.standing(at(0.5, 3.0), recent=True).numpy(), [0.6, 0.8], atol=1e-4)
+
+
 def test_leave_cost_charges_each_step_that_ends_beyond_the_margin():
     # Catches a charge inside the margin, one refunded on the way back (as a
     # potential would), a missing cap, or charging the state left instead of

@@ -246,6 +246,7 @@ class SyntheticHuman:
         self._below_steps = 0
         self._best_at_takeover = -math.inf
         self._in_takeover = False
+        self._may_start = True  # see act(): False while a robot that must ask has not asked
         # The hand-back is decided and the supervisor is letting go (value_idle_steps).
         self._idling = False
 
@@ -262,9 +263,14 @@ class SyntheticHuman:
             # This episode's supervisor: their region decides when to step in.
             self.active_corrector = int(self._rng.integers(len(self._correctors)))
 
-    def act(self, observation: np.ndarray) -> Optional[np.ndarray]:
-        """The corrector's action if the human controls this step, else None."""
+    def act(self, observation: np.ndarray, asked: Optional[bool] = None) -> Optional[np.ndarray]:
+        """The corrector's action if the human controls this step, else None.
+        asked: whether the robot is asking for help at this state. None: the
+        human decides alone when to step in. Otherwise they keep judging as
+        before but only start a takeover while asked (an unneeded request is
+        declined; a robot that does not ask is left alone)."""
         config = self._config
+        self._may_start = asked is not False
         if config.gate == "region":
             self._region_step(observation)
         elif config.gate == "value":
@@ -272,7 +278,7 @@ class SyntheticHuman:
         else:
             if config.gate == "progress":
                 self._values.append(self._value(observation))
-            if self._takeover_steps_left == 0 and self._rng.random() < self._takeover_prob():
+            if self._takeover_steps_left == 0 and self._rng.random() < self._takeover_prob() and self._may_start:
                 # Drawn only with several correctors, so one-corrector runs keep
                 # the random stream (and results) they had before this option.
                 if len(self._correctors) > 1:
@@ -323,7 +329,7 @@ class SyntheticHuman:
             if self._finishing:
                 return  # the finishing takeover ran out of steps: given up
             self._outside_steps = self._outside_steps + 1 if distance > config.region_multiple else 0
-            if self._outside_steps >= config.region_patience:
+            if self._outside_steps >= config.region_patience and self._may_start:
                 self._begin_takeover()
                 self._finishing = 0 < config.finish_after_handbacks <= self._handbacks
                 self._takeover_steps_left = config.max_takeover_steps
@@ -365,7 +371,8 @@ class SyntheticHuman:
             else:
                 self._since_best += 1
             self._below_steps = self._below_steps + 1 if value < self._best - config.value_drop else 0
-            if self._below_steps >= config.value_patience or 0 < config.value_stall <= self._since_best:
+            stuck = self._below_steps >= config.value_patience or 0 < config.value_stall <= self._since_best
+            if stuck and self._may_start:
                 if len(self._correctors) > 1:
                     self.active_corrector = int(self._rng.integers(len(self._correctors)))
                 self._begin_takeover()

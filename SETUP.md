@@ -155,12 +155,19 @@ thinking; the steps are recorded as their actions.
   and `--phase`): grades each takeover by how much it raised the robot's
   local success rate: of the robot's own past states near a state, the
   share from which it went on to succeed without further help (failures:
-  its states after the last takeover of a failed episode, and its last 20
-  states before each takeover). Unlike `progress` it credits a rescue that
+  its states after the last takeover of a failed episode). Unlike `progress` it credits a rescue that
   starts near D_good; unlike `success` it ignores what happens after the
   handback. A state's reading can only rise when the robot is left alone
   near it and succeeds, so it is used to weight cloning, not shown as the
   live gauge (stepping in whenever it reads low would keep it low).
+- `--ask_threshold=t` (0 is off; needs `--phase`): the robot asks for help
+  while the recent reading of its local success rate (evidence halves every
+  `--standing_half_life` episodes, 50) has been below t for `--ask_patience`
+  (3) steps. A simulated human then starts a takeover only while asked, and
+  still only when their own trigger fires, so a needless request is declined
+  and a robot that does not ask is left alone. A live human sees "ROBOT ASKS
+  FOR HELP" and answers by rescuing it, leaving it, or failing the episode.
+  Logged per episode: `training/asked`, `asked_fraction`, `asked_unanswered`.
 - `--give_up_penalty=p` (0 is off): the step at which a supervisor, live or
   simulated, gives up on an episode gets reward -p, so the critic hears that
   the state was judged not worth rescuing (success pays 10).

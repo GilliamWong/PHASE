@@ -64,13 +64,15 @@ class PhaseConfig:
     # states near a state, the share from which it went on to succeed without
     # further help. Successes: its states after the last takeover of an
     # episode that succeeded, and that episode's final state. Failures: its
-    # states after the last takeover of an episode that failed, and its last
-    # standing_before states before each takeover (the human judged it needed
-    # help there). "Near" is a kernel one cross-demo spacing wide.
-    # standing_prior is the weight of one imagined failure everywhere, so a
-    # state far from all of them reads 0.
+    # states after the last takeover of an episode that failed. Its states
+    # before a takeover are neither: nobody saw what it would have done.
+    # "Near" is a kernel one cross-demo spacing wide. standing_prior is the
+    # weight of one imagined failure everywhere, so a state far from the whole
+    # record reads 0. The recent reading weighs evidence by its age, halving
+    # every standing_half_life episodes, and falls back on the all-time
+    # reading where recent evidence is thin.
     standing_prior: float = 1.0
-    standing_before: int = 20
+    standing_half_life: float = 50.0
     # Which human actions are cloned and which states become shaping centers:
     # "first_return" (the write-up): clone up to the first state near D_good,
     #   shape from there to the handback, even where the human drifts away
@@ -199,19 +201,21 @@ class FeatureSet:
     def __init__(self, capacity: int, dim: int, device: torch.device):
         self.points = torch.full((capacity, dim), _FAR, device=device)
         self._squared_norms = (self.points**2).sum(dim=-1)
+        self.stamps = torch.zeros(capacity, device=device)  # when each point was added, on the caller's clock
         self._size = 0
         self.active = min(capacity, _MIN_ACTIVE_ROWS)
 
     def __len__(self) -> int:
         return self._size
 
-    def add(self, points: torch.Tensor):
+    def add(self, points: torch.Tensor, stamp: float = 0.0):
         end = self._size + len(points)
         if end > len(self.points):
             # Dropping points would silently change the labels or the potential.
             raise ValueError(f"FeatureSet is full ({len(self.points)} points)")
         self.points[self._size : end] = points
         self._squared_norms[self._size : end] = (points**2).sum(dim=-1)
+        self.stamps[self._size : end] = stamp
         self._size = end
         while self.active < end:
             self.active = min(len(self.points), 2 * self.active)
@@ -221,11 +225,17 @@ class FeatureSet:
         about _FAR when the set is empty. Graph-safe: fixed shapes, no host reads."""
         return self._squared_distances(queries).min(dim=-1).values.sqrt()
 
-    def mass(self, queries: torch.Tensor, width: float) -> torch.Tensor:
+    def mass(self, queries: torch.Tensor, width: float, now: Optional[torch.Tensor] = None,
+             half_life: float = 1.0) -> torch.Tensor:
         """For each query, the sum over the points of exp(-d^2 / (2 width^2)),
         d being its distance to the point: about how many points lie within
-        `width` of it. 0 when the set is empty. Graph-safe."""
-        return torch.exp(-0.5 * self._squared_distances(queries) / width**2).sum(dim=-1)
+        `width` of it. With now (a 0-dim tensor on the points' clock), each
+        point counts half as much for every half_life since it was added.
+        0 when the set is empty. Graph-safe."""
+        kernel = torch.exp(-0.5 * self._squared_distances(queries) / width**2)
+        if now is not None:
+            kernel = kernel * torch.pow(0.5, (now - self.stamps[: self.active]) / half_life)
+        return kernel.sum(dim=-1)
 
     def _squared_distances(self, queries: torch.Tensor) -> torch.Tensor:
         """Squared distance from each query to each of the first `active` rows."""
@@ -331,6 +341,9 @@ class Phase:
         # to succeed (and each success's final state), and from which it did not.
         self.own_good = FeatureSet(2 * capacity, dim, device)
         self.own_bad = FeatureSet(capacity, dim, device)
+        # The record's clock: episodes ended so far (on the device, so a
+        # recorded update reads its current value).
+        self.episode = torch.zeros((), device=device)
         self.standing_width = self.cross_demo_spacing if self.cross_demo_spacing is not None else self.epsilon
         # With support_on_success: this episode's centers, until it ends.
         self._pending_centers = []
@@ -379,27 +392,36 @@ class Phase:
         if len(observations):
             features = self.features(self._to_device(observations))
             self.good.add(features)
-            self.own_good.add(features)
+            self.own_good.add(features, float(self.episode))
 
     def add_succeeded(self, observation: np.ndarray):
         """Adds the final state of an episode that succeeded, whoever finished
         it, to the record standing() reads (not to D_good)."""
-        self.own_good.add(self.features(self._to_device(observation[None])))
+        self.own_good.add(self.features(self._to_device(observation[None])), float(self.episode))
 
     def add_failed(self, observations: np.ndarray):
         """Adds robot-controlled states from which it did not succeed unaided:
-        those before a takeover, or after the last one of a failed episode."""
+        those after the last takeover of a failed episode."""
         if len(observations):
-            self.own_bad.add(self.features(self._to_device(observations)))
+            self.own_bad.add(self.features(self._to_device(observations)), float(self.episode))
 
-    def standing(self, observations: torch.Tensor) -> torch.Tensor:
+    def standing(self, observations: torch.Tensor, recent: bool = False) -> torch.Tensor:
         """The robot's local success rate at each state, in [0, 1): the mass of
         its successes near it over that of its successes and failures plus
-        standing_prior. Graph-safe."""
+        standing_prior. recent: evidence counts by its age (standing_half_life
+        episodes), and the prior is the all-time reading instead of failure,
+        so a state with no recent evidence reads as it always has. Graph-safe."""
         features = self.features(observations)
+        prior = self.config.standing_prior
         good = self.own_good.mass(features, self.standing_width)
         bad = self.own_bad.mass(features, self.standing_width)
-        return good / (good + bad + self.config.standing_prior)
+        past = good / (good + bad + prior)
+        if not recent:
+            return past
+        half_life = self.config.standing_half_life
+        good = self.own_good.mass(features, self.standing_width, self.episode, half_life)
+        bad = self.own_bad.mass(features, self.standing_width, self.episode, half_life)
+        return (good + prior * past) / (good + bad + prior)
 
     def label(self, states: np.ndarray, cloneable: Optional[np.ndarray] = None, succeeded: bool = False) -> Label:
         """Labels an intervention from its states s_0..s_K (takeover to
@@ -461,6 +483,7 @@ class Phase:
         if succeeded and self._pending_centers:
             self.support.add(torch.cat(self._pending_centers))
         self._pending_centers = []
+        self.episode += 1
 
     def _to_device(self, array: np.ndarray) -> torch.Tensor:
         return torch.as_tensor(array, dtype=torch.float32, device=self.feature_std.device)

@@ -323,6 +323,24 @@ def test_value_gate_finisher_keeps_control_and_a_spent_takeover_starts_afresh():
         _value_human(value_drop=0.0)
 
 
+def test_supervisor_of_a_robot_that_asks_steps_in_only_while_asked_and_only_if_needed():
+    # Catches a takeover of a robot that did not ask, a request granted
+    # although the supervisor sees nothing wrong (it must be declined), their
+    # judgement not kept up to date while unasked, or a takeover that is
+    # under way being dropped when the robot stops asking.
+    stalled = [1, 2, 3, 3, 3, 3, 3, 3]
+
+    def controls(asked):
+        human = _value_human(value_drop=5.0, value_stall=3, value_regain=-1.0)
+        human.reset()
+        return [human.act(np.array([v]), asked=a) is not None for v, a in zip(stalled, asked)]
+
+    assert controls([None] * 8) == [False] * 5 + [True] * 3
+    assert controls([False] * 8) == [False] * 8
+    assert controls([True] * 8) == [False] * 5 + [True] * 3  # asking early is declined until it is stuck
+    assert controls([False] * 6 + [True, False]) == [False] * 6 + [True, True]
+
+
 def test_value_gate_supervisor_who_gives_up_ends_the_episode_when_the_takeover_runs_out():
     # Catches giving up during a takeover that still has steps, after one
     # that got back and was handed over, or never.

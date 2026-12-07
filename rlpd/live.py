@@ -156,6 +156,7 @@ class LiveHuman:
         still decides."""
         self._env = env
         self._distance, self._gauge, self._distance_now = distance, gauge, None
+        self._asked = False
         self._screen = screen
         self._level = level
         self._idle_handback_steps = idle_handback_steps
@@ -197,10 +198,14 @@ class LiveHuman:
             self._draw_and_poll(notice=text)
             self._last_step = None  # no catching up on the time away
 
-    def act(self, observation: np.ndarray) -> Optional[np.ndarray]:
-        """The person's action if they control this step, else None."""
+    def act(self, observation: np.ndarray, asked: Optional[bool] = None) -> Optional[np.ndarray]:
+        """The person's action if they control this step, else None. asked:
+        the robot is asking for help at this state, which the status line
+        then says; the person answers by taking over, by leaving it, or by
+        failing the episode."""
         if self.stopped:
             return None
+        self._asked = bool(asked)
         if self._distance is not None:
             self._distance_now = self._distance(observation)
         held, pressed = self._draw_and_poll()
@@ -245,7 +250,9 @@ class LiveHuman:
         self._frame_main_view()
         main = self._env.render_camera(MAIN_CAMERA, size)
         wrist = np.rot90(self._env.render_camera(WRIST_CAMERA, size), -self._wrist_turns)
-        if not self._controlling:
+        if not self._controlling and self._asked:
+            who = "ROBOT ASKS FOR HELP (move keys or Space rescue it, T fails the episode, nothing lets it carry on)"
+        elif not self._controlling:
             who = "robot (move keys or Space take over)"
         elif self._idle_handback_steps:
             left = (self._idle_handback_steps - self._idle_steps) / CONTROL_HZ
@@ -260,7 +267,7 @@ class LiveHuman:
             who += f"   {self._distance_now:.1f} from good states{advice}"
         status = (f"{who}   episode {self._episodes}   takeovers {self._takeovers}   given up {self._given_up}   "
                   f"robot speed x{self._watch_speed:g}{'   PAUSED (P)' if self._paused else ''}")
-        self._screen.show([main, wrist], notice or status, alert=self._controlling)
+        self._screen.show([main, wrist], notice or status, alert=self._controlling or self._asked)
         held, pressed = self._screen.poll()
         if "p" in pressed:
             self._paused = not self._paused

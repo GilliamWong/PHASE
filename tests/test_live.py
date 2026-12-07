@@ -199,6 +199,21 @@ def test_gauge_shows_the_distance_and_advises_when_to_step_in_and_let_go():
     assert "good states" not in plain._screen.status and (plain._screen.frames[0][0] == 0).all()
 
 
+def test_a_request_for_help_is_shown_and_leaves_the_decision_to_the_person():
+    # Catches a request that is not shown, one that takes control or hands it
+    # back by itself, or the request text staying up once the person rescues.
+    script = [((), ()), ((), ()), (("d",), ("d",)), (("d",), ())]
+    human = _human(script)
+    statuses, controlled = [], []
+    for asked in (False, True, True, True):
+        controlled.append(human.act(np.zeros(3), asked=asked) is not None)
+        statuses.append(human._screen.status)
+    assert controlled == [False, False, True, True]
+    assert "ASKS FOR HELP" not in statuses[0] and "ASKS FOR HELP" in statuses[1]
+    assert "YOU" in statuses[3] and "ASKS FOR HELP" not in statuses[3]
+    assert human._screen.alerts[:2] == [False, True]
+
+
 def test_main_view_is_raised_pulled_back_and_widened_once_per_simulation():
     # Catches the arm staying out of the picture (camera as the task defines
     # it), the camera creeping further away at every frame, or a new episode's

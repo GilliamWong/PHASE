@@ -67,6 +67,14 @@ class TrainConfig:
     # not worth rescuing, which the critic otherwise never hears (success
     # pays --success_reward). 0 is off.
     give_up_penalty: float = 0.0
+    # The robot asks for help (needs --phase and a human): 0 is off, and the
+    # human decides alone when to step in. Otherwise the robot asks while the
+    # recent reading of its local success rate (PHASE's standing) has been
+    # below ask_threshold for ask_patience steps. A simulated human then only
+    # steps in while asked (and still only if their own judgement says so); a
+    # live one sees the request.
+    ask_threshold: float = 0.0
+    ask_patience: int = 3
     max_steps: int = 300_000  # environment steps
     # Random-action steps before updates begin. 200 is the only "training
     # starts" value Q-OIL gives (its VLA table); with demos in every batch a
@@ -296,6 +304,10 @@ def main():
     ):
         # The floor is the return of the task reward; a shaped or charged critic's values are not comparable.
         raise ValueError("--critic_return_floor needs --shaping_scale=0 and --leave_cost=0")
+    if config.ask_threshold > 0 and not phase_config.phase:
+        raise ValueError("--ask_threshold needs --phase (the robot's record of where it succeeds on its own)")
+    if config.ask_patience < 1:
+        raise ValueError("--ask_patience must be at least 1")
     live = human_config.gate == "live"  # a person at the keyboard, no corrector
     if live:
         # A person's steps cannot be redone: a live run always saves them.
@@ -613,6 +625,7 @@ def main():
     recorded_support_rows = None
     buffer_rows_saved = 0
     episode_intervention_steps = total_intervention_steps = 0
+    low_steps = episode_asked_steps = 0  # for --ask_threshold
     # Human steps so far by each corrector, logged when there are several.
     corrector_steps = np.zeros(max(1, len(human_config.corrector)), dtype=np.int64)  # one live person
     # Per action dimension, how many intervention actions so far are within
@@ -719,7 +732,14 @@ def main():
         if live and human.stopped:
             break
         last_step = step
-        human_action = human.act(observation) if human is not None else None
+        asked = None
+        if config.ask_threshold > 0:
+            state = torch.as_tensor(observation, dtype=torch.float32, device=device)[None]
+            low = float(phase.standing(state, recent=True)[0]) < config.ask_threshold
+            low_steps = low_steps + 1 if low else 0
+            asked = low_steps >= config.ask_patience
+            episode_asked_steps += asked
+        human_action = human.act(observation, asked=asked) if human is not None else None
         intervened = human_action is not None
         if intervened:
             action = human_action
@@ -780,9 +800,6 @@ def main():
                     intervention_states.append(observation)
                 intervention_states.append(next_observation)
                 intervention_rows.append(row)
-                if phase is not None and robot_states:
-                    # The human judged that the robot needed help from here.
-                    phase.add_failed(np.array(robot_states[-phase_config.standing_before:]).reshape(-1, obs_dim))
                 robot_states.clear()
             else:
                 if intervention_states:
@@ -828,6 +845,14 @@ def main():
                     intervention_fraction=episode_intervention_steps / episode["l"],
                     total_intervention_steps=total_intervention_steps,
                 )
+                if config.ask_threshold > 0:
+                    # Asked for help at all; share of the episode's steps spent asking; and
+                    # asked without getting any (the human let it carry on, or it never needed it).
+                    episode_metrics.update(
+                        asked=float(episode_asked_steps > 0),
+                        asked_fraction=episode_asked_steps / episode["l"],
+                        asked_unanswered=float(episode_asked_steps > 0 and episode_intervention_steps == 0),
+                    )
                 if len(corrector_steps) > 1:
                     for index, steps in enumerate(corrector_steps):
                         episode_metrics[f"corrector{index}_steps"] = steps
@@ -837,6 +862,7 @@ def main():
                     for dim, fraction in enumerate(clamped):
                         episode_metrics[f"intervention_clamped_fraction_dim{dim}"] = fraction
             episode_intervention_steps = 0
+            low_steps = episode_asked_steps = 0
             log_scalars(writer, "training", episode_metrics, step)
             recent_successes.append(info["is_success"])
             progress_stats["train_success"] = f"{np.mean(recent_successes):.2f}"
@@ -889,8 +915,6 @@ def replay_phase(phase: Phase, batch: Batch):
             if not intervention_states:
                 intervention_states.append(observations[t])
             intervention_states.append(next_observations[t])
-            if robot_states:
-                phase.add_failed(np.stack(robot_states[-phase.config.standing_before:]))
             robot_states.clear()
         else:
             if intervention_states:
