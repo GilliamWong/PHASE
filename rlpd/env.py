@@ -13,6 +13,7 @@ import h5py
 import numpy as np
 import robosuite
 from huggingface_hub import hf_hub_download
+from robosuite.utils import transform_utils
 
 # Robomimic's standard low-dimensional observation. Dataset and env
 # observations are both flattened in this order by flatten_observation.
@@ -67,6 +68,13 @@ class RobomimicEnv(gym.Env):
     The episode terminates on success with reward success_reward; every other
     step gives 0. Episodes are truncated after `horizon` steps, or at the step
     after abandon_episode().
+
+    With rotation=False the gripper cannot be turned, as in Q-OIL's data
+    collection: the rotation entries of every action (3 to 5 of the seven) are
+    ignored, whoever acts, and replaced by the command that turns the gripper
+    back to the orientation the episode started with. (Zero rotation commands
+    would not hold it: the controller then follows the arm's own drift, up to
+    57 degrees in 400 steps of random motion.)
     """
 
     metadata = {"render_modes": ["rgb_array"], "render_fps": 20}
@@ -77,8 +85,10 @@ class RobomimicEnv(gym.Env):
         horizon: int = DEFAULT_HORIZON,
         success_reward: float = 10.0,
         render_mode: Optional[str] = None,
+        rotation: bool = True,
     ):
         self.render_mode = render_mode
+        self._rotation = rotation
         self._horizon = horizon
         self._success_reward = success_reward
 
@@ -97,6 +107,8 @@ class RobomimicEnv(gym.Env):
         self.observation_space = gym.spaces.Box(-np.inf, np.inf, (obs_dim,), np.float32)
         low, high = self._env.action_spec
         self.action_space = gym.spaces.Box(low.astype(np.float32), high.astype(np.float32))
+        if not rotation and self.action_space.shape != (7,):
+            raise ValueError("rotation=False needs the 7-number pose action (position, rotation, gripper)")
 
         self._placement_rng = np.random.RandomState()
         self._num_steps = 0
@@ -123,8 +135,12 @@ class RobomimicEnv(gym.Env):
     @property
     def gripper_direction(self) -> np.ndarray:
         """The world direction the gripper points along (unit vector)."""
+        return self._gripper_rotation()[:, 2]
+
+    def _gripper_rotation(self) -> np.ndarray:
+        """The gripper's orientation in the world, as a rotation matrix."""
         site = self._env.robots[0].eef_site_id["right"]
-        return np.array(self._env.sim.data.site_xmat[site]).reshape(3, 3)[:, 2]
+        return np.array(self._env.sim.data.site_xmat[site]).reshape(3, 3)
 
     def abandon_episode(self):
         """Makes the next step the episode's last: it is truncated there, as
@@ -139,9 +155,18 @@ class RobomimicEnv(gym.Env):
             raw_obs = self._env.reset()
         self._num_steps = 0
         self._abandoned = False
+        self._start_rotation = self._gripper_rotation()
         return flatten_observation(self._get_obs_dict(raw_obs)), {}
 
     def step(self, action):
+        if not self._rotation:
+            # The world-frame rotation (axis times angle) back to the start,
+            # which is what the controller's rotation entries command.
+            back = transform_utils.quat2axisangle(
+                transform_utils.mat2quat(self._start_rotation @ self._gripper_rotation().T)
+            )
+            action = np.array(action)
+            action[3:6] = np.clip(back, -1.0, 1.0)
         raw_obs, _, _, info = self._env.step(action)
         self._num_steps += 1
         success = bool(self._env._check_success())

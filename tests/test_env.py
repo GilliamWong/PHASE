@@ -93,3 +93,19 @@ def test_gripper_state_follows_the_commands_and_the_arm():
     for _ in range(20):
         env.step(tilt)
     assert env.gripper_direction[2] > -0.5  # turned well away from straight down
+
+
+def test_without_rotation_the_gripper_keeps_its_orientation_but_still_moves():
+    # Catches rotation commands still turning the gripper, the orientation
+    # drifting as the arm moves (zeroed rotation commands let it), or the
+    # whole action being dropped, when the env is built with rotation off.
+    env = RobomimicEnv(read_env_args(cached_dataset("lift/ph")), rotation=False)
+    observation, _ = env.reset(seed=0)
+    start = env.gripper_direction
+    turn_and_rise = np.array([0, 0, 1, 1, 1, 1, -1], dtype=np.float32)
+    for _ in range(30):
+        moved, *_ = env.step(turn_and_rise)
+    assert np.degrees(np.arccos(np.clip(start @ env.gripper_direction, -1, 1))) < 3
+    eef_height = 10 + 2  # the object's 10 numbers, then the gripper's x, y, z
+    assert moved[eef_height] > observation[eef_height] + 0.05
+    np.testing.assert_array_equal(turn_and_rise, [0, 0, 1, 1, 1, 1, -1])  # the caller's action is not edited

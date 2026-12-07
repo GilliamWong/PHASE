@@ -54,6 +54,10 @@ class TrainConfig:
     # Critic updates per environment step: Q-OIL's setting for every method
     # (RLPD's own default is 20, about twice as slow).
     utd_ratio: int = 10
+    # --no-rotation: the gripper cannot be turned, by the learner or a human
+    # (the env ignores every action's rotation entries), as in Q-OIL's data
+    # collection. Correctors trained with rotation do not act the same without.
+    rotation: bool = True
     max_steps: int = 300_000  # environment steps
     # Random-action steps before updates begin. 200 is the only "training
     # starts" value Q-OIL gives (its VLA table); with demos in every batch a
@@ -130,7 +134,7 @@ def make_env(
     # RecordEpisodeStatistics adds each finished episode's return, length and
     # duration to info["episode"].
     return gym.wrappers.RecordEpisodeStatistics(
-        RobomimicEnv(env_args, config.horizon, config.success_reward, render_mode=render_mode),
+        RobomimicEnv(env_args, config.horizon, config.success_reward, render_mode=render_mode, rotation=config.rotation),
         buffer_length=1,
     )
 

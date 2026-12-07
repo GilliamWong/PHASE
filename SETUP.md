@@ -135,6 +135,15 @@ human can pair the mean-acting RL corrector with sampling operator clones
   trained corrector rescued about 40% of its takeovers, against 80-100% when
   taking over at 2.6-4 spacings.
 
+- `--no-rotation`: the gripper cannot be turned, by the learner or by any
+  human, as in Q-OIL's data collection (position and gripper only): the env
+  ignores the rotation entries of every action and holds the orientation the
+  episode started with (within about 9 degrees under random motion). Runs
+  with and without rotation are different tasks and are not comparable;
+  correctors trained with rotation need retraining without it. Replayed
+  without their rotation commands, 29 of 30 lift/ph, 30 of 30 can/ph and 20
+  of 30 can/mh demos still succeed.
+
 - `--gate=live`: you are the intervener (no `--corrector`). A window shows
   the training robot from the main camera and from the wrist camera, which
   looks down the gripper; any movement key or Space takes over, Enter hands
