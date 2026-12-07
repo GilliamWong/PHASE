@@ -118,6 +118,22 @@ human can pair the mean-acting RL corrector with sampling operator clones
   `--progress_threshold` (-0.158), with `k = --progress_window` (12) and `V`
   from the critic in `--progress_reference`. On our reward-10 critics the
   paper's threshold (for a 0-1 value scale) is -1.58.
+- `--gate=region`: a human steps in when the robot leaves the area they
+  demonstrated in, and hands back once it is on their route again. One of
+  the correctors supervises each episode. They take over after
+  `--region_patience` (3) consecutive steps farther than `--region_multiple`
+  (4) from their demos' states, and hand back once within
+  `--region_return_multiple` (2.5), after lingering up to `--linger_steps`
+  (0) more steps. Distances are in spacings between different demos' states
+  (PHASE's cross-demo spacing). `--region_filters MASK ...` gives each
+  corrector its own operator's demos as its region (the multi-human
+  datasets' masks), so the humans disagree about the route; without it every
+  region is the run's demos. With `--finish_after_handbacks N`, a supervisor
+  who has handed back N times in an episode does not hand back again, and
+  gives up for the episode if that takeover has not ended it within
+  `--max_takeover_steps`. The value trigger fires late: on Can a fully
+  trained corrector rescued about 40% of its takeovers, against 80-100% when
+  taking over at 2.6-4 spacings.
 
 A takeover lasts until the episode ends with probability
 `--full_takeover_prob` (0.5), otherwise for a uniform number of steps in

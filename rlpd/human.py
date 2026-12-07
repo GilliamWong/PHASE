@@ -26,7 +26,8 @@ class HumanConfig:
     corrector: Tuple[str, ...] = ()
     # When to take over, checked at every step the learner controls:
     # "random" with probability intervention_rate; "progress" (Q-OIL's PAM)
-    # also with stall_intervention_prob when progress has stalled.
+    # also with stall_intervention_prob when progress has stalled; "region"
+    # when the learner has left the area the human demonstrated in (below).
     gate: str = "random"
     intervention_rate: float = 0.005  # PAM's beta when gate=progress
     # Checkpoint whose critic scores progress as V(s) = mean_i Q_i(s, mean
@@ -41,6 +42,33 @@ class HumanConfig:
     full_takeover_prob: float = 0.5
     min_takeover_steps: int = 10
     max_takeover_steps: int = 40
+    # gate="region": a person steps in when the robot leaves the route they
+    # would take, and hands back once it is on it again. One of the humans
+    # supervises each episode (drawn when it starts). They take over once the
+    # learner has spent region_patience consecutive steps farther than
+    # region_multiple from their demos' states, and hand back once the state
+    # is within region_return_multiple again, after lingering for a uniform
+    # number of further steps in [0, linger_steps]. Distances are in the
+    # region's own unit, the typical spacing between different demos' states
+    # (PHASE's cross-demo spacing). max_takeover_steps still ends a takeover;
+    # full_takeover_prob and min_takeover_steps are not used.
+    region_multiple: float = 4.0
+    region_return_multiple: float = 2.5
+    region_patience: int = 3
+    linger_steps: int = 0
+    # A supervisor who has already handed back this many times in an episode
+    # does not hand back at the next takeover: with a robot that drifts off
+    # again every time, a person finishes the task themselves (without it, an
+    # untrained robot's episodes were all hand-backs and no successes). If
+    # that takeover has not ended the episode within max_takeover_steps they
+    # give up, and the learner has the rest of the episode to itself, so a
+    # hopeless episode does not fill the data with human steps. 0: always
+    # hand back.
+    finish_after_handbacks: int = 0
+    # Per corrector, the dataset mask whose demos are that human's region
+    # (e.g. "better_operator_2" in the multi-human datasets), so the humans
+    # disagree about where the route is; empty: all the demos, for everyone.
+    region_filters: Tuple[str, ...] = ()
     # The corrector gives its mean action, as in evaluation, so its measured
     # success rate describes the actions it gives; --no-corrector_deterministic
     # samples from its policy instead (the paper does not say which it used).
@@ -99,13 +127,28 @@ class SyntheticHuman:
         correctors: Sequence[RLPDAgent],
         rng: np.random.Generator,
         value: Optional[Callable[[np.ndarray], float]] = None,
+        regions: Optional[Sequence[Callable[[np.ndarray], float]]] = None,
     ):
-        if config.gate not in ("random", "progress"):
-            raise ValueError(f"unknown gate {config.gate!r}; use 'random' or 'progress'")
+        """regions, for gate="region": per corrector, the distance from an
+        observation to that human's demos, in the region's spacing unit."""
+        if config.gate not in ("random", "progress", "region"):
+            raise ValueError(f"unknown gate {config.gate!r}; use 'random', 'progress' or 'region'")
         if config.gate == "progress" and value is None:
             raise ValueError("gate=progress needs a value function (--progress_reference)")
-        if not 1 <= config.min_takeover_steps <= config.max_takeover_steps:
+        if config.gate == "region":
+            if regions is None or len(regions) != len(correctors):
+                raise ValueError("gate=region needs one region per corrector")
+            if not 0 <= config.region_return_multiple <= config.region_multiple:
+                # Handing back farther out than the takeover distance would
+                # hand back at once, outside the region.
+                raise ValueError("need 0 <= region_return_multiple <= region_multiple")
+            if config.region_patience < 1 or config.linger_steps < 0:
+                raise ValueError("need region_patience >= 1 and linger_steps >= 0")
+        # (gate=region does not use min_takeover_steps.)
+        if config.gate != "region" and not 1 <= config.min_takeover_steps <= config.max_takeover_steps:
             raise ValueError("need 1 <= min_takeover_steps <= max_takeover_steps")
+        if config.max_takeover_steps < 1:
+            raise ValueError("need max_takeover_steps >= 1")
         if not correctors:
             raise ValueError("SyntheticHuman needs at least one corrector")
         if any(not 0 <= i < len(correctors) for i in config.stochastic_correctors):
@@ -124,32 +167,48 @@ class SyntheticHuman:
         self._takeover_steps_left = 0.0
         self._held_action = None
         self._held_steps_left = 0
+        self._regions = regions
+        # For gate=region: consecutive steps outside the region while the
+        # learner controls; and, during a takeover, the steps the human still
+        # lingers after getting back inside (None until then).
+        self._outside_steps = 0
+        self._linger_steps_left = None
+        # This episode's hand-backs, and whether the supervisor has started
+        # the takeover in which they finish the task (finish_after_handbacks).
+        self._handbacks = 0
+        self._finishing = False
 
     def reset(self):
         self._takeover_steps_left = 0.0
         self._held_steps_left = 0
         self._values.clear()
+        self._outside_steps = 0
+        self._handbacks = 0
+        self._finishing = False
+        if self._config.gate == "region" and len(self._correctors) > 1:
+            # This episode's supervisor: their region decides when to step in.
+            self.active_corrector = int(self._rng.integers(len(self._correctors)))
 
     def act(self, observation: np.ndarray) -> Optional[np.ndarray]:
         """The corrector's action if the human controls this step, else None."""
         config = self._config
-        if config.gate == "progress":
-            self._values.append(self._value(observation))
-        if self._takeover_steps_left == 0 and self._rng.random() < self._takeover_prob():
-            # Drawn only with several correctors, so one-corrector runs keep
-            # the random stream (and results) they had before this option.
-            if len(self._correctors) > 1:
-                self.active_corrector = int(self._rng.integers(len(self._correctors)))
-            self._held_steps_left = 0  # a new takeover decides afresh
-            corrector = self._correctors[self.active_corrector]
-            if hasattr(corrector, "reset"):
-                corrector.reset()  # recurrent correctors start each takeover fresh
-            if self._rng.random() < config.full_takeover_prob:
-                self._takeover_steps_left = math.inf  # until reset()
-            else:
-                self._takeover_steps_left = self._rng.integers(
-                    config.min_takeover_steps, config.max_takeover_steps + 1
-                )
+        if config.gate == "region":
+            self._region_step(observation)
+        else:
+            if config.gate == "progress":
+                self._values.append(self._value(observation))
+            if self._takeover_steps_left == 0 and self._rng.random() < self._takeover_prob():
+                # Drawn only with several correctors, so one-corrector runs keep
+                # the random stream (and results) they had before this option.
+                if len(self._correctors) > 1:
+                    self.active_corrector = int(self._rng.integers(len(self._correctors)))
+                self._begin_takeover()
+                if self._rng.random() < config.full_takeover_prob:
+                    self._takeover_steps_left = math.inf  # until reset()
+                else:
+                    self._takeover_steps_left = self._rng.integers(
+                        config.min_takeover_steps, config.max_takeover_steps + 1
+                    )
         if self._takeover_steps_left == 0:
             return None
         self._takeover_steps_left -= 1
@@ -164,6 +223,43 @@ class SyntheticHuman:
         self._held_action = action
         self._held_steps_left = config.hold_steps - 1
         return action
+
+    def _begin_takeover(self):
+        self._held_steps_left = 0  # a new takeover decides afresh
+        corrector = self._correctors[self.active_corrector]
+        if hasattr(corrector, "reset"):
+            corrector.reset()  # recurrent correctors start each takeover fresh
+
+    def _region_step(self, observation: np.ndarray):
+        """gate=region: starts a takeover after region_patience steps outside
+        the supervisor's region, and ends one once the state is back inside
+        and the lingering steps are spent."""
+        config = self._config
+        distance = self._regions[self.active_corrector](observation)
+        if self._takeover_steps_left == 0:
+            if self._finishing:
+                return  # the finishing takeover ran out of steps: given up
+            self._outside_steps = self._outside_steps + 1 if distance > config.region_multiple else 0
+            if self._outside_steps >= config.region_patience:
+                self._begin_takeover()
+                self._finishing = 0 < config.finish_after_handbacks <= self._handbacks
+                self._takeover_steps_left = config.max_takeover_steps
+                self._linger_steps_left = None
+                # A takeover that runs out of steps while still outside is
+                # followed by region_patience learner steps, not another at once.
+                self._outside_steps = 0
+            return
+        if self._finishing:
+            return  # no hand-back
+        if self._linger_steps_left is None and distance <= config.region_return_multiple:
+            self._linger_steps_left = int(self._rng.integers(0, config.linger_steps + 1))
+        if self._linger_steps_left is not None:
+            if self._linger_steps_left == 0:
+                self._takeover_steps_left = 0  # hand back: the learner acts in this state
+                self._outside_steps = 0
+                self._handbacks += 1
+            else:
+                self._linger_steps_left -= 1
 
     def _takeover_prob(self) -> float:
         config = self._config

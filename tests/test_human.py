@@ -177,3 +177,83 @@ def test_one_corrector_keeps_the_random_stream():
         expected.append(left > 0)
         left = max(left - 1, 0)
     assert takeover_steps(_human(**config)) == expected
+
+
+def _region_human(correctors=None, regions=None, **overrides):
+    # A region's distance is the observation's entry with the human's index.
+    correctors = correctors or [FixedCorrector()]
+    regions = regions or [lambda o, i=i: o[i] for i in range(len(correctors))]
+    config = HumanConfig(corrector=("unused",) * len(correctors), gate="region", **overrides)
+    return SyntheticHuman(config, correctors, np.random.default_rng(0), regions=regions)
+
+
+def test_region_gate_steps_in_outside_the_region_and_hands_back_inside():
+    # Catches a takeover on a single stray step (patience), one that starts or
+    # ends at the wrong distance, or the human keeping the step on which the
+    # robot is back inside.
+    human = _region_human(region_multiple=3.0, region_return_multiple=1.0, region_patience=2, max_takeover_steps=50)
+    human.reset()
+    distances = [1.0, 4.0, 2.0, 4.0, 4.0, 5.0, 2.0, 0.5, 0.5, 4.0]
+    controlled = [human.act(np.array([d])) is not None for d in distances]
+    assert controlled == [False, False, False, False, True, True, True, False, False, False]
+    with pytest.raises(ValueError, match="one region per corrector"):
+        SyntheticHuman(HumanConfig(corrector=("unused",), gate="region"), [FixedCorrector()], np.random.default_rng(0))
+
+
+def test_region_gate_lingers_up_to_linger_steps_after_getting_back_inside():
+    # Catches lingering that never happens, overruns its bound, or is not
+    # drawn afresh for each takeover.
+    human = _region_human(region_multiple=3.0, region_return_multiple=1.0, region_patience=1, linger_steps=3)
+    lingered = set()
+    for _ in range(200):
+        human.reset()
+        assert human.act(np.array([5.0])) is not None  # outside: taken over at once
+        steps = 0
+        while human.act(np.array([0.0])) is not None:
+            steps += 1
+        lingered.add(steps)
+    assert lingered == {0, 1, 2, 3}
+
+
+def test_region_gate_ends_a_takeover_that_never_gets_back_at_the_step_limit():
+    # Catches the step limit being ignored for region takeovers, or the next
+    # takeover starting without the patience steps in between.
+    human = _region_human(region_multiple=3.0, region_patience=2, max_takeover_steps=4)
+    human.reset()
+    controlled = [human.act(np.array([5.0])) is not None for _ in range(9)]
+    assert controlled == [False, True, True, True, True, False, True, True, True]
+
+
+def test_region_gate_has_one_supervisor_per_episode_with_their_own_region():
+    # Catches the supervisor changing within an episode, another human's
+    # region deciding the takeover, or one human never supervising.
+    names = ["a", "b"]
+    human = _region_human([NamedCorrector(n) for n in names], region_multiple=3.0, region_patience=1)
+    supervised = []
+    for _ in range(100):
+        human.reset()
+        supervisor = human.active_corrector
+        # Far outside human a's region, inside human b's.
+        actions = [human.act(np.array([5.0, 0.0])) for _ in range(4)]
+        assert human.active_corrector == supervisor
+        assert actions == ([names[0]] * 4 if supervisor == 0 else [None] * 4)
+        supervised.append(supervisor)
+    assert 25 < supervised.count(0) < 75
+
+
+def test_region_gate_supervisor_finishes_the_episode_after_enough_hand_backs():
+    # Catches the supervisor handing back forever to a robot that keeps
+    # drifting off (no episode would then end in success early in training),
+    # or the count of hand-backs carrying over to the next episode.
+    human = _region_human(region_multiple=3.0, region_return_multiple=1.0, region_patience=1, finish_after_handbacks=1)
+    human.reset()
+    controlled = [human.act(np.array([d])) is not None for d in [5.0, 0.0, 5.0, 0.0, 0.0, 0.0]]
+    assert controlled == [True, False, True, True, True, True]
+    human.reset()
+    assert [human.act(np.array([d])) is not None for d in [0.0, 5.0, 0.0]] == [False, True, False]
+    # A finishing takeover that runs out of steps is the last of the episode.
+    brief = _region_human(region_multiple=3.0, region_return_multiple=1.0, region_patience=1, finish_after_handbacks=1,
+                          max_takeover_steps=3)
+    brief.reset()
+    controlled = [brief.act(np.array([d])) is not None for d in [5.0, 0.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0]]
+    assert controlled == [True, False, True, True, True, False, False, False]

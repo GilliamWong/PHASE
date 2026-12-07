@@ -168,6 +168,42 @@ def evaluate(
     return {"return": np.mean(returns), "length": np.mean(lengths), "success": np.mean(successes)}
 
 
+def demo_regions(
+    human_config: HumanConfig, dataset_path: str, config: TrainConfig, discount: float, device: torch.device
+) -> typing.List[typing.Callable[[np.ndarray], float]]:
+    """For gate=region: per corrector, the distance from an observation to
+    that human's demos, in spacings between different demos' states. It is
+    PHASE's distance to D_good, with D_good holding only those demos and
+    epsilon one spacing. A corrector's demos are those under its
+    region_filters mask (all of that operator's), or without masks the demos
+    the run itself uses."""
+    filters = human_config.region_filters or (None,) * len(human_config.corrector)
+    if len(filters) != len(human_config.corrector):
+        raise ValueError(f"--region_filters has {len(filters)} masks for {len(human_config.corrector)} correctors")
+
+    def region(mask: typing.Optional[str]) -> typing.Callable[[np.ndarray], float]:
+        num_demos = config.num_demos if mask is None else None
+        demos = load_demo_buffer(dataset_path, config.success_reward, device, num_demos, filter_key=mask)
+        batch = demos.split(demos.rows[: len(demos)])
+        new_demo = torch.ones_like(batch.masks, dtype=torch.bool)
+        new_demo[1:] = (batch.masks[:-1] == 0) | (batch.next_observations[:-1] != batch.observations[1:]).any(dim=-1)
+        phase = Phase(
+            PhaseConfig(phase=True, epsilon_reference="cross_demo", epsilon_multiple=1.0),
+            task=config.dataset.split("/")[0], demo_observations=batch.observations, capacity=1,
+            discount=discount, demo_ids=new_demo.cumsum(0),
+        )
+
+        @torch.no_grad()
+        def distance(observation: np.ndarray) -> float:
+            obs = torch.as_tensor(observation, dtype=torch.float32, device=device)[None]
+            return phase.good_distance(obs).item()
+
+        return distance
+
+    regions = {mask: region(mask) for mask in set(filters)}
+    return [regions[mask] for mask in filters]
+
+
 class InverseDynamicsData:
     """Rows for bc_weighting="idm", as buffer rows whose next_observation is
     the state k = horizon steps later (interventions = 1 marks a filled row):
@@ -360,7 +396,10 @@ def main():
                 # The reference critic's ensemble-mean Q for a batch, on the
                 # device; called inside the update (graph-safe).
                 reference_batch_q = lambda observations, actions: reference.critic(observations, actions).mean(dim=0)
-        human = SyntheticHuman(human_config, correctors, np.random.default_rng(config.seed), value)
+        regions = None
+        if human_config.gate == "region":
+            regions = demo_regions(human_config, dataset_path, config, agent_config.discount, device)
+        human = SyntheticHuman(human_config, correctors, np.random.default_rng(config.seed), value, regions)
         human.reset()
     demos_per_minibatch = int(config.batch_size * config.offline_ratio)
     online_per_minibatch = config.batch_size - demos_per_minibatch
