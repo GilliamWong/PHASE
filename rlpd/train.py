@@ -400,9 +400,9 @@ def main():
         live_oracle = agent_config.bc_weighting == "reference_advantage"
         if live_oracle and not human_config.progress_reference:
             raise ValueError("--bc_weighting=reference_advantage needs --progress_reference (the critic that judges)")
-        if human_config.gate == "progress" or phase_config.oracle_advantage or live_oracle:
+        if human_config.gate in ("progress", "value") or phase_config.oracle_advantage or live_oracle:
             reference = RLPDAgent.from_checkpoint(human_config.progress_reference, device)
-            if human_config.gate == "progress":
+            if human_config.gate in ("progress", "value"):
                 value = critic_value(reference)
             if phase_config.oracle_advantage:
                 reference_q = critic_q(reference)

@@ -277,3 +277,68 @@ def test_region_gate_supervisor_finishes_the_episode_after_enough_hand_backs():
     brief.reset()
     controlled = [brief.act(np.array([d])) is not None for d in [5.0, 0.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0]]
     assert controlled == [True, False, True, True, True, False, False, False]
+
+
+def _value_human(correctors=None, **overrides):
+    """A gate=value human; the value of an observation is its first entry."""
+    config = HumanConfig(corrector=("unused",) * len(correctors or [0]), gate="value", max_takeover_steps=50,
+                         **overrides)
+    return SyntheticHuman(config, correctors or [FixedCorrector()], np.random.default_rng(0), lambda o: o[0])
+
+
+def _controls(human, values):
+    return [human.act(np.array([v])) is not None for v in values]
+
+
+def test_value_gate_steps_in_after_lost_progress_and_hands_back_once_it_is_regained():
+    # Catches a takeover at the start of an episode (low scores are normal
+    # there), at a brief dip, a hand-back before the lost ground is made up,
+    # or the supervisor stepping in again right after handing back.
+    human = _value_human(value_drop=1.0, value_patience=2, value_regain=0.5)
+    human.reset()
+    #        rising      dip  back  fall for two steps  recovering   back above 3 + 0.5, then on
+    values = [1, 2, 3,   1.5, 3,    1.9, 1.5, 1.0,      2.0, 3.2,    3.6, 3.4, 3.0]
+    assert _controls(human, values) == [False] * 6 + [True] * 4 + [False] * 3
+
+
+def test_value_gate_steps_in_when_progress_stalls():
+    # Catches a robot that hovers without losing ground being left alone
+    # for the whole episode, or the stall rule firing while it still improves.
+    human = _value_human(value_drop=5.0, value_stall=3)
+    human.reset()
+    assert _controls(human, [1, 2, 3, 3, 3, 3, 3]) == [False] * 5 + [True] * 2
+    human.reset()
+    assert not any(_controls(human, [1, 2, 3, 4, 5, 6, 7]))
+
+
+def test_value_gate_finisher_keeps_control_and_a_spent_takeover_starts_afresh():
+    # Catches a finisher (negative value_regain) handing back, or a takeover
+    # that ran out of steps being followed at once by another although the
+    # score has not fallen further.
+    human = _value_human(value_drop=1.0, value_patience=1, value_regain=-1.0)
+    human.reset()
+    controls = _controls(human, [3.0, 1.0] + [9.0] * 49 + [1.0] * 5)
+    assert controls == [False] + [True] * 50 + [False] * 5
+    with pytest.raises(ValueError):
+        _value_human(value_drop=0.0)
+
+
+def test_pauses_stop_the_arm_only_for_the_humans_at_the_keyboard():
+    # Catches pauses reaching the skilled humans too, the gripper command
+    # being dropped during a pause, or no pauses at all.
+    moving = np.array([0.5, -0.5, 1.0])
+
+    class Mover:
+        def act(self, observation, deterministic):
+            return moving
+
+    human = _value_human([Mover(), Mover()], value_drop=1.0, value_patience=1, value_regain=-1.0,
+                         pause_prob=0.5, keyboard_correctors=(1,))
+    paused = {0: [], 1: []}
+    for _ in range(40):
+        human.reset()
+        human.act(np.array([3.0]))
+        action = human.act(np.array([1.0]))
+        assert action[-1] == 1.0
+        paused[human.active_corrector].append(bool((action[:-1] == 0).all()))
+    assert not any(paused[0]) and 0.2 < np.mean(paused[1]) < 0.8

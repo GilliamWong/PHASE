@@ -75,6 +75,22 @@ class HumanConfig:
     # hopeless episode does not fill the data with human steps. 0: always
     # hand back.
     finish_after_handbacks: int = 0
+    # gate="value": a supervisor who judges how the task is going rather than
+    # where the robot is. The reference critic (progress_reference) scores
+    # each state; "best" is the highest score so far this episode. They take
+    # over once the score has been more than value_drop below best for
+    # value_patience consecutive steps (the robot has undone its progress),
+    # or has set no new best for value_stall steps (it is stuck; 0: off).
+    # They hand back once the score is more than value_regain above the best
+    # at the takeover (the trouble is behind them and the task has moved on),
+    # or never if value_regain is negative: then they finish the task. max_takeover_steps still ends a
+    # takeover; the robot then starts afresh from the score it is left with.
+    # The corrector is drawn at each takeover. Nothing here uses the
+    # demonstrations, so this human shares nothing with PHASE's D_good.
+    value_drop: float = 1.0
+    value_patience: int = 3
+    value_stall: int = 0
+    value_regain: float = 0.0
     # Per corrector, the dataset mask whose demos are that human's region
     # (e.g. "better_operator_2" in the multi-human datasets), so the humans
     # disagree about where the route is; empty: all the demos, for everyone.
@@ -99,6 +115,11 @@ class HumanConfig:
     # to, so some humans can be clumsier at the controls than others while
     # knowing the task equally well; empty: all of them.
     keyboard_correctors: Tuple[int, ...] = ()
+    # A human at the keyboard (see keyboard_correctors) pauses: with this
+    # probability a step of theirs does not move the arm (the gripper command
+    # is kept), as a person does while thinking or finding a key. Those steps
+    # are recorded as their actions like the rest.
+    pause_prob: float = 0.0
 
 
 def keyboard_action(action: np.ndarray, threshold: float) -> np.ndarray:
@@ -145,10 +166,14 @@ class SyntheticHuman:
     ):
         """regions, for gate="region": per corrector, the distance from an
         observation to that human's demos, in the region's spacing unit."""
-        if config.gate not in ("random", "progress", "region"):
-            raise ValueError(f"unknown gate {config.gate!r}; use 'random', 'progress' or 'region'")
-        if config.gate == "progress" and value is None:
-            raise ValueError("gate=progress needs a value function (--progress_reference)")
+        if config.gate not in ("random", "progress", "region", "value"):
+            raise ValueError(f"unknown gate {config.gate!r}; use 'random', 'progress', 'region' or 'value'")
+        if config.gate in ("progress", "value") and value is None:
+            raise ValueError(f"gate={config.gate} needs a value function (--progress_reference)")
+        if config.gate == "value" and (config.value_drop <= 0 or config.value_patience < 1 or config.value_stall < 0):
+            raise ValueError("need value_drop > 0, value_patience >= 1 and value_stall >= 0")
+        if not 0.0 <= config.pause_prob < 1.0:
+            raise ValueError("pause_prob must be in [0, 1)")
         if config.gate == "region":
             if regions is None or len(regions) != len(correctors):
                 raise ValueError("gate=region needs one region per corrector")
@@ -158,8 +183,8 @@ class SyntheticHuman:
                 raise ValueError("need 0 <= region_return_multiple <= region_multiple")
             if config.region_patience < 1 or config.linger_steps < 0:
                 raise ValueError("need region_patience >= 1 and linger_steps >= 0")
-        # (gate=region does not use min_takeover_steps.)
-        if config.gate != "region" and not 1 <= config.min_takeover_steps <= config.max_takeover_steps:
+        # (gate=region and gate=value do not use min_takeover_steps.)
+        if config.gate not in ("region", "value") and not 1 <= config.min_takeover_steps <= config.max_takeover_steps:
             raise ValueError("need 1 <= min_takeover_steps <= max_takeover_steps")
         if config.max_takeover_steps < 1:
             raise ValueError("need max_takeover_steps >= 1")
@@ -191,6 +216,14 @@ class SyntheticHuman:
         # the takeover in which they finish the task (finish_after_handbacks).
         self._handbacks = 0
         self._finishing = False
+        # For gate=value: the episode's best score so far and the steps since
+        # it was set, the consecutive steps well below it, the best at the
+        # current takeover, and whether a takeover is under way.
+        self._best = -math.inf
+        self._since_best = 0
+        self._below_steps = 0
+        self._best_at_takeover = -math.inf
+        self._in_takeover = False
 
     def reset(self):
         self._takeover_steps_left = 0.0
@@ -199,6 +232,7 @@ class SyntheticHuman:
         self._outside_steps = 0
         self._handbacks = 0
         self._finishing = False
+        self._best, self._since_best, self._below_steps, self._in_takeover = -math.inf, 0, 0, False
         if self._config.gate == "region" and len(self._correctors) > 1:
             # This episode's supervisor: their region decides when to step in.
             self.active_corrector = int(self._rng.integers(len(self._correctors)))
@@ -208,6 +242,8 @@ class SyntheticHuman:
         config = self._config
         if config.gate == "region":
             self._region_step(observation)
+        elif config.gate == "value":
+            self._value_step(observation)
         else:
             if config.gate == "progress":
                 self._values.append(self._value(observation))
@@ -235,6 +271,9 @@ class SyntheticHuman:
         at_keyboard = not config.keyboard_correctors or self.active_corrector in config.keyboard_correctors
         if at_keyboard and config.keyboard_threshold > 0:
             action = keyboard_action(action, config.keyboard_threshold)
+        if at_keyboard and config.pause_prob > 0 and self._rng.random() < config.pause_prob:
+            action = action.copy()
+            action[:-1] = 0.0
         self._held_action = action
         self._held_steps_left = config.hold_steps - 1 if at_keyboard else 0
         return action
@@ -275,6 +314,36 @@ class SyntheticHuman:
                 self._handbacks += 1
             else:
                 self._linger_steps_left -= 1
+
+    def _value_step(self, observation: np.ndarray):
+        """gate=value: starts a takeover when the reference critic's score has
+        fallen well below the episode's best or has stalled, and ends one once
+        the score is back above the best it had at the takeover."""
+        config = self._config
+        value = self._value(observation)
+        if self._takeover_steps_left == 0:
+            if self._in_takeover:
+                # The takeover ran out of steps without getting back: the
+                # robot goes on from here, judged against this score.
+                self._in_takeover = False
+                self._best, self._since_best, self._below_steps = value, 0, 0
+            if value > self._best:
+                self._best, self._since_best = value, 0
+            else:
+                self._since_best += 1
+            self._below_steps = self._below_steps + 1 if value < self._best - config.value_drop else 0
+            if self._below_steps >= config.value_patience or 0 < config.value_stall <= self._since_best:
+                if len(self._correctors) > 1:
+                    self.active_corrector = int(self._rng.integers(len(self._correctors)))
+                self._begin_takeover()
+                self._in_takeover = True
+                self._best_at_takeover = self._best
+                self._takeover_steps_left = config.max_takeover_steps
+            return
+        if config.value_regain >= 0 and value > self._best_at_takeover + config.value_regain:
+            self._takeover_steps_left = 0  # hand back: the learner acts in this state
+            self._in_takeover = False
+            self._best, self._since_best, self._below_steps = value, 0, 0
 
     def _takeover_prob(self) -> float:
         config = self._config
