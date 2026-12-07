@@ -36,7 +36,8 @@ $$
 - $\mathcal{G}$ (successes): the robot's states after the last takeover of an episode that succeeded,
   and the final state of every success.
 - $\mathcal{B}$ (failures): the robot's states after the last takeover of an episode that failed
-  (timed out, or failed by the human).
+  (timed out, or failed by the human), and its states before a takeover that the human ended by
+  giving the episode up.
 - $a$ is one imagined failure everywhere, so a state far from the whole record reads 0.
 - The demos are not in the record. It measures what the robot can do, not what a human can.
 
@@ -46,7 +47,8 @@ Two readings come from the same sets with different weights $w$:
 - $c_{\text{recent}}(s)$: evidence fades with age, halving every $H$ episodes, and the imagined failure
   is replaced by the all-time reading, so a state with no recent evidence reads as it always has:
   $c_{\text{recent}} = (G_r + a\,c_{\text{past}}) / (G_r + B_r + a)$, with $G_r$, $B_r$ the faded masses.
-- The robot's states before a takeover are in neither set: nobody saw what it would have done.
+- The robot's states before any other takeover are in neither set: nobody saw what it would have
+  done.
 
 A state near the demos where the robot keeps failing reads low (a fumbled grasp beside the can). A
 state far from everything reads 0. Both are cases distance to the demos gets wrong.
@@ -56,7 +58,7 @@ state far from everything reads 0. Both are cases distance to the demos gets wro
 | Reading at the current state | What happens |
 |---|---|
 | $c_{\text{recent}}$ high | It carries on alone. No cloning at this state. |
-| $c_{\text{past}}$ high, $c_{\text{recent}}$ low (it has regressed) | Its own past successful actions from near here are cloned again. No human needed. |
+| $c_{\text{past}}$ high, $c_{\text{recent}}$ low (it has regressed) | Its own past successful actions from near here are cloned again. It also asks, for as long as the recent reading stays low. |
 | Both low (it has never managed here) | It asks the human for help. |
 
 The human may still step in unasked. A request is an offer, not a gate.
@@ -67,7 +69,7 @@ The human may still step in unasked. A request is an offer, not a gate.
 |---|---|
 | Rescue (take over, then hand back or finish) | The rescue's actions are cloned, each weighted by need: $1 - c_{\text{recent}}(s_t)$ at the state it was taken in. |
 | Let it carry on | If the robot then succeeds, that is ordinary success evidence and the reading rises. This is what stops the record confirming its own warnings. |
-| Fail the episode | The step gets a negative reward (`--give_up_penalty`) and the robot's states since the last takeover join the failures. The robot is blamed: it is the only thing that moves the object, so an unrecoverable state is one it caused. |
+| Fail the episode, outright or after trying to rescue it | The step gets a negative reward (`--give_up_penalty`) and the robot's states that led there join the failures. The robot is blamed: it is the only thing that moves the object, so an unrecoverable state is one it caused. |
 
 Assumptions about the human, to be checked against live sessions:
 
@@ -104,7 +106,7 @@ $$
 | $a$ | Imagined failures everywhere | 1 |
 | Half-life $H$ of $c_{\text{recent}}$ | How fast old evidence fades, in episodes | 50 (`--standing_half_life`) |
 | Ask threshold and patience | The robot asks once $c_{\text{recent}}$ has been below the threshold for that many steps | 0.5 and 0.8 being compared; 3 steps (`--ask_threshold`, `--ask_patience`) |
-| $\lambda$, $\lambda_{\text{self}}$ | Weights of the two cloning terms | 1, to set in stage 2 |
+| $\lambda$, $\lambda_{\text{self}}$ | Weights of the two cloning terms | 1 and 1 (`--bc_weight`, `--recall_weight`, with `--bc_weighting=need`) |
 | $p$ | Penalty when the human fails an episode | 5 (success pays 10) |
 
 ## How it is scored
@@ -128,7 +130,7 @@ is chosen to break that.
 | Stage | Contents | Scored on | State |
 |---|---|---|---|
 | 1 | Two-speed record; the robot asks; a simulated supervisor that answers requests (rescue, carry on, fail); request display in the live window | Human steps for the same success | built Dec 7 (commit `f9df360`, 203 tests pass); first simulated test launched Dec 7 |
-| 2 | Cloning by need; recall of own past successes; penalty on human-failed episodes | Learning speed, convergence, speed | not started |
+| 2 | Cloning by need; recall of own past successes; penalty on human-failed episodes and blame in the record | Learning speed, convergence, speed | built Dec 7 (205 tests pass, 12,000-step check clean); first simulated test launched Dec 7 |
 
 Already in the code (branch `phase-dev2`, local): the all-time record and its use as a takeover-level
 grade (`--takeover_outcome_signals standing`, commit `51673e2`); `--give_up_penalty` (`204641c`);

@@ -80,12 +80,14 @@ def test_abandoned_episode_ends_at_the_next_step_and_reset_clears_it():
     env = RobomimicEnv(read_env_args(cached_dataset("lift/ph")))
     env.reset(seed=0)
     still = np.zeros(7, dtype=np.float32)
-    assert not env.step(still)[3]
+    *_, truncated, info = env.step(still)
+    assert not truncated and not info["gave_up"]
     env.abandon_episode()
     _, reward, terminated, truncated, info = env.step(still)
-    assert truncated and not terminated and reward == 0 and not info["is_success"]
+    assert truncated and not terminated and reward == 0 and not info["is_success"] and info["gave_up"]
     env.reset()
-    assert not env.step(still)[3]
+    *_, truncated, info = env.step(still)
+    assert not truncated and not info["gave_up"]
 
 
 def test_give_up_penalty_is_the_reward_of_the_step_that_ends_a_given_up_episode():

@@ -160,6 +160,17 @@ thinking; the steps are recorded as their actions.
   handback. A state's reading can only rise when the robot is left alone
   near it and succeeds, so it is used to weight cloning, not shown as the
   live gauge (stepping in whenever it reads low would keep it low).
+- `--bc_weighting=need` (needs `--phase`): every human action is cloned with
+  weight 1 minus the robot's recent local success rate at its state, so
+  cloning fades where the robot has become competent and returns where it
+  starts failing. `--recall_weight=w` (0 is off) also clones the robot's
+  own actions from the unaided final stretch of its successful episodes,
+  each with w times how far the recent rate at its state has fallen below
+  the all-time one. `--bc_normalize_weights` rescales the human weights to
+  average 1 (matched cloning amount). Logged: `training/bc_mean_weight`
+  (human actions) and `training/robot_bc_share` (recalled actions' share).
+  The full method of PHASE_Algorithmic_Contribution.md is `--bc_weighting=need
+  --recall_weight=1 --ask_threshold=0.5 --give_up_penalty=5`.
 - `--ask_threshold=t` (0 is off; needs `--phase`): the robot asks for help
   while the recent reading of its local success rate (evidence halves every
   `--standing_half_life` episodes, 50) has been below t for `--ask_patience`

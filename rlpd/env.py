@@ -188,7 +188,8 @@ class RobomimicEnv(gym.Env):
         raw_obs, _, _, info = self._env.step(action)
         self._num_steps += 1
         success = bool(self._env._check_success())
-        info = dict(info, is_success=success)
+        # gave_up: a supervisor ended the episode here without success.
+        info = dict(info, is_success=success, gave_up=self._abandoned and not success)
         reward = self._success_reward if success else -self._give_up_penalty if self._abandoned else 0.0
         truncated = (self._num_steps >= self._horizon or self._abandoned) and not success
         obs = flatten_observation(self._get_obs_dict(raw_obs))

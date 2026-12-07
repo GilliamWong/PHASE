@@ -525,7 +525,10 @@ def main():
     if (outcome_progress or outcome_standing) and not phase_config.phase:
         raise ValueError("--bc_weighting=takeover_outcome's progress and standing signals need --phase (they "
                          "read PHASE's sets of states)")
-    standing = phase.standing if outcome_standing else None
+    by_need = agent_config.bc_weighting == "need"
+    if by_need and not phase_config.phase:
+        raise ValueError("--bc_weighting=need needs --phase (the robot's record of where it succeeds on its own)")
+    standings = phase.standings if outcome_standing or by_need else None
     region = (
         phase.good_distance
         if agent_config.shaping_scale_bins or agent_config.allocator_dgood_input or outcome_progress else None
@@ -537,13 +540,13 @@ def main():
     else:
         agent = RLPDAgent(
             obs_dim, action_dim, agent_config, device, shaping=phase.shaping if phase else None, region=region,
-            standing=standing, reference_q=reference_batch_q, **closeness
+            standings=standings, reference_q=reference_batch_q, **closeness
         )
     # Q-OIL's D_int: the intervention transitions, sampled for the BC term.
     # PHASE and advantage-weighted BC instead clone rows of the actor's own
     # minibatch: PHASE's labeled ones, or every intervention, weighted.
     weighs_by_advantage = agent_config.bc_weighting in (
-        "advantage", "meta", "progress", "takeover_outcome", "success", "reference_advantage"
+        "advantage", "meta", "progress", "takeover_outcome", "success", "reference_advantage", "need"
     )
     interventions = None
     if agent_config.bc_weight > 0 and phase is None and not weighs_by_advantage and agent_config.bc_weighting != "idm":
@@ -644,9 +647,10 @@ def main():
     # With an oracle control: for each of its human actions, whether the
     # oracle lets BC use it (decided when the action is taken).
     intervention_cloneable = []
-    # Robot-controlled states this episode since the last intervention: they
-    # join D_good if the episode succeeds.
-    robot_states = []
+    # Robot-controlled states this episode since the last intervention (they
+    # join D_good if the episode succeeds), their buffer rows, and the stretch
+    # that led to the episode's latest takeover.
+    robot_states, robot_rows, led_to_takeover = [], [], []
     label_counts = collections.Counter()
     cases = ("on_route", "split", "no_return")
 
@@ -699,7 +703,7 @@ def main():
         online._size.fill_(len(rows))
         buffer_rows_saved = len(rows)
         if phase is not None:
-            replay_phase(phase, online.split(rows))
+            replay_phase(phase, online.split(rows), config.horizon)
         # A fresh episode, with fresh random streams (not the original run's).
         torch.manual_seed(config.seed + first_step)
         observation = seed_env(env, config.seed + first_step)
@@ -800,12 +804,16 @@ def main():
                     intervention_states.append(observation)
                 intervention_states.append(next_observation)
                 intervention_rows.append(row)
+                if robot_states:
+                    led_to_takeover = robot_states[:]
                 robot_states.clear()
+                robot_rows.clear()
             else:
                 if intervention_states:
                     # Handback: labeled against D_good as it stands now.
                     finish_intervention(step)
                 robot_states.append(observation)
+                robot_rows.append(row)
         if intervened:
             episode_intervention_steps += 1
             corrector_steps[human.active_corrector] += 1
@@ -825,10 +833,17 @@ def main():
                     if terminated:
                         phase.add_good(np.array(robot_states).reshape(-1, obs_dim))
                         phase.add_succeeded(next_observation)
+                        if agent_config.recall_weight > 0:
+                            # Its own way of succeeding from here, to recall if it gets worse.
+                            online.set_bc(robot_rows)
                     else:
-                        phase.add_failed(np.array(robot_states).reshape(-1, obs_dim))
+                        # A takeover the human gave up on: the robot is blamed for where it led.
+                        blamed = robot_states or (led_to_takeover if info["gave_up"] else [])
+                        phase.add_failed(np.array(blamed).reshape(-1, obs_dim))
                     phase.end_episode(succeeded=terminated)
                 robot_states.clear()
+                robot_rows.clear()
+                led_to_takeover = []
             observation, _ = env.reset()
             episode = info["episode"]
             episode_metrics = {
@@ -899,22 +914,26 @@ def main():
     writer.close()
 
 
-def replay_phase(phase: Phase, batch: Batch):
-    """Rebuilds PHASE's D_good and shaping support from a saved buffer (rows
-    in step order) by redoing the training loop's bookkeeping: each
-    intervention is labeled when it ends, against D_good as it then stood,
-    and a terminated episode adds its robot states after the last
-    intervention to D_good. Stored BC labels are kept as they are."""
+def replay_phase(phase: Phase, batch: Batch, horizon: int):
+    """Rebuilds PHASE's D_good, shaping support and record of where the robot
+    succeeds from a saved buffer (rows in step order) by redoing the training
+    loop's bookkeeping: each intervention is labeled when it ends, against
+    D_good as it then stood, and a terminated episode adds its robot states
+    after the last intervention to D_good. An episode that ended before the
+    horizon without success was given up. Stored BC labels are kept as they
+    are."""
     observations = batch.observations.cpu().numpy()
     next_observations = batch.next_observations.cpu().numpy()
     masks = batch.masks.cpu().numpy()
     interventions = batch.interventions.cpu().numpy() > 0
-    intervention_states, robot_states = [], []
+    intervention_states, robot_states, led_to_takeover, episode_start = [], [], [], 0
     for t in range(len(observations)):
         if interventions[t]:
             if not intervention_states:
                 intervention_states.append(observations[t])
             intervention_states.append(next_observations[t])
+            if robot_states:
+                led_to_takeover = robot_states[:]
             robot_states.clear()
         else:
             if intervention_states:
@@ -932,9 +951,11 @@ def replay_phase(phase: Phase, batch: Batch):
                 phase.add_good(np.array(robot_states).reshape(-1, observations.shape[1]))
                 phase.add_succeeded(next_observations[t])
             elif t + 1 < len(observations):  # the last rows may be an episode cut off, not failed
-                phase.add_failed(np.array(robot_states).reshape(-1, observations.shape[1]))
+                gave_up = t + 1 - episode_start < horizon
+                blamed = robot_states or (led_to_takeover if gave_up else [])
+                phase.add_failed(np.array(blamed).reshape(-1, observations.shape[1]))
             phase.end_episode(succeeded=bool(terminated))
-            robot_states = []
+            robot_states, led_to_takeover, episode_start = [], [], t + 1
 
 
 if __name__ == "__main__":

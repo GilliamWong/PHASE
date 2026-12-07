@@ -64,8 +64,11 @@ class PhaseConfig:
     # states near a state, the share from which it went on to succeed without
     # further help. Successes: its states after the last takeover of an
     # episode that succeeded, and that episode's final state. Failures: its
-    # states after the last takeover of an episode that failed. Its states
-    # before a takeover are neither: nobody saw what it would have done.
+    # states after the last takeover of an episode that failed, and its states
+    # before a takeover that the human ended by giving the episode up (the
+    # robot is the only thing that moves the object, so it caused that state).
+    # Its states before any other takeover are neither: nobody saw what it
+    # would have done.
     # "Near" is a kernel one cross-demo spacing wide. standing_prior is the
     # weight of one imagined failure everywhere, so a state far from the whole
     # record reads 0. The recent reading weighs evidence by its age, halving
@@ -225,17 +228,16 @@ class FeatureSet:
         about _FAR when the set is empty. Graph-safe: fixed shapes, no host reads."""
         return self._squared_distances(queries).min(dim=-1).values.sqrt()
 
-    def mass(self, queries: torch.Tensor, width: float, now: Optional[torch.Tensor] = None,
-             half_life: float = 1.0) -> torch.Tensor:
+    def masses(self, queries: torch.Tensor, width: float, now: torch.Tensor,
+               half_life: float) -> Tuple[torch.Tensor, torch.Tensor]:
         """For each query, the sum over the points of exp(-d^2 / (2 width^2)),
         d being its distance to the point: about how many points lie within
-        `width` of it. With now (a 0-dim tensor on the points' clock), each
-        point counts half as much for every half_life since it was added.
-        0 when the set is empty. Graph-safe."""
+        `width` of it. And the same sum with each point counting half as much
+        for every half_life since it was added (now: a 0-dim tensor on the
+        points' clock). Both 0 when the set is empty. Graph-safe."""
         kernel = torch.exp(-0.5 * self._squared_distances(queries) / width**2)
-        if now is not None:
-            kernel = kernel * torch.pow(0.5, (now - self.stamps[: self.active]) / half_life)
-        return kernel.sum(dim=-1)
+        fade = torch.pow(0.5, (now - self.stamps[: self.active]) / half_life)
+        return kernel.sum(dim=-1), kernel @ fade
 
     def _squared_distances(self, queries: torch.Tensor) -> torch.Tensor:
         """Squared distance from each query to each of the first `active` rows."""
@@ -401,27 +403,28 @@ class Phase:
 
     def add_failed(self, observations: np.ndarray):
         """Adds robot-controlled states from which it did not succeed unaided:
-        those after the last takeover of a failed episode."""
+        those after the last takeover of a failed episode, or before a
+        takeover that ended with the human giving the episode up."""
         if len(observations):
             self.own_bad.add(self.features(self._to_device(observations)), float(self.episode))
 
-    def standing(self, observations: torch.Tensor, recent: bool = False) -> torch.Tensor:
-        """The robot's local success rate at each state, in [0, 1): the mass of
-        its successes near it over that of its successes and failures plus
-        standing_prior. recent: evidence counts by its age (standing_half_life
-        episodes), and the prior is the all-time reading instead of failure,
-        so a state with no recent evidence reads as it always has. Graph-safe."""
+    def standings(self, observations: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+        """The robot's local success rate at each state, in [0, 1), read two
+        ways. All-time: the mass of its successes near the state over that of
+        its successes and failures plus standing_prior. Recent: the same with
+        evidence counting by its age (standing_half_life episodes) and the
+        all-time reading as the prior instead of failure, so a state with no
+        recent evidence reads as it always has. Graph-safe."""
         features = self.features(observations)
-        prior = self.config.standing_prior
-        good = self.own_good.mass(features, self.standing_width)
-        bad = self.own_bad.mass(features, self.standing_width)
+        prior, half_life = self.config.standing_prior, self.config.standing_half_life
+        good, recent_good = self.own_good.masses(features, self.standing_width, self.episode, half_life)
+        bad, recent_bad = self.own_bad.masses(features, self.standing_width, self.episode, half_life)
         past = good / (good + bad + prior)
-        if not recent:
-            return past
-        half_life = self.config.standing_half_life
-        good = self.own_good.mass(features, self.standing_width, self.episode, half_life)
-        bad = self.own_bad.mass(features, self.standing_width, self.episode, half_life)
-        return (good + prior * past) / (good + bad + prior)
+        return past, (recent_good + prior * past) / (recent_good + recent_bad + prior)
+
+    def standing(self, observations: torch.Tensor, recent: bool = False) -> torch.Tensor:
+        """One of standings(): the all-time reading, or the recent one."""
+        return self.standings(observations)[1 if recent else 0]
 
     def label(self, states: np.ndarray, cloneable: Optional[np.ndarray] = None, succeeded: bool = False) -> Label:
         """Labels an intervention from its states s_0..s_K (takeover to

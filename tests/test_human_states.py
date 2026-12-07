@@ -298,9 +298,16 @@ def test_progress_input_gives_closeness_changes_without_robot_candidates():
         _progress_agent(dataclasses.replace(config, bc_progress=True))
 
 
-def _standing(observations):
-    """A stand-in for the robot's local success rate: highest on D_good's stand-in."""
-    return torch.exp(-_region(observations))
+def _standings(observations):
+    """A stand-in for the robot's local success rate, all-time and recent:
+    highest on D_good's stand-in, and recently half of what it was."""
+    past = torch.exp(-_region(observations))
+    return past, 0.5 * past
+
+
+def _stated_standings(observations):
+    """A stand-in that reads the two rates off the observation's first two entries."""
+    return observations[:, 0], observations[:, 1]
 
 
 def _stacked(batch, copies=2):
@@ -364,7 +371,7 @@ def test_takeover_outcome_weighs_takeovers_by_how_they_turned_out(signals):
     # episode scored. Each signal is +1 / -1 standard deviations on the two
     # takeovers, so the weights are e^k and e^-k with k signals.
     agent = RLPDAgent(5, 2, dataclasses.replace(TAKEOVER_OUTCOME, takeover_outcome_signals=signals),
-                      torch.device("cpu"), region=_region, standing=_standing)
+                      torch.device("cpu"), region=_region, standings=_standings)
     weights = agent.bc_weights(_takeover_batch())
     expected = math.exp(len(signals))
     torch.testing.assert_close(
@@ -389,9 +396,51 @@ def test_takeover_outcome_budget_and_its_requirements():
     torch.testing.assert_close(info["takeover_success_fraction"], torch.tensor(0.5))
     with pytest.raises(ValueError, match="region"):
         RLPDAgent(5, 2, TAKEOVER_OUTCOME, torch.device("cpu")).update(_stacked(batch), batch)
-    with pytest.raises(ValueError, match="standing"):
+    with pytest.raises(ValueError, match="standings"):
         RLPDAgent(5, 2, dataclasses.replace(TAKEOVER_OUTCOME, takeover_outcome_signals=("standing",)),
                   torch.device("cpu")).update(_stacked(batch), batch)
+
+
+def _need_batch():
+    """Rows, with the robot's (all-time, recent) success rate at each state:
+    a human action where it still fails (0.2, 0.1), one where it now succeeds
+    (0.9, 0.9), a robot action from an unaided success where it has since got
+    worse (0.8, 0.3), one where it has got better (0.4, 0.7), and a robot
+    action that is not from an unaided success, where it has got worse."""
+    buffer = TransitionBuffer(5, 2, 5, torch.device("cpu"))
+    rates = [(0.2, 0.1), (0.9, 0.9), (0.8, 0.3), (0.4, 0.7), (0.8, 0.3)]
+    for (past, recent), human in zip(rates, [True, True, False, False, False]):
+        observation = np.array([past, recent, 0.0, 0.0, 0.0])
+        buffer.add(observation, np.zeros(2), 0.0, 1.0, observation, intervention=human)
+    buffer.set_bc([2, 3])
+    return buffer.split(buffer.rows)
+
+
+def test_cloning_by_need_fades_where_the_robot_succeeds_and_recalls_its_own_past_where_it_got_worse():
+    # Catches need read from the all-time rate (cloning would never return
+    # after a regression), a human action where the robot succeeds still
+    # cloned in full, recall of robot actions that were not unaided successes
+    # or where it has not got worse, recall without recall_weight, or the
+    # matched-amount control rescaling the recalled rows.
+    need = dataclasses.replace(SMALL, bc_weight=1.0, bc_loss="mse", bc_weighting="need")
+    device = torch.device("cpu")
+    weights = RLPDAgent(5, 2, need, device, standings=_stated_standings).bc_weights(_need_batch())
+    np.testing.assert_allclose(weights.numpy(), [0.9, 0.1, 0.0, 0.0, 0.0], atol=1e-6)
+    recalling = dataclasses.replace(need, recall_weight=2.0)
+    weights = RLPDAgent(5, 2, recalling, device, standings=_stated_standings).bc_weights(_need_batch())
+    np.testing.assert_allclose(weights.numpy(), [0.9, 0.1, 1.0, 0.0, 0.0], atol=1e-6)
+    matched = dataclasses.replace(recalling, bc_normalize_weights=True)
+    weights = RLPDAgent(5, 2, matched, device, standings=_stated_standings).bc_weights(_need_batch())
+    np.testing.assert_allclose(weights.numpy(), [1.8, 0.2, 1.0, 0.0, 0.0], atol=1e-6)
+
+
+def test_cloning_by_need_requires_the_robots_record_and_recall_requires_cloning_by_need():
+    need = dataclasses.replace(SMALL, bc_weight=1.0, bc_loss="mse", bc_weighting="need")
+    batch = _need_batch()
+    with pytest.raises(ValueError, match="standings"):
+        RLPDAgent(5, 2, need, torch.device("cpu")).update(_stacked(batch), batch)
+    with pytest.raises(ValueError, match="recall_weight"):
+        RLPDAgent(5, 2, dataclasses.replace(TAKEOVER_OUTCOME, recall_weight=1.0), torch.device("cpu"))
     with pytest.raises(ValueError, match="takeover_outcome_signals"):
         RLPDAgent(5, 2, dataclasses.replace(TAKEOVER_OUTCOME, takeover_outcome_signals=("return",)),
                   torch.device("cpu"))
