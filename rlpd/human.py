@@ -31,6 +31,10 @@ class HumanConfig:
     # "live" is not a synthetic human at all: a person at the keyboard decides
     # (rlpd/live.py), and no corrector is given.
     gate: str = "random"
+    # gate="live": while the person controls, turn the gripper back to point
+    # straight down (they have no keys to turn it). Off, their actions never
+    # rotate it, and an episode in which the robot tilted it is one to give up on.
+    live_level: bool = False
     intervention_rate: float = 0.005  # PAM's beta when gate=progress
     # Checkpoint whose critic scores progress as V(s) = mean_i Q_i(s, mean
     # action), for gate=progress. Its rewards set the scale of

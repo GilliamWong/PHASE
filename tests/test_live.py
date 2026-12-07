@@ -143,12 +143,14 @@ def test_takeover_keeps_the_grippers_side_until_space_toggles_it():
     assert human.act(np.zeros(3))[-1] == -1.0
 
 
-def test_person_in_control_levels_a_tilted_gripper():
-    # Catches a gripper the robot left pointing sideways staying that way
-    # under the person (who has no keys to turn it), or commands past the
-    # action range.
+def test_person_turns_a_tilted_gripper_only_when_levelling_is_on():
+    # Catches rotation commands recorded as the person's when they gave none
+    # (the default), levelling not happening when asked for, or commands past
+    # the action range.
     sideways = FakeEnv(gripper_direction=np.array([1.0, 0.0, 0.0]))
     action = _human([(("r",), ("r",))], sideways).act(np.zeros(3))
+    np.testing.assert_allclose(action, [0, 0, SLOW, 0, 0, 0, -1])
+    action = _human([(("r",), ("r",))], sideways, level=True).act(np.zeros(3))
     np.testing.assert_allclose(action[3:6], [0.0, 1.0, 0.0])  # a quarter turn about +y, clipped to 1
     np.testing.assert_allclose(action[2], SLOW)
 

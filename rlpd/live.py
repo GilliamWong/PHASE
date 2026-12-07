@@ -20,9 +20,11 @@ task's camera. The gripper stays on the side (closing or opening) the robot
 left it on until Space. While the person controls, steps run in real time
 (the controller's 20 Hz); while the robot does, at the chosen multiple of it.
 
-The person does not turn the gripper by hand. While they control, it is
-turned back to point straight down (level_rotation), which Lift and Can are
-done with, so a gripper the robot left pointing sideways can be recovered.
+The person does not turn the gripper: the rotation entries of their actions
+are 0, and an episode in which the robot has turned it away is one to give up
+on. With level=True (--live_level) it is instead turned back to point
+straight down while they control (level_rotation), and those rotation
+commands are recorded as their actions like the rest.
 
 Backspace gives up on an episode that cannot be saved: it ends at this step,
 as a failure. Closing the window ends the run (the training loop checks
@@ -106,11 +108,13 @@ def level_rotation(direction: np.ndarray) -> np.ndarray:
 class LiveHuman:
     """Call reset() at the start of every episode and act() at every step."""
 
-    def __init__(self, env, screen: Screen, frame_size: int = 384, sleep=time.sleep, clock=time.perf_counter):
+    def __init__(self, env, screen: Screen, level: bool = False, frame_size: int = 384,
+                 sleep=time.sleep, clock=time.perf_counter):
         """env is the RobomimicEnv being trained on (built with
         render_mode="rgb_array"), already reset."""
         self._env = env
         self._screen = screen
+        self._level = level
         self._frame_size = frame_size
         self._sleep, self._clock = sleep, clock
         self.active_corrector = 0  # one person; the training loop's logs index by it
@@ -169,7 +173,8 @@ class LiveHuman:
             return None
         right, away = screen_axes(self._camera_rotation(MAIN_CAMERA))
         action = key_action(held, right, away, self._gripper_closed, self._action_dim)
-        action[3:6] = np.clip(level_rotation(self._env.gripper_direction), -1.0, 1.0)
+        if self._level:
+            action[3:6] = np.clip(level_rotation(self._env.gripper_direction), -1.0, 1.0)
         return action
 
     def _draw_and_poll(self) -> Tuple[Set[str], List[str]]:

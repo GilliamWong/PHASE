@@ -142,9 +142,11 @@ human can pair the mean-acting RL corrector with sampling operator clones
   human's. Keys: W/S away/toward the main camera, A/D left/right, R/F
   up/down, Space gripper, Shift faster, P pause, 1-4 how fast the robot's
   own steps play, Backspace gives up on the episode (it ends there as a
-  failure). You do not turn the gripper: while you control, it is turned
-  back to point straight down. The gripper stays closed or open as the robot
-  left it until Space. Your steps run in real time. A live run always saves
+  failure). You do not turn the gripper, so an episode in which the robot
+  has tilted it is one to give up on; with `--live_level` it is turned back
+  to point straight down while you control, and those rotation commands are
+  recorded as yours. The gripper stays closed or open as the robot left it
+  until Space. Your steps run in real time. A live run always saves
   its agent and buffer (as `--checkpoint_model --checkpoint_buffer`), every
   `--checkpoint_interval` steps and when it ends. Example (Lift, cloning
   every action of yours):

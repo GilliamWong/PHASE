@@ -409,7 +409,7 @@ def main():
         human = SyntheticHuman(human_config, correctors, np.random.default_rng(config.seed), value, regions)
         human.reset()
     elif live:
-        human = LiveHuman(env.unwrapped, TkScreen())
+        human = LiveHuman(env.unwrapped, TkScreen(), level=human_config.live_level)
         human.reset()
         # Ctrl-C ends the run like closing the window does: saved, at the next step.
         signal.signal(signal.SIGINT, lambda *_: human.stop())
