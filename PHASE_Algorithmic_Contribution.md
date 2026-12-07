@@ -220,13 +220,21 @@ and a robot that does not ask is left alone. First test: clone everything with a
 
 ### Running on December 7 (to be filled in)
 
+All with the simulated releaser and finisher on Can, 4 seeds, 200,000 steps unless stated.
+
 | Test | Question | Result |
 |---|---|---|
-| Pausing finisher: clone everything, outcome rule | Does selection beat clone-everything with noisy hands? | pending |
-| Idling releaser (20 idle steps before each hand-back): clone everything, recovery only, outcome rule | Does recovery-only win when the data holds what it was built to drop? | pending |
-| Log-likelihood against squared-error cloning, finisher and releaser | Success and action noise | pending |
-| Takeover-level grade by rise in local success rate, finisher and releaser | Does it beat clone-everything? | pending |
-| Clone everything plus v1 shaping | Does shaping help on top of clone-everything? | pending |
+| **Full method** (`--bc_weighting=need --recall_weight=1 --ask_threshold=0.5 --give_up_penalty=5`) | Does it match clone-everything's success with fewer human steps, or learn faster? | pending (due about 18:10) |
+| Stage 1: clone everything + asking, threshold 0.5 and 0.8 | Does asking cut human steps at the same success? | pending (due about 17:45) |
+| Asking + penalty when the human fails an episode (2 seeds) | What does the penalty add? | pending (due about 17:45) |
+| Pausing finisher: clone everything, outcome rule | Does selection beat clone-everything with noisy hands? | clone everything 0.75 / 0.93; outcome rule 0.71 / 0.91 on 2 of 4 seeds |
+| Idling releaser (20 idle steps before each hand-back): clone everything, recovery only, outcome rule | Does recovery-only win when the data holds what it was built to drop? | pending (due about 16:15) |
+| Log-likelihood against squared-error cloning | Success and action noise | pending (due about 17:25) |
+| Clone everything plus v1 shaping | Does shaping help on top of clone-everything? | pending (due about 17:50) |
+
+Not yet run (needs funding, about $2.60 per 8 runs): cloning by need alone with a supervisor who
+decides for themselves, which is the ablation that says whether need-weighting itself helps; the
+full method without recall; the full method without the penalty.
 
 ## Related work
 
