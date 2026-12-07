@@ -151,6 +151,16 @@ human can pair the mean-acting RL corrector with sampling operator clones
 below) stop the arm on a share p of their steps, as a person does while
 thinking; the steps are recorded as their actions.
 
+- `--takeover_outcome_signals standing` (with `--bc_weighting=takeover_outcome`
+  and `--phase`): grades each takeover by how much it raised the robot's
+  local success rate: of the robot's own past states near a state, the
+  share from which it went on to succeed without further help (failures:
+  its states after the last takeover of a failed episode, and its last 20
+  states before each takeover). Unlike `progress` it credits a rescue that
+  starts near D_good; unlike `success` it ignores what happens after the
+  handback. A state's reading can only rise when the robot is left alone
+  near it and succeeds, so it is used to weight cloning, not shown as the
+  live gauge (stepping in whenever it reads low would keep it low).
 - `--give_up_penalty=p` (0 is off): the step at which a supervisor, live or
   simulated, gives up on an episode gets reward -p, so the critic hears that
   the state was judged not worth rescuing (success pays 10).

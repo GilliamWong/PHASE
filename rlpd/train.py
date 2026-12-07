@@ -395,7 +395,7 @@ def main():
     # handback states and its length, filled in when it ends).
     outcome_rule = agent_config.bc_weighting == "takeover_outcome"
     track_takeovers = agent_config.allocator_inputs == "takeover" or (
-        outcome_rule and "progress" in agent_config.takeover_outcome_signals
+        outcome_rule and bool({"progress", "standing"} & set(agent_config.takeover_outcome_signals))
     )
     # Self-imitation, the outcome rule and success-only cloning need each
     # row's collected return (filled in when its episode ends); the takeover
@@ -509,9 +509,11 @@ def main():
     # PHASE's distance to D_good: for the shaping bands and for the
     # allocator's direct D_good input.
     outcome_progress = outcome_rule and "progress" in agent_config.takeover_outcome_signals
-    if outcome_progress and not phase_config.phase:
-        raise ValueError("--bc_weighting=takeover_outcome's progress signal needs --phase (it measures the "
-                         "distance to PHASE's D_good)")
+    outcome_standing = outcome_rule and "standing" in agent_config.takeover_outcome_signals
+    if (outcome_progress or outcome_standing) and not phase_config.phase:
+        raise ValueError("--bc_weighting=takeover_outcome's progress and standing signals need --phase (they "
+                         "read PHASE's sets of states)")
+    standing = phase.standing if outcome_standing else None
     region = (
         phase.good_distance
         if agent_config.shaping_scale_bins or agent_config.allocator_dgood_input or outcome_progress else None
@@ -523,7 +525,7 @@ def main():
     else:
         agent = RLPDAgent(
             obs_dim, action_dim, agent_config, device, shaping=phase.shaping if phase else None, region=region,
-            reference_q=reference_batch_q, **closeness
+            standing=standing, reference_q=reference_batch_q, **closeness
         )
     # Q-OIL's D_int: the intervention transitions, sampled for the BC term.
     # PHASE and advantage-weighted BC instead clone rows of the actor's own
@@ -743,7 +745,10 @@ def main():
             # The graphed update scans fixed prefixes of PHASE's sets (the
             # shaping support, and D_good for banded shaping scales), so it is
             # recorded again whenever one of them grows past its prefix.
-            support_rows = (phase.support.active, phase.good.active) if phase is not None else None
+            support_rows = (
+                (phase.support.active, phase.good.active, phase.own_good.active, phase.own_bad.active)
+                if phase is not None else None
+            )
             if online_update is None or support_rows != recorded_support_rows:
                 if online_update is not None and use_cuda_graph:
                     # The old graph's memory is freed when it is replaced; let
@@ -775,6 +780,9 @@ def main():
                     intervention_states.append(observation)
                 intervention_states.append(next_observation)
                 intervention_rows.append(row)
+                if phase is not None and robot_states:
+                    # The human judged that the robot needed help from here.
+                    phase.add_failed(np.array(robot_states[-phase_config.standing_before:]).reshape(-1, obs_dim))
                 robot_states.clear()
             else:
                 if intervention_states:
@@ -799,6 +807,9 @@ def main():
                 if phase is not None:
                     if terminated:
                         phase.add_good(np.array(robot_states).reshape(-1, obs_dim))
+                        phase.add_succeeded(next_observation)
+                    else:
+                        phase.add_failed(np.array(robot_states).reshape(-1, obs_dim))
                     phase.end_episode(succeeded=terminated)
                 robot_states.clear()
             observation, _ = env.reset()
@@ -878,6 +889,8 @@ def replay_phase(phase: Phase, batch: Batch):
             if not intervention_states:
                 intervention_states.append(observations[t])
             intervention_states.append(next_observations[t])
+            if robot_states:
+                phase.add_failed(np.stack(robot_states[-phase.config.standing_before:]))
             robot_states.clear()
         else:
             if intervention_states:
@@ -893,6 +906,9 @@ def replay_phase(phase: Phase, batch: Batch):
                 intervention_states = []
             if terminated:
                 phase.add_good(np.array(robot_states).reshape(-1, observations.shape[1]))
+                phase.add_succeeded(next_observations[t])
+            elif t + 1 < len(observations):  # the last rows may be an episode cut off, not failed
+                phase.add_failed(np.array(robot_states).reshape(-1, observations.shape[1]))
             phase.end_episode(succeeded=bool(terminated))
             robot_states = []
 

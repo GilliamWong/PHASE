@@ -298,6 +298,11 @@ def test_progress_input_gives_closeness_changes_without_robot_candidates():
         _progress_agent(dataclasses.replace(config, bc_progress=True))
 
 
+def _standing(observations):
+    """A stand-in for the robot's local success rate: highest on D_good's stand-in."""
+    return torch.exp(-_region(observations))
+
+
 def _stacked(batch, copies=2):
     return Batch(*(field[None].expand(copies, *field.shape) for field in batch))
 
@@ -351,7 +356,7 @@ TAKEOVER_INPUTS = dataclasses.replace(
 )
 
 
-@pytest.mark.parametrize("signals", [("success",), ("progress",), ("success", "progress")])
+@pytest.mark.parametrize("signals", [("success",), ("progress",), ("standing",), ("success", "progress")])
 def test_takeover_outcome_weighs_takeovers_by_how_they_turned_out(signals):
     # Catches a signal ignored or read with the wrong sign (the takeover that
     # led to success and ended nearer D_good must be cloned more), rows of one
@@ -359,7 +364,7 @@ def test_takeover_outcome_weighs_takeovers_by_how_they_turned_out(signals):
     # episode scored. Each signal is +1 / -1 standard deviations on the two
     # takeovers, so the weights are e^k and e^-k with k signals.
     agent = RLPDAgent(5, 2, dataclasses.replace(TAKEOVER_OUTCOME, takeover_outcome_signals=signals),
-                      torch.device("cpu"), region=_region)
+                      torch.device("cpu"), region=_region, standing=_standing)
     weights = agent.bc_weights(_takeover_batch())
     expected = math.exp(len(signals))
     torch.testing.assert_close(
@@ -384,6 +389,9 @@ def test_takeover_outcome_budget_and_its_requirements():
     torch.testing.assert_close(info["takeover_success_fraction"], torch.tensor(0.5))
     with pytest.raises(ValueError, match="region"):
         RLPDAgent(5, 2, TAKEOVER_OUTCOME, torch.device("cpu")).update(_stacked(batch), batch)
+    with pytest.raises(ValueError, match="standing"):
+        RLPDAgent(5, 2, dataclasses.replace(TAKEOVER_OUTCOME, takeover_outcome_signals=("standing",)),
+                  torch.device("cpu")).update(_stacked(batch), batch)
     with pytest.raises(ValueError, match="takeover_outcome_signals"):
         RLPDAgent(5, 2, dataclasses.replace(TAKEOVER_OUTCOME, takeover_outcome_signals=("return",)),
                   torch.device("cpu"))

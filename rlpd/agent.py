@@ -129,7 +129,14 @@ class AgentConfig:
     #     than its first state (distances in epsilons, each capped at 10;
     #     needs the agent built with a region, and a buffer that tracks
     #     takeovers).
-    #   Both are the same for every action of a takeover, so it is judged as a
+    #   "standing": how much higher the robot's local success rate is at the
+    #     handback state than at the takeover's first state (PHASE's
+    #     standing(): of its own past states nearby, the share from which it
+    #     went on to succeed unaided). Unlike "progress" it also credits a
+    #     rescue that starts near D_good, where the robot keeps failing;
+    #     unlike "success" it does not depend on what happens after the
+    #     handback. Needs the agent built with standing, and takeovers tracked.
+    #   All are the same for every action of a takeover, so it is judged as a
     #   whole. Actions whose episode is still running weigh 1. With
     #   bc_normalize_weights the rule only moves a fixed cloning budget toward
     #   the takeovers that turned out well.
@@ -511,6 +518,7 @@ class RLPDAgent(nn.Module):
         shaping: Optional[Callable[[torch.Tensor, torch.Tensor, torch.Tensor], torch.Tensor]] = None,
         potential: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
         region: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
+        standing: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
         closeness: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
         demo_rows: int = 0,
         good_closeness: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
@@ -539,8 +547,8 @@ class RLPDAgent(nn.Module):
         if config.progress_with_bc_labels and config.bc_weighting != "progress":
             raise ValueError("progress_with_bc_labels needs bc_weighting='progress'")
         signals = config.takeover_outcome_signals
-        if not signals or len(set(signals)) != len(signals) or not set(signals) <= {"success", "progress"}:
-            raise ValueError(f"takeover_outcome_signals {signals} must be 'success', 'progress' or both")
+        if not signals or len(set(signals)) != len(signals) or not set(signals) <= {"success", "progress", "standing"}:
+            raise ValueError(f"takeover_outcome_signals {signals} must be among 'success', 'progress' and 'standing'")
         if config.allocator_inputs not in ("row", "takeover"):
             raise ValueError(f"unknown allocator_inputs {config.allocator_inputs!r}; use 'row' or 'takeover'")
         if config.allocator_inputs == "takeover":
@@ -610,6 +618,7 @@ class RLPDAgent(nn.Module):
         self.shaping = shaping
         self.potential = potential
         self.region = region
+        self.standing = standing
         # For progress self-imitation: closeness to the shaping support, and
         # how many leading rows of the actor's minibatch are demos (not the
         # robot's own transitions).
@@ -791,6 +800,9 @@ class RLPDAgent(nn.Module):
         if (self.config.bc_weighting == "takeover_outcome" and "progress" in self.config.takeover_outcome_signals
                 and self.region is None):
             raise ValueError("takeover_outcome's progress signal needs the agent built with a region")
+        if (self.config.bc_weighting == "takeover_outcome" and "standing" in self.config.takeover_outcome_signals
+                and self.standing is None):
+            raise ValueError("takeover_outcome's standing signal needs the agent built with standing")
         if self.config.actor_human_state_fraction > 0 and human_batch is None:
             raise ValueError("actor_human_state_fraction > 0 needs a human_batch")
         if self.idm is not None and idm_batch is None:
@@ -1254,6 +1266,9 @@ class RLPDAgent(nn.Module):
                 start = self.region(bc_batch.takeover_start).clamp(max=10.0)
                 end = self.region(bc_batch.takeover_end).clamp(max=10.0)
                 signals.append(start - end)
+            if "standing" in config.takeover_outcome_signals:
+                scored = scored * (bc_batch.takeover_steps > 0).float()
+                signals.append(self.standing(bc_batch.takeover_end) - self.standing(bc_batch.takeover_start))
             count = scored.sum().clamp(min=1)
             score = torch.zeros_like(scored)
             for signal in signals:

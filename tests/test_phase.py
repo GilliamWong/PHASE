@@ -343,6 +343,25 @@ def test_shaping_drops_the_next_potential_only_at_terminals():
     np.testing.assert_allclose(shaping.numpy(), [0.9, 0.0], atol=1e-6)
 
 
+def test_standing_is_the_robots_own_local_success_rate():
+    # Catches standing read from the demos (a state beside them where the
+    # robot keeps failing must read low), a state far from its whole record
+    # not reading 0, successes and failures swapped, a success's final state
+    # left out, or that state changing D_good.
+    phase = _phase()
+    at = lambda *xs: _lift_observations(list(xs))
+    assert float(phase.standing(torch.as_tensor(at(0.5)))[0]) == 0.0  # on the demos, but no record of its own
+    good_before = len(phase.good)
+    phase.add_good(at(0.5, 0.5, 0.5))  # succeeded three times from here
+    phase.add_failed(at(0.5))  # and failed once
+    phase.add_failed(at(3.0, 3.0))
+    phase.add_succeeded(at(6.0)[0])
+    standing = phase.standing(torch.as_tensor(at(0.5, 3.0, 6.0, 20.0)))
+    #                                               3 of 4 + prior  only failures  1 + prior  nothing near
+    np.testing.assert_allclose(standing.numpy(), [3 / 5, 0.0, 1 / 2, 0.0], atol=1e-4)
+    assert len(phase.good) == good_before + 3
+
+
 def test_leave_cost_charges_each_step_that_ends_beyond_the_margin():
     # Catches a charge inside the margin, one refunded on the way back (as a
     # potential would), a missing cap, or charging the state left instead of

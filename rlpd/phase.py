@@ -60,6 +60,17 @@ class PhaseConfig:
     leave_cost: float = 0.0
     leave_margin: float = 2.0
     leave_cap: float = 5.0
+    # The robot's local success rate, Phase.standing(): among its own past
+    # states near a state, the share from which it went on to succeed without
+    # further help. Successes: its states after the last takeover of an
+    # episode that succeeded, and that episode's final state. Failures: its
+    # states after the last takeover of an episode that failed, and its last
+    # standing_before states before each takeover (the human judged it needed
+    # help there). "Near" is a kernel one cross-demo spacing wide.
+    # standing_prior is the weight of one imagined failure everywhere, so a
+    # state far from all of them reads 0.
+    standing_prior: float = 1.0
+    standing_before: int = 20
     # Which human actions are cloned and which states become shaping centers:
     # "first_return" (the write-up): clone up to the first state near D_good,
     #   shape from there to the handback, even where the human drifts away
@@ -208,6 +219,16 @@ class FeatureSet:
     def min_distance(self, queries: torch.Tensor) -> torch.Tensor:
         """Distance from each query (rows of a 2-D tensor) to its nearest point;
         about _FAR when the set is empty. Graph-safe: fixed shapes, no host reads."""
+        return self._squared_distances(queries).min(dim=-1).values.sqrt()
+
+    def mass(self, queries: torch.Tensor, width: float) -> torch.Tensor:
+        """For each query, the sum over the points of exp(-d^2 / (2 width^2)),
+        d being its distance to the point: about how many points lie within
+        `width` of it. 0 when the set is empty. Graph-safe."""
+        return torch.exp(-0.5 * self._squared_distances(queries) / width**2).sum(dim=-1)
+
+    def _squared_distances(self, queries: torch.Tensor) -> torch.Tensor:
+        """Squared distance from each query to each of the first `active` rows."""
         # |q - p|^2 = |q|^2 + |p|^2 - 2 q.p, as one matmul over all points:
         # computing the differences directly was about 50x slower. The matmul
         # runs in full float32, since TF32's rounding (about 1e-3 of |q||p|)
@@ -220,8 +241,7 @@ class FeatureSet:
             )
         finally:
             torch.set_float32_matmul_precision(precision)
-        squared = partial.min(dim=-1).values + (queries**2).sum(dim=-1)
-        return squared.clamp(min=0.0).sqrt()
+        return (partial + (queries**2).sum(dim=-1, keepdim=True)).clamp(min=0.0)
 
 
 class Label(NamedTuple):
@@ -307,6 +327,11 @@ class Phase:
         self.good = FeatureSet(len(demo_features) + capacity, dim, device)
         self.good.add(demo_features)
         self.support = FeatureSet(capacity, dim, device)
+        # The robot's own record for standing(): states from which it went on
+        # to succeed (and each success's final state), and from which it did not.
+        self.own_good = FeatureSet(2 * capacity, dim, device)
+        self.own_bad = FeatureSet(capacity, dim, device)
+        self.standing_width = self.cross_demo_spacing if self.cross_demo_spacing is not None else self.epsilon
         # With support_on_success: this episode's centers, until it ends.
         self._pending_centers = []
 
@@ -352,7 +377,29 @@ class Phase:
     def add_good(self, observations: np.ndarray):
         """Adds robot-controlled states from which an episode succeeded."""
         if len(observations):
-            self.good.add(self.features(self._to_device(observations)))
+            features = self.features(self._to_device(observations))
+            self.good.add(features)
+            self.own_good.add(features)
+
+    def add_succeeded(self, observation: np.ndarray):
+        """Adds the final state of an episode that succeeded, whoever finished
+        it, to the record standing() reads (not to D_good)."""
+        self.own_good.add(self.features(self._to_device(observation[None])))
+
+    def add_failed(self, observations: np.ndarray):
+        """Adds robot-controlled states from which it did not succeed unaided:
+        those before a takeover, or after the last one of a failed episode."""
+        if len(observations):
+            self.own_bad.add(self.features(self._to_device(observations)))
+
+    def standing(self, observations: torch.Tensor) -> torch.Tensor:
+        """The robot's local success rate at each state, in [0, 1): the mass of
+        its successes near it over that of its successes and failures plus
+        standing_prior. Graph-safe."""
+        features = self.features(observations)
+        good = self.own_good.mass(features, self.standing_width)
+        bad = self.own_bad.mass(features, self.standing_width)
+        return good / (good + bad + self.config.standing_prior)
 
     def label(self, states: np.ndarray, cloneable: Optional[np.ndarray] = None, succeeded: bool = False) -> Label:
         """Labels an intervention from its states s_0..s_K (takeover to
