@@ -323,6 +323,23 @@ def test_value_gate_finisher_keeps_control_and_a_spent_takeover_starts_afresh():
         _value_human(value_drop=0.0)
 
 
+def test_value_gate_supervisor_who_gives_up_ends_the_episode_when_the_takeover_runs_out():
+    # Catches giving up during a takeover that still has steps, after one
+    # that got back and was handed over, or never.
+    ended = []
+    config = HumanConfig(corrector=("unused",), gate="value", max_takeover_steps=3, value_drop=1.0,
+                         value_patience=1, value_regain=0.5, value_give_up=True)
+    human = SyntheticHuman(config, [FixedCorrector()], np.random.default_rng(0), lambda o: o[0],
+                           abandon=lambda: ended.append(True))
+    human.reset()
+    assert _controls(human, [3.0, 1.0, 2.0, 4.0, 4.0]) == [False, True, True, False, False] and not ended
+    human.reset()
+    assert _controls(human, [3.0, 1.0, 1.0, 1.0]) == [False, True, True, True] and not ended
+    assert human.act(np.array([1.0])) is None and ended == [True]
+    with pytest.raises(ValueError):
+        SyntheticHuman(config, [FixedCorrector()], np.random.default_rng(0), lambda o: o[0])
+
+
 def test_pauses_stop_the_arm_only_for_the_humans_at_the_keyboard():
     # Catches pauses reaching the skilled humans too, the gripper command
     # being dropped during a pause, or no pauses at all.

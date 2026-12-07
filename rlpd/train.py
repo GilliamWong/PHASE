@@ -413,7 +413,9 @@ def main():
         regions = None
         if human_config.gate == "region":
             regions = demo_regions(human_config, dataset_path, config, agent_config.discount, device)
-        human = SyntheticHuman(human_config, correctors, np.random.default_rng(config.seed), value, regions)
+        human = SyntheticHuman(
+            human_config, correctors, np.random.default_rng(config.seed), value, regions, env.unwrapped.abandon_episode
+        )
         human.reset()
     elif live:
         human = LiveHuman(env.unwrapped, TkScreen(), human_config.live_level, human_config.live_idle_handback)

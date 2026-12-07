@@ -84,13 +84,16 @@ class HumanConfig:
     # They hand back once the score is more than value_regain above the best
     # at the takeover (the trouble is behind them and the task has moved on),
     # or never if value_regain is negative: then they finish the task. max_takeover_steps still ends a
-    # takeover; the robot then starts afresh from the score it is left with.
+    # takeover; the robot then starts afresh from the score it is left with,
+    # or, with value_give_up, the supervisor fails the episode there (as a
+    # person does with a state they cannot rescue): it ends at that step.
     # The corrector is drawn at each takeover. Nothing here uses the
     # demonstrations, so this human shares nothing with PHASE's D_good.
     value_drop: float = 1.0
     value_patience: int = 3
     value_stall: int = 0
     value_regain: float = 0.0
+    value_give_up: bool = False
     # Per corrector, the dataset mask whose demos are that human's region
     # (e.g. "better_operator_2" in the multi-human datasets), so the humans
     # disagree about where the route is; empty: all the demos, for everyone.
@@ -163,15 +166,19 @@ class SyntheticHuman:
         rng: np.random.Generator,
         value: Optional[Callable[[np.ndarray], float]] = None,
         regions: Optional[Sequence[Callable[[np.ndarray], float]]] = None,
+        abandon: Optional[Callable[[], None]] = None,
     ):
         """regions, for gate="region": per corrector, the distance from an
-        observation to that human's demos, in the region's spacing unit."""
+        observation to that human's demos, in the region's spacing unit.
+        abandon, for value_give_up: ends the episode at the coming step."""
         if config.gate not in ("random", "progress", "region", "value"):
             raise ValueError(f"unknown gate {config.gate!r}; use 'random', 'progress', 'region' or 'value'")
         if config.gate in ("progress", "value") and value is None:
             raise ValueError(f"gate={config.gate} needs a value function (--progress_reference)")
         if config.gate == "value" and (config.value_drop <= 0 or config.value_patience < 1 or config.value_stall < 0):
             raise ValueError("need value_drop > 0, value_patience >= 1 and value_stall >= 0")
+        if config.value_give_up and (config.gate != "value" or abandon is None):
+            raise ValueError("value_give_up needs gate=value and a way to end the episode")
         if not 0.0 <= config.pause_prob < 1.0:
             raise ValueError("pause_prob must be in [0, 1)")
         if config.gate == "region":
@@ -207,6 +214,7 @@ class SyntheticHuman:
         self._held_action = None
         self._held_steps_left = 0
         self._regions = regions
+        self._abandon = abandon
         # For gate=region: consecutive steps outside the region while the
         # learner controls; and, during a takeover, the steps the human still
         # lingers after getting back inside (None until then).
@@ -327,6 +335,9 @@ class SyntheticHuman:
                 # robot goes on from here, judged against this score.
                 self._in_takeover = False
                 self._best, self._since_best, self._below_steps = value, 0, 0
+                if config.value_give_up:
+                    self._abandon()
+                    return
             if value > self._best:
                 self._best, self._since_best = value, 0
             else:

@@ -134,6 +134,20 @@ human can pair the mean-acting RL corrector with sampling operator clones
   `--max_takeover_steps`. The value trigger fires late: on Can a fully
   trained corrector rescued about 40% of its takeovers, against 80-100% when
   taking over at 2.6-4 spacings.
+- `--gate=value`: a human who judges how the task is going, not where the
+  robot is, so nothing about them comes from the demos (or PHASE's D_good).
+  The critic in `--progress_reference` scores each state. They take over
+  once the score has been more than `--value_drop` (1) below the episode's
+  best for `--value_patience` (3) steps, or has set no new best for
+  `--value_stall` steps (0 is off), and hand back once it is more than
+  `--value_regain` (0) above the best at the takeover (negative: never, they
+  finish the task). A takeover that has not got there within
+  `--max_takeover_steps` ends; with `--value_give_up` the human then fails
+  the episode, as a person does with a state they cannot rescue.
+
+`--pause_prob=p` makes a human at the keyboard (see `--keyboard_correctors`
+below) stop the arm on a share p of their steps, as a person does while
+thinking; the steps are recorded as their actions.
 
 - `--critic_return_floor=w` (0 is off): for every human action whose episode
   went on to succeed, each critic is penalised (weight w) for valuing the
