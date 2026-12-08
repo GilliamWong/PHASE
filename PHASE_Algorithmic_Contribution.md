@@ -165,8 +165,8 @@ action with weight 1.
 - Version 1's shaping added nothing on top of its labels (0.01-0.03 lower over the whole run in the
   first three settings).
 - The allocator (learned per-step weights) beat clone-everything only with unreliable humans (0.66
-  against 0.59). It was 0.69 +- 0.05 with the releaser, 0.81 with the finisher and 0.62 with the
-  pausing releaser (2 seeds), against 0.78, 0.83 and 0.74 for clone everything.
+  against 0.59). It was 0.69 +- 0.05 with the releaser, 0.81 with the finisher and 0.70 +- 0.04 with
+  the pausing releaser, against 0.78, 0.83 and 0.74 for clone everything.
 - The outcome rule grades whole takeovers by episode success and by distance gained toward the demos,
   at a matched cloning amount. It never lost to clone-everything and never clearly beat it.
 
@@ -238,7 +238,7 @@ All with the simulated releaser and finisher on Can, 4 seeds, 200,000 steps unle
 | Pausing finisher: clone everything, outcome rule | Does selection beat clone-everything with noisy hands? | No. Clone everything 0.75 / 0.93, outcome rule 0.73 / 0.91 (4 seeds each). Pauses cost both about 0.07 against the clean finisher, and steps per success at the end rise from 71 to 93. |
 | Idling releaser (20 idle steps before each hand-back): clone everything, recovery only, outcome rule | Does recovery-only win when the data holds what it was built to drop? | No. Clone everything 0.68 / 0.89, outcome rule 0.66 / 0.89, recovery only 0.64 / 0.87 (4 seeds each), although recovery only clones 68% of human steps and skips most of the idle ones. Idling costs every rule about 0.10 against the plain releaser and the human share of steps ends at 40% instead of 24%. |
 | Log-likelihood against squared-error cloning (clone everything) | Success and action noise | Sampling noise at 200,000 steps falls from 0.29 to 0.11-0.16, and the human share of steps in the last quarter from 24-26% to 13-18%. Success: finisher 0.83 / 0.98 against 0.83 / 0.97; releaser 0.69 / 0.95 against 0.78 / 0.94, so it starts slower with the releaser and ends level. |
-| Clone everything plus v1 shaping | Does shaping help on top of clone-everything? | pending (due about 17:50) |
+| Clone everything plus v1 shaping | Does shaping help on top of clone-everything? | No, it hurts: releaser 0.65 / 0.90 against 0.78 / 0.94; finisher 0.74 / 0.89 against 0.83 / 0.97 (4 seeds each), with more human steps in every quarter. |
 
 Not yet run (needs funding, about $2.60 per 8 runs): cloning by need alone with a supervisor who
 decides for themselves, which is the ablation that says whether need-weighting itself helps; the
