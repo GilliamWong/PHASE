@@ -123,7 +123,11 @@ class HumanConfig:
     release_on_ready: bool = False
     # gate="value": a human about to step in fails the episode instead when
     # the reference critic scores the state below this: they judge that even
-    # they cannot finish from there. 0: never.
+    # they cannot finish from there. 0: never. (From 2026-12-07 18:23 to
+    # 2026-12-08 02:40, commits 0ea501d to b81f527, 0 did not mean never: the
+    # test below was a bare `value < value_refuse`, so every gate=value human
+    # refused states the reference critic scored below zero. Runs made with
+    # that code are reproduced by --value_refuse=1e-6.)
     value_refuse: float = 0.0
     # Per corrector, the dataset mask whose demos are that human's region
     # (e.g. "better_operator_2" in the multi-human datasets), so the humans
@@ -430,7 +434,7 @@ class SyntheticHuman:
                     self._abandon()
                     return
             if self._starts(self._progress.step(value)):
-                if value < config.value_refuse:
+                if config.value_refuse > 0 and value < config.value_refuse:
                     self._abandon()  # hopeless: not worth a rescue
                     return
                 if len(self._correctors) > 1:

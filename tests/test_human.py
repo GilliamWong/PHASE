@@ -1,5 +1,7 @@
 """Checks the synthetic human's gate and takeover lengths."""
 
+import dataclasses
+
 import numpy as np
 import pytest
 
@@ -396,6 +398,13 @@ def test_supervisor_fails_the_episode_instead_of_rescuing_a_state_they_judge_hop
     assert _controls(human, [5.0, 1.0]) == [False, False] and ended == [True]  # lost ground, hopeless
     with pytest.raises(ValueError, match="value_refuse"):
         SyntheticHuman(config, [FixedCorrector()], np.random.default_rng(0), lambda o: o[0])
+    # With the option off (0) no state is refused, whatever its score: a
+    # reference critic scores hopeless states slightly below zero, and a bare
+    # "score < 0" test once made every simulated supervisor refuse them.
+    off = SyntheticHuman(dataclasses.replace(config, value_refuse=0.0), [FixedCorrector()], np.random.default_rng(0),
+                         lambda o: o[0], abandon=lambda: ended.append("off"))
+    off.reset()
+    assert _controls(off, [5.0, -0.7, -0.7]) == [False, True, True] and "off" not in ended
 
 
 def test_value_gate_supervisor_who_gives_up_ends_the_episode_when_the_takeover_runs_out():
