@@ -42,10 +42,15 @@ In 16,000-step checks with the releaser (one run each, not a result): asking whe
 requests per episode at 32-37 human steps each, with the human controlling 41-43% of steps. Asking
 where the record reads low, with a human who answers every request, gives the human 94% of steps.
 
-**Next test** (not yet run; about $7.50): clone everything, both simulated humans, 4 seeds, 120,000
-steps, 8 runs per pod: (1) asks when stuck, human answers every request; (2) the same with refusal;
-(3) the same as 2 with a penalty of 1 per request. Scored as below against clone everything with a
-supervisor who decides alone.
+**Tested December 7, late evening: it works.** Asking when stuck reaches 80% success with 22-34%
+less human time than clone everything, on all four seeds with both simulated humans, and success at
+120,000 steps is not lower. See "Asking when stuck" under the results. It is the first arm in the
+project to beat clone everything on the efficiency measure. One live Can session agrees: 5,971 human
+steps in 30,000 against 8,125, with more episodes succeeding at every stage.
+
+**In progress:** a learned predictor of near-term trouble that shares the decision to ask with the
+stuck rule (`--ask_predictor`); the termination penalty, recall and intervention sampling on plain
+clone everything.
 
 ## The method as first tested, in one paragraph
 
@@ -257,6 +262,52 @@ only the mean. Q-OIL clones with the log-likelihood, which also narrows the spre
   reliable by 20,000-30,000 steps.
 
 ## Results for version 2
+
+### Asking when stuck (December 7, late evening)
+
+Clone everything in every arm; the robot asks when its own value estimate has set no new best for 20
+steps or has lost ground; the simulated human answers every request. 4 seeds, 120,000 steps.
+Cells: thousands of environment steps / thousands of human steps to reach that evaluation success.
+
+| Arm | Releaser, to 80% | Releaser, to 90% (inside 120,000 steps) | Finisher, to 80% | Finisher, to 90% |
+|---|---|---|---|---|
+| Clone everything, supervisor decides alone | 75 / 36.0 | 2 of 4 seeds, at about 45 | 52 / 29.1 | 65 / 33.8 |
+| Asks when stuck, human answers | 60 / 24.0 | 3 of 4 seeds, 98 / 33.9 | 42 / 20.1 | 73 / 29.4 (3 of 4) |
+| + human refuses hopeless states | 70 / 24.8 | 3 of 4 seeds, 102 / 31.5 | 45 / 19.1 | 64 / 24.4 |
+| + penalty of 1 per request | 69 / 25.4 | 4 of 4 seeds, 92 / 31.0 | 54 / 22.7 | 79 / 28.4 |
+
+At 120,000 steps:
+
+| Arm | Releaser: success whole / last 50k | Releaser: human steps | Finisher: success whole / last 50k | Finisher: human steps |
+|---|---|---|---|---|
+| Clone everything, supervisor decides alone | 0.68 / 0.88 | 50,300 | 0.74 / 0.92 | 52,700 |
+| Asks when stuck, human answers | 0.67 / 0.90 | 38,600 | 0.76 / 0.92 | 42,000 |
+| + human refuses hopeless states | 0.66 / 0.87 | 35,100 | 0.79 / 0.95 | 37,600 |
+| + penalty of 1 per request | 0.64 / 0.90 | 36,900 | 0.73 / 0.90 | 38,200 |
+
+- Human time to 80% falls by 22-34% in every asking arm, and total human steps by 20-30%.
+- Requests settle at about 0.3 per episode, at 50-75 human steps each.
+- Refusal saves a little more human time at no cost in success. The per-request penalty adds nothing
+  clear.
+- The releaser's 90% column is cut off by the 120,000-step runs; it is read as seeds that got there.
+
+One live session (Can, fixed start, rotation off, 30,000 steps, the user at the keyboard):
+
+| | Clone everything | Outcome rule | Asks when stuck |
+|---|---|---|---|
+| Human steps | 8,125 | 4,827 | 5,971 |
+| Episodes succeeding, per 10,000 steps | 49 / 67 / 79% | 50 / 67 / 77% | 66 / 76 / 85% |
+| Untouched episodes succeeding, 20-30k | 86% of 42 | 77% of 61 | 95% of 39 |
+| Robot's own pick-up attempts that lift | 29 / 74 / 87% | 60 / 75 / 89% | 68 / 93 / 98% |
+| Episodes given up | 39 of 127 | 50 of 153 | 29 of 136 |
+
+In that session 72% of the user's takeovers followed a request; in the last 10,000 steps they answered
+about half the requests, so late on the stuck rule asks too often. 73% of their steps came before the
+can was first lifted. An offline check on this session: a small model trained only on earlier steps
+predicts trouble within the next 40 steps with a ranking score of 0.73-0.78 at 5-15k steps and
+0.86-0.91 after 20k (0.5 is chance), which is the case for the learned predictor now being built.
+
+### First tests (December 7, afternoon and evening)
 
 Simulated releaser and finisher on Can, clone everything in every arm unless stated, 4 seeds.
 Cells: thousands of environment steps / thousands of human steps to reach that evaluation success.
