@@ -571,6 +571,9 @@ def main():
     if by_need and not phase_config.phase:
         raise ValueError("--bc_weighting=need needs --phase (the robot's record of where it succeeds on its own)")
     standings = phase.standings if outcome_standing or by_need else None
+    if agent_config.recall_weight > 0 and not phase_config.phase:
+        raise ValueError("--recall_weight needs --phase (the robot's record of where it has failed)")
+    recent_failures = phase.recent_failures if agent_config.recall_weight > 0 else None
     region = (
         phase.good_distance
         if agent_config.shaping_scale_bins or agent_config.allocator_dgood_input or outcome_progress else None
@@ -582,13 +585,13 @@ def main():
     else:
         agent = RLPDAgent(
             obs_dim, action_dim, agent_config, device, shaping=phase.shaping if phase else None, region=region,
-            standings=standings, reference_q=reference_batch_q, **closeness
+            standings=standings, recent_failures=recent_failures, reference_q=reference_batch_q, **closeness
         )
     # Q-OIL's D_int: the intervention transitions, sampled for the BC term.
     # PHASE and advantage-weighted BC instead clone rows of the actor's own
     # minibatch: PHASE's labeled ones, or every intervention, weighted.
     weighs_by_advantage = agent_config.bc_weighting in (
-        "advantage", "meta", "progress", "takeover_outcome", "success", "reference_advantage", "need"
+        "advantage", "meta", "progress", "takeover_outcome", "success", "reference_advantage", "need", "recall"
     )
     interventions = None
     if agent_config.bc_weight > 0 and phase is None and not weighs_by_advantage and agent_config.bc_weighting != "idm":
@@ -881,10 +884,10 @@ def main():
                     focus.add(robot_rows[len(robot_rows) - min(len(robot_rows), config.intervention_lead):] + [row])
                 if robot_states:
                     led_to_takeover = robot_states[:]
-                    # Uninvited, the human judged the robot needed help from here; a takeover
-                    # the robot asked for tells its record nothing it did not already hold.
-                    takeover_weight = 0.0 if asked else phase_config.standing_takeover_weight
-                    if phase is not None and takeover_weight > 0:
+                    # The robot was stuck or the human judged it needed help from here, but
+                    # nobody saw what it would have done: part of a failure.
+                    takeover_weight = phase_config.standing_takeover_weight
+                    if phase is not None:
                         phase.add_failed(np.array(led_to_takeover), takeover_weight)
                 robot_states.clear()
                 robot_rows.clear()
@@ -1011,8 +1014,7 @@ def replay_phase(phase: Phase, batch: Batch, horizon: int):
     loop's bookkeeping: each intervention is labeled when it ends, against
     D_good as it then stood, and a terminated episode adds its robot states
     after the last intervention to D_good. An episode that ended before the
-    horizon without success was given up. Requests for help are not stored,
-    so every takeover is replayed as uninvited. Stored BC labels are kept as
+    horizon without success was given up. Stored BC labels are kept as
     they are."""
     observations = batch.observations.cpu().numpy()
     next_observations = batch.next_observations.cpu().numpy()

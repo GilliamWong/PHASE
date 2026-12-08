@@ -376,6 +376,21 @@ def test_states_before_a_takeover_count_as_part_of_a_failure_until_the_human_giv
     np.testing.assert_allclose(standing.numpy(), [1 / 2.5, 1 / 3], atol=1e-4)
 
 
+def test_recent_failures_count_nearby_failures_and_fade_with_age():
+    # Catches failures far away counted, successes counted as failures, a
+    # takeover's part-weight ignored, or failures that never fade (recall
+    # would stay on for good wherever the robot once failed).
+    phase = _phase(standing_half_life=2.0)
+    at = lambda *xs: torch.as_tensor(_lift_observations(list(xs)))
+    phase.add_failed(_lift_observations([0.5, 0.5]))
+    phase.add_failed(_lift_observations([0.5]), weight=0.5)
+    phase.add_good(_lift_observations([3.0, 3.0]))
+    np.testing.assert_allclose(phase.recent_failures(at(0.5, 3.0, 20.0)).numpy(), [2.5, 0.0, 0.0], atol=1e-4)
+    for _ in range(4):
+        phase.end_episode(succeeded=False)
+    np.testing.assert_allclose(phase.recent_failures(at(0.5)).numpy(), [2.5 / 4], atol=1e-4)
+
+
 def test_recent_standing_fades_old_evidence_and_falls_back_on_the_past():
     # Catches the recent reading ignoring age (a robot that has since learned
     # a spot would keep reading low there), reading 0 where there is no

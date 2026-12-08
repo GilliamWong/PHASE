@@ -427,11 +427,33 @@ def test_cloning_by_need_fades_where_the_robot_succeeds_and_recalls_its_own_past
     weights = RLPDAgent(5, 2, need, device, standings=_stated_standings).bc_weights(_need_batch())
     np.testing.assert_allclose(weights.numpy(), [0.9, 0.1, 0.0, 0.0, 0.0], atol=1e-6)
     recalling = dataclasses.replace(need, recall_weight=2.0)
-    weights = RLPDAgent(5, 2, recalling, device, standings=_stated_standings).bc_weights(_need_batch())
-    np.testing.assert_allclose(weights.numpy(), [0.9, 0.1, 1.0, 0.0, 0.0], atol=1e-6)
+    half = lambda observations: torch.full((len(observations),), math.log(2.0))  # recall factor 0.5 everywhere
+    weights = RLPDAgent(5, 2, recalling, device, standings=_stated_standings, recent_failures=half).bc_weights(_need_batch())
+    np.testing.assert_allclose(weights.numpy(), [0.9, 0.1, 1.0, 1.0, 0.0], atol=1e-6)
     matched = dataclasses.replace(recalling, bc_normalize_weights=True)
-    weights = RLPDAgent(5, 2, matched, device, standings=_stated_standings).bc_weights(_need_batch())
-    np.testing.assert_allclose(weights.numpy(), [1.8, 0.2, 1.0, 0.0, 0.0], atol=1e-6)
+    weights = RLPDAgent(5, 2, matched, device, standings=_stated_standings, recent_failures=half).bc_weights(_need_batch())
+    np.testing.assert_allclose(weights.numpy(), [1.8, 0.2, 1.0, 1.0, 0.0], atol=1e-6)
+
+
+def test_recall_clones_the_robots_own_successes_where_it_has_recently_failed():
+    # Catches recall of robot steps that were not unaided successes, recall
+    # where it has not failed lately, a weight that does not saturate, human
+    # steps losing weight under "recall", or recall leaking into "need"
+    # without recall_weight.
+    failures = lambda observations: observations[:, 2]  # stated in the third entry
+    buffer = TransitionBuffer(5, 2, 4, torch.device("cpu"))
+    for human, failed_nearby in [(True, 0.0), (False, 0.0), (False, math.log(2.0)), (False, 50.0)]:
+        observation = np.array([0.5, 0.5, failed_nearby, 0.0, 0.0])
+        buffer.add(observation, np.zeros(2), 0.0, 1.0, observation, intervention=human)
+    buffer.set_bc([1, 2])  # the fourth row is a robot step that was not an unaided success
+    batch = buffer.split(buffer.rows)
+    recall = dataclasses.replace(SMALL, bc_weight=1.0, bc_loss="mse", bc_weighting="recall", recall_weight=2.0)
+    agent = RLPDAgent(5, 2, recall, torch.device("cpu"), recent_failures=failures)
+    np.testing.assert_allclose(agent.bc_weights(batch).numpy(), [1.0, 0.0, 1.0, 0.0], atol=1e-6)
+    buffer.set_bc([3])
+    np.testing.assert_allclose(agent.bc_weights(buffer.split(buffer.rows)).numpy(), [1.0, 0.0, 1.0, 2.0], atol=1e-6)
+    with pytest.raises(ValueError, match="recent_failures"):
+        RLPDAgent(5, 2, recall, torch.device("cpu")).update(_stacked(batch), batch)
 
 
 def test_cloning_by_need_requires_the_robots_record_and_recall_requires_cloning_by_need():

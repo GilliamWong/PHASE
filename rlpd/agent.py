@@ -121,12 +121,16 @@ class AgentConfig:
     #   standings(): its local success rate, all-time and recent). Every
     #   human action weighs 1 minus the recent rate at its state, so cloning
     #   fades wherever the robot has become competent and returns where it
-    #   starts failing. With recall_weight > 0 the robot's own actions from
+    #   starts failing. Needs the agent built with standings.
+    #   "recall": every human action weighs 1 (as "label" does under
+    #   --label_rule=all); meant for use with recall_weight.
+    #   recall_weight (with "need" or "recall"): the robot's own actions from
     #   the unaided final stretch of episodes that succeeded (rows with bc = 1
-    #   that are not human) are cloned too, each with recall_weight times how
-    #   far the recent rate at its state has fallen below the all-time one:
-    #   where it has got worse, it re-learns from how it used to succeed.
-    #   Needs the agent built with standings.
+    #   that are not human) are cloned too, each with recall_weight times
+    #   1 - exp(-m), m being how much it has recently failed near that state
+    #   (PHASE's recent_failures()): where it gets into trouble now, it
+    #   re-learns at once from how it used to succeed there, and that fades
+    #   as the failures age. Needs the agent built with recent_failures.
     #   "takeover_outcome": no critic and no learned allocator. Every human
     #   action's weight is exp(score / outcome_beta), clipped to
     #   [1 / bc_weight_max, bc_weight_max], where score sums, over the signals
@@ -166,7 +170,7 @@ class AgentConfig:
     # intervention and only its allocation between actions differs (a
     # matched-amount control).
     bc_normalize_weights: bool = False
-    recall_weight: float = 0.0  # see bc_weighting="need"
+    recall_weight: float = 0.0  # see bc_weighting above
     # Which rows advantage or meta weighting may clone: "interventions" (every
     # human action) or "labels" (the rows with bc = 1, i.e. PHASE's recovery
     # actions, so the critic can only veto or boost those).
@@ -531,6 +535,7 @@ class RLPDAgent(nn.Module):
         potential: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
         region: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
         standings: Optional[Callable[[torch.Tensor], Tuple[torch.Tensor, torch.Tensor]]] = None,
+        recent_failures: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
         closeness: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
         demo_rows: int = 0,
         good_closeness: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
@@ -553,7 +558,7 @@ class RLPDAgent(nn.Module):
             raise ValueError(f"unknown bc_loss {config.bc_loss!r}; use 'log_prob' or 'mse'")
         weightings = (
             "label", "advantage", "meta", "idm", "progress", "takeover_outcome", "success", "reference_advantage",
-            "need",
+            "need", "recall",
         )
         if config.bc_weighting not in weightings:
             raise ValueError(f"unknown bc_weighting {config.bc_weighting!r}; use one of {weightings}")
@@ -594,8 +599,8 @@ class RLPDAgent(nn.Module):
         if config.allocator_progress_input and config.bc_progress:
             raise ValueError("bc_progress already gives the allocator the closeness changes; "
                              "allocator_progress_input is for runs without it")
-        if config.recall_weight < 0 or (config.recall_weight > 0 and config.bc_weighting != "need"):
-            raise ValueError("recall_weight must not be negative, and needs bc_weighting='need'")
+        if config.recall_weight < 0 or (config.recall_weight > 0 and config.bc_weighting not in ("need", "recall")):
+            raise ValueError("recall_weight must not be negative, and needs bc_weighting='need' or 'recall'")
         if config.sil not in ("off", "robot", "all", "inputs"):
             raise ValueError(f"unknown sil {config.sil!r}; use 'off', 'robot', 'all' or 'inputs'")
         if config.sil != "off" and config.bc_weighting != "meta":
@@ -634,6 +639,7 @@ class RLPDAgent(nn.Module):
         self.potential = potential
         self.region = region
         self.standings = standings
+        self.recent_failures = recent_failures
         # For progress self-imitation: closeness to the shaping support, and
         # how many leading rows of the actor's minibatch are demos (not the
         # robot's own transitions).
@@ -817,6 +823,8 @@ class RLPDAgent(nn.Module):
             raise ValueError("takeover_outcome's progress signal needs the agent built with a region")
         reads_standings = self.config.bc_weighting == "need" or (
             self.config.bc_weighting == "takeover_outcome" and "standing" in self.config.takeover_outcome_signals)
+        if self.config.recall_weight > 0 and self.recent_failures is None:
+            raise ValueError("recall_weight needs the agent built with recent_failures")
         if reads_standings and self.standings is None:
             raise ValueError("bc_weighting='need' and takeover_outcome's standing signal need the agent built "
                              "with standings")
@@ -1309,16 +1317,18 @@ class RLPDAgent(nn.Module):
             return bc_batch.bc
         if self.config.bc_weighting == "takeover_outcome":
             return self._takeover_outcome_weights(bc_batch)
-        if self.config.bc_weighting == "need":
+        if self.config.bc_weighting in ("need", "recall"):
             human = bc_batch.interventions
             with torch.no_grad():
-                past, recent = self.standings(bc_batch.observations)
-                weights = human * (1.0 - recent)
-                if self.config.bc_normalize_weights:
-                    weights = weights * human.sum().clamp(min=1) / weights.sum().clamp(min=1e-6)
+                weights = human
+                if self.config.bc_weighting == "need":
+                    weights = human * (1.0 - self.standings(bc_batch.observations)[1])
+                    if self.config.bc_normalize_weights:
+                        weights = weights * human.sum().clamp(min=1) / weights.sum().clamp(min=1e-6)
                 if self.config.recall_weight > 0:
                     own_successes = bc_batch.bc * (1.0 - human)
-                    weights = weights + self.config.recall_weight * own_successes * (past - recent).clamp(min=0)
+                    troubled = 1.0 - torch.exp(-self.recent_failures(bc_batch.observations))
+                    weights = weights + self.config.recall_weight * own_successes * troubled
             return weights
         if self.config.bc_weighting == "success":
             # NaN returns (the episode is still running) count as not succeeded.
@@ -1380,7 +1390,7 @@ class RLPDAgent(nn.Module):
                     # The robot's moves' share of everything cloned.
                     info["robot_bc_share"] = robot_rows.sum() / weights.sum().clamp(min=1e-6)
                 info.update(self._progress_kinds(bc_batch, robot_rows))
-            elif self.config.bc_weighting == "need":
+            elif self.config.bc_weighting in ("need", "recall"):
                 human, weights = bc_batch.interventions, self.bc_weights(bc_batch)
                 info.update(
                     batch_bc_fraction=human.mean(),

@@ -65,8 +65,7 @@ class PhaseConfig:
     # further help. Successes: its states after the last takeover of an
     # episode that succeeded, and that episode's final state. Failures: its
     # states after the last takeover of an episode that failed. Its states
-    # before a takeover it did not ask for count as standing_takeover_weight
-    # of a failure each (a takeover it asked for adds nothing):
+    # before a takeover count as standing_takeover_weight of a failure each:
     # the human judged it needed help, but nobody saw what it would have done
     # (the simulated supervisors step into about half the episodes that would
     # have succeeded alone, hence 0.5). If the human then gives the episode
@@ -428,6 +427,13 @@ class Phase:
         bad, recent_bad = self.own_bad.masses(features, self.standing_width, self.episode, half_life)
         past = good / (good + bad + prior)
         return past, (recent_good + prior * past) / (recent_good + recent_bad + prior)
+
+    def recent_failures(self, observations: torch.Tensor) -> torch.Tensor:
+        """How much the robot has recently failed near each state: the mass of
+        its failure states near it, each counting half as much for every
+        standing_half_life episodes since. Graph-safe."""
+        return self.own_bad.masses(self.features(observations), self.standing_width, self.episode,
+                                   self.config.standing_half_life)[1]
 
     def standing(self, observations: torch.Tensor, recent: bool = False) -> torch.Tensor:
         """One of standings(): the all-time reading, or the recent one."""
