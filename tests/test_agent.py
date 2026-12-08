@@ -714,3 +714,24 @@ def test_bc_log_prob_cap_stops_the_pull_on_well_fit_actions():
 
     torch.testing.assert_close(bc_grad(log_prob + 1.0), bc_grad(None))  # below the cap: unchanged
     assert (bc_grad(log_prob - 1.0) == 0).all()  # above the cap: no pull
+
+
+def test_bc_per_cloned_row_keeps_cloning_strength_when_robot_rows_fill_the_batch():
+    # Catches the BC term still shrinking with the cloned rows' share of the
+    # batch (the fade seen in live sessions), or changing when every row is cloned.
+    def bc_term(per_cloned_row, cloned):
+        torch.manual_seed(0)
+        config = AgentConfig(hidden_dims=(32, 32), num_qs=4, bc_weight=1.0, bc_loss="mse", bc_per_cloned_row=per_cloned_row)
+        agent = RLPDAgent(5, 2, config, torch.device("cpu"))
+        buffer = TransitionBuffer(5, 2, 16, torch.device("cpu"))
+        rng = np.random.default_rng(0)
+        for row in range(16):
+            buffer.add(rng.normal(size=5), rng.uniform(-0.9, 0.9, size=2), 0.0, 1.0, rng.normal(size=5),
+                       intervention=row < cloned, bc=row < cloned)
+        return agent._actor_loss_terms(torch.randn(16, 5), buffer.split(buffer.rows[:16]))[0]["bc"].item()
+
+    # 4 cloned rows among 16: averaged over the batch the term is a quarter of the cloned rows' mean.
+    np.testing.assert_allclose(bc_term(True, 4), 4 * bc_term(False, 4), rtol=1e-5)
+    # With every row cloned the two forms agree.
+    np.testing.assert_allclose(bc_term(True, 16), bc_term(False, 16), rtol=1e-5)
+    assert bc_term(True, 0) == 0

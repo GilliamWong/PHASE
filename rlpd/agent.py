@@ -170,6 +170,14 @@ class AgentConfig:
     # intervention and only its allocation between actions differs (a
     # matched-amount control).
     bc_normalize_weights: bool = False
+    # False: the BC term is averaged over the whole BC batch, so with PHASE
+    # (whose BC batch is the mixed minibatch) its strength is bc_weight times
+    # the cloned rows' share of the batch, and fades as robot steps
+    # accumulate: in live Can sessions from about 0.28 at 2,000 steps to 0.09
+    # at 30,000, as the person steps back. True: averaged over the cloned
+    # rows, so its strength is bc_weight however many other rows share the
+    # batch (as it is for Q-OIL's intervention batch, where every row is cloned).
+    bc_per_cloned_row: bool = False
     recall_weight: float = 0.0  # see bc_weighting above
     # Which rows advantage or meta weighting may clone: "interventions" (every
     # human action) or "labels" (the rows with bc = 1, i.e. PHASE's recovery
@@ -1022,7 +1030,11 @@ class RLPDAgent(nn.Module):
             # sampled before the first intervention, which this drops. For
             # PHASE, BC's effective weight is bc_weight times the BC share of
             # the batch, which shrinks as data accumulates.
-            bc_loss = (self.bc_weights(bc_batch) * per_sample).mean()
+            bc_row_weights = self.bc_weights(bc_batch)
+            if self.config.bc_per_cloned_row:
+                bc_loss = (bc_row_weights * per_sample).sum() / (bc_row_weights > 0).sum().clamp(min=1)
+            else:
+                bc_loss = (bc_row_weights * per_sample).mean()
             terms["bc"] = self.config.bc_weight * bc_loss
         return terms, log_probs
 
