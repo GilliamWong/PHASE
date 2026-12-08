@@ -77,6 +77,15 @@ class TrainConfig:
     # not worth rescuing, which the critic otherwise never hears (success
     # pays --success_reward). 0 is off.
     give_up_penalty: float = 0.0
+    # An episode a supervisor (live or simulated) ends is stored as a real
+    # failed ending: the robot's last own step of it becomes a termination
+    # with nothing after it, so the critic values that action at 0 where a
+    # success is worth --success_reward. (If a human was in control when
+    # they gave up, that is the robot's last step before their takeover: the
+    # human's own actions are not marked.) Without this a given-up episode is
+    # stored like one cut short by the time limit, and the critic keeps its
+    # own guess of what would have followed, so giving up teaches it nothing.
+    give_up_terminal: bool = False
     # The robot asks for help (needs --phase and a human): 0 is off, and the
     # human decides alone when to step in. Otherwise the robot asks while the
     # recent reading of its local success rate (PHASE's standing) has been
@@ -942,8 +951,10 @@ def main():
             # step before that takeover. Left on this step it would teach the critic that the
             # human's action was bad while the cloning term copies it.
             moved_penalty, reward = config.give_up_penalty, 0.0
+        ended_by_supervisor = config.give_up_terminal and info["gave_up"]
         # Only true terminations stop bootstrapping; time-limit truncations do not.
-        transition = (observation, action, reward, 0.0 if terminated else 1.0, next_observation)
+        mask = 0.0 if terminated or (ended_by_supervisor and not intervened) else 1.0
+        transition = (observation, action, reward, mask, next_observation)
         row = online.add(*transition, intervention=intervened)
         last_robot_row = None if intervened else row  # the step a request at the next state would be blamed on
         if track_returns:
@@ -954,6 +965,10 @@ def main():
             online.add_reward(blame_row, -moved_penalty)
             if track_returns:
                 episode_rewards[episode_rows.index(blame_row)] -= moved_penalty
+        if ended_by_supervisor and intervened and blame_row is not None:
+            online.set_terminal(blame_row)
+            if track_returns:
+                episode_masks[episode_rows.index(blame_row)] = 0.0
         if not intervened:
             blame_row = row
         if intervened and interventions is not None:

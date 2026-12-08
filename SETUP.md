@@ -193,6 +193,13 @@ thinking; the steps are recorded as their actions.
   For a simulated human use `--ask_response=agree`: they step in on their
   own judgement, or sooner when the robot asks and their own score has set
   no new best for `--ask_agree_steps` (5) steps, and ignore other requests.
+- `--give_up_terminal`: an episode the supervisor ends (T in a live session,
+  a simulated human's give-up or refusal) is stored as a real failed ending:
+  the robot's last own step of it becomes a termination, so the critic
+  values that action at 0 (a success is worth 10). Without it such an
+  episode is stored like one cut short by the time limit and teaches the
+  critic nothing. A human's own actions are never marked. Not the same as
+  `--give_up_penalty`, which subtracts a reward and made learning worse.
 - `--release_gain=g` (0 is off; with `--ask_stall` or `--ask_drop`): the
   other half of asking. During a takeover the robot signals that the human
   can hand back once its own critic's value has been more than g above the

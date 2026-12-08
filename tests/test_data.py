@@ -231,3 +231,15 @@ def test_a_stored_reward_can_be_charged_afterwards_without_touching_other_rows()
     assert batch.rewards.tolist() == [1.0, -3.0, 3.0]
     changed = (buffer.rows != before).nonzero().tolist()
     assert len(changed) == 1 and changed[0][0] == 1
+
+
+def test_a_stored_step_can_be_made_a_termination_afterwards_without_touching_anything_else():
+    # Catches the wrong row or column being changed (an episode a supervisor
+    # ends is marked on the robot's last own step, stored some steps earlier).
+    buffer = _buffer_with([1.0, 2.0, 3.0], 3)
+    before = buffer.rows.clone()
+    buffer.set_terminal(1)
+    batch = buffer.split(buffer.rows)
+    assert batch.masks.tolist() == [1.0, 0.0, 3.0] and batch.rewards.tolist() == [1.0, 2.0, 3.0]
+    changed = (buffer.rows != before).nonzero().tolist()
+    assert len(changed) == 1 and changed[0][0] == 1

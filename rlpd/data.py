@@ -108,6 +108,11 @@ class TransitionBuffer:
         """Adds amount to the stored reward of the row at index (from add)."""
         self.rows[index, self.obs_dim + self.action_dim] += amount
 
+    def set_terminal(self, index: int):
+        """Makes the row at index (from add) a true termination: its target
+        no longer counts anything after it."""
+        self.rows[index, self.obs_dim + self.action_dim + 1] = 0.0
+
     def set_bc(self, indices):
         """Marks the rows at these indices (from add) for BC, e.g. once
         PHASE has labeled the intervention they belong to."""
