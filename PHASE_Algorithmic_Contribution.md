@@ -165,7 +165,8 @@ action with weight 1.
 - Version 1's shaping added nothing on top of its labels (0.01-0.03 lower over the whole run in the
   first three settings).
 - The allocator (learned per-step weights) beat clone-everything only with unreliable humans (0.66
-  against 0.59) and was 0.69 +- 0.05 with the releaser.
+  against 0.59). It was 0.69 +- 0.05 with the releaser, 0.81 with the finisher and 0.62 with the
+  pausing releaser (2 seeds), against 0.78, 0.83 and 0.74 for clone everything.
 - The outcome rule grades whole takeovers by episode success and by distance gained toward the demos,
   at a matched cloning amount. It never lost to clone-everything and never clearly beat it.
 
@@ -194,8 +195,8 @@ A third of the takeovers began near the good states, and a distance-based grade 
 The robot's intended action changes by 0.02-0.08 per step, as smoothly as a person's. Its sampled
 action sits 0.3-0.5 from the intended one (scale -1 to 1): 0.49 at 4,000 steps and 0.31 at 60,000 in
 live sessions, 0.30 at 20,000 in simulation. All runs so far clone with squared error, which trains
-only the mean. Q-OIL clones with the log-likelihood, which also narrows the spread. A direct test is
-running (results below when in).
+only the mean. Q-OIL clones with the log-likelihood, which also narrows the spread. The direct test
+(results below) confirms it: the noise halves.
 
 ## Live sessions (the user at a keyboard, rotation off)
 
@@ -236,7 +237,7 @@ All with the simulated releaser and finisher on Can, 4 seeds, 200,000 steps unle
 | Asking + penalty when the human fails an episode (2 seeds) | What does the penalty add? | pending (due about 17:45) |
 | Pausing finisher: clone everything, outcome rule | Does selection beat clone-everything with noisy hands? | No. Clone everything 0.75 / 0.93, outcome rule 0.73 / 0.91 (4 seeds each). Pauses cost both about 0.07 against the clean finisher, and steps per success at the end rise from 71 to 93. |
 | Idling releaser (20 idle steps before each hand-back): clone everything, recovery only, outcome rule | Does recovery-only win when the data holds what it was built to drop? | No. Clone everything 0.68 / 0.89, outcome rule 0.66 / 0.89, recovery only 0.64 / 0.87 (4 seeds each), although recovery only clones 68% of human steps and skips most of the idle ones. Idling costs every rule about 0.10 against the plain releaser and the human share of steps ends at 40% instead of 24%. |
-| Log-likelihood against squared-error cloning | Success and action noise | pending (due about 17:25) |
+| Log-likelihood against squared-error cloning (clone everything) | Success and action noise | Sampling noise at 200,000 steps falls from 0.29 to 0.11-0.16, and the human share of steps in the last quarter from 24-26% to 13-18%. Success: finisher 0.83 / 0.98 against 0.83 / 0.97; releaser 0.69 / 0.95 against 0.78 / 0.94, so it starts slower with the releaser and ends level. |
 | Clone everything plus v1 shaping | Does shaping help on top of clone-everything? | pending (due about 17:50) |
 
 Not yet run (needs funding, about $2.60 per 8 runs): cloning by need alone with a supervisor who
