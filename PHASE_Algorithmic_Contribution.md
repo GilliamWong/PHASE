@@ -154,6 +154,7 @@ action with weight 1.
 | Finisher (value trigger) | 0.83 / 0.97 | 0.84 / 0.96 | 0.71 / 0.92 | 0.41 / 0.72 |
 | Releaser (value trigger) | 0.78 / 0.94 | 0.79 / 0.96 | 0.70 / 0.93 | 0.34 / 0.72 |
 | Releaser who pauses on 30% of steps | 0.74 / 0.91 | 0.73 / 0.93 | n/a | n/a |
+| Finisher who pauses on 30% of steps | 0.75 / 0.93 | 0.73 / 0.91 | n/a | n/a |
 
 - Version 1's shaping added nothing on top of its labels (0.01-0.03 lower over the whole run in the
   first three settings).
@@ -227,7 +228,7 @@ All with the simulated releaser and finisher on Can, 4 seeds, 200,000 steps unle
 | **Full method** (`--bc_weighting=need --recall_weight=1 --ask_threshold=0.5 --give_up_penalty=5`) | Does it match clone-everything's success with fewer human steps, or learn faster? | pending (due about 18:10) |
 | Stage 1: clone everything + asking, threshold 0.5 and 0.8 | Does asking cut human steps at the same success? | pending (due about 17:45) |
 | Asking + penalty when the human fails an episode (2 seeds) | What does the penalty add? | pending (due about 17:45) |
-| Pausing finisher: clone everything, outcome rule | Does selection beat clone-everything with noisy hands? | clone everything 0.75 / 0.93; outcome rule 0.71 / 0.91 on 2 of 4 seeds |
+| Pausing finisher: clone everything, outcome rule | Does selection beat clone-everything with noisy hands? | No. Clone everything 0.75 / 0.93, outcome rule 0.73 / 0.91 (4 seeds each). Pauses cost both about 0.07 against the clean finisher, and steps per success at the end rise from 71 to 93. |
 | Idling releaser (20 idle steps before each hand-back): clone everything, recovery only, outcome rule | Does recovery-only win when the data holds what it was built to drop? | pending (due about 16:15) |
 | Log-likelihood against squared-error cloning | Success and action noise | pending (due about 17:25) |
 | Clone everything plus v1 shaping | Does shaping help on top of clone-everything? | pending (due about 17:50) |
