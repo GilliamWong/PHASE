@@ -42,15 +42,20 @@ In 16,000-step checks with the releaser (one run each, not a result): asking whe
 requests per episode at 32-37 human steps each, with the human controlling 41-43% of steps. Asking
 where the record reads low, with a human who answers every request, gives the human 94% of steps.
 
-**Tested December 7, late evening: it works.** Asking when stuck reaches 80% success with 22-34%
-less human time than clone everything, on all four seeds with both simulated humans, and success at
-120,000 steps is not lower. See "Asking when stuck" under the results. It is the first arm in the
-project to beat clone everything on the efficiency measure. One live Can session agrees: 5,971 human
-steps in 30,000 against 8,125, with more episodes succeeding at every stage.
+**Corrected December 8: asking when stuck does not beat clone everything in simulation.** The 22-34%
+saving reported on December 7 came from a bug in the simulated supervisor, not from asking. On the
+same code, asking reaches 80% success on 2-6% fewer human steps than clone everything and uses 11-12%
+fewer human steps over 120,000 steps, at equal or slightly lower success; a supervisor who simply
+waits longer before stepping in does as well or better without the robot asking. See "Correction and
+same-code results" under the results.
 
-**In progress:** a learned predictor of near-term trouble that shares the decision to ask with the
-stuck rule (`--ask_predictor`); the termination penalty, recall and intervention sampling on plain
-clone everything.
+What the data does support: clone everything remains the strongest simple method; a supervisor who
+declines hopeless rescues needs a quarter to a third less human time to reach 80%; supervisor
+patience matters about as much again when the supervisor finishes the task. All three are about how
+the supervisor behaves, none about a signal the robot produces.
+
+Live sessions with a real person (not affected by the bug) are mixed: the first asking session used
+27% fewer human steps than the clone-everything session with higher success; the second was worse.
 
 ## The method as first tested, in one paragraph
 
@@ -263,7 +268,68 @@ only the mean. Q-OIL clones with the log-likelihood, which also narrows the spre
 
 ## Results for version 2
 
+### Correction and same-code results (December 8)
+
+**The bug.** From commit `0ea501d` (December 7, 18:23) to `b81f527`, `--value_refuse=0` did not mean
+"never": the test was a bare `value < value_refuse`, so every simulated supervisor ended the episode
+without a rescue wherever the expert critic scored the state below zero. In clone-everything runs
+that is 59-64 episodes per 120,000 steps (none in the morning's code), each replacing a futile
+takeover of up to 150 steps. Fixed in `51ec632`; runs from that window are reproduced with
+`--value_refuse=1e-6`. Found by comparing the saved steps of an old and a new baseline run.
+
+**What is comparable.** Runs from before 18:23 on December 7 (`famX_bcall`, `famX_outcome` and the
+rest of that day's grid) must not be compared with runs made since. Runs made since are comparable
+with each other: `bcallnew`, `wait30`, `wait45`, `stucknew`, `bcall2x`, `stuckgu`, `agree`,
+`agreepred`, `bcallgu`, `recall`, `focus`, `stuckobey`, `stuckref`, `stuckpen`. The table that follows
+this section ("Asking when stuck, December 7") compares across the window: its asking rows are
+right, its clone-everything rows are the morning's supervisor who always attempts a rescue.
+
+Thousands of environment steps / thousands of human steps, Can, 120,000 steps, same code:
+
+| Arm | Hands back, to 80% | Hands back, to 90% | Finishes, to 80% | Finishes, to 90% |
+|---|---|---|---|---|
+| Clone everything, supervisor always attempts (morning code, 4 seeds) | 75 / 36.0 | 120 / 50.5 | 52 / 29.1 | 65 / 33.8 |
+| Clone everything, supervisor declines hopeless states (4 seeds) | 55 / 25.0 | 79 / 31.7 | 45 / 23.4 | 85 / 36.3 |
+| + supervisor waits 30 steps, not 20 (2 seeds) | 50 / 21.0 | 85 / 30.7 | 42 / 19.6 | 78 / 29.1 |
+| + supervisor waits 45 steps (2 seeds) | 82 / 30.0 | 110 / 34.2 (1 of 2) | 40 / 17.7 | 50 / 20.6 |
+| Asking when stuck, human answers or declines (3 seeds) | 62 / 24.4 | 82 / 30.5 (2 of 3) | 50 / 22.0 | 78 / 30.9 (2 of 3) |
+| Cloning weight doubled (4 seeds) | 49 / 22.7 | 75 / 30.5 | 46 / 22.3 | 62 / 27.6 |
+| Intervention sampling (4 seeds) | 50 / 22.8 | 69 / 28.4 | 41 / 20.7 | 54 / 24.9 |
+| Asking + termination penalty of 5 (4 seeds) | 76 / 29.8 | 103 / 37.1 (3 of 4) | 50 / 22.6 | 59 / 25.1 |
+| Stuck rule, human ignores needless requests (4 seeds) | 65 / 27.4 | 100 / 37.3 | 45 / 23.3 | 59 / 27.4 |
+| The same + trouble predictor, first version (4 seeds) | 54 / 26.2 | 76 / 33.2 | 44 / 25.1 | 65 / 33.6 |
+
+- Asking against clone everything on matched seeds at 120,000 steps: 37.2k against 41.6k human steps
+  (hands back) and 40.7k against 46.1k (finishes); success over the last 50,000 steps 0.90 against
+  0.91 and 0.89 against 0.93.
+- Declining hopeless rescues is the large effect: 36.0k to 25.0k and 29.1k to 23.4k human steps to 80%.
+- The termination penalty makes asking slower and ends lower (0.85 against 0.87; 0.89 against 0.95).
+- Doubling the cloning weight, intervention sampling and the predictor add nothing clear over the
+  same-code baseline. Recall and the penalty on plain cloning (150,000-step runs) are level with it.
+
+**Other things tried on December 8 and dropped.** A separate value function for "what a human rescue
+is worth" ranked takeover outcomes at 0.53-0.61 in simulation and 0.50 on a live session (0.5 is
+chance). Using the human's recorded next action in the critic's target was rejected by design: it
+makes the robot's own value read high at rescue states and turns the RL term into a second cloning
+signal (branch `phase-follow-targets`). A hand-back signal ("I've got it!") was built, tried in one
+live session, ignored 98% of the time, and removed.
+
+**Live sessions, December 8.** Second asking session (30,000 steps): 5,030 human steps, success
+67 / 64 / 68% per 10,000 steps against 66 / 76 / 85% in the first. Real drops while the robot held
+the can: 37 against 18. By the last third 15 of 16 drops were releases the policy intended, a median
+of 9 cm short of the put-down point; the person ended those episodes, which taught the robot nothing
+(a given-up episode was stored like one cut short by the time limit). The person completes the
+put-down in under 1% of takeovers, so the robot has no cloned example of it. Across sessions about
+a quarter of real drops (29 of 113) came from action noise alone; in simulation log-likelihood
+cloning lowers gripper commands flipped against the policy's intent from 16.4% to 9.2% of holding
+steps and real drops from 2.66 to 1.83 per 1,000. Open: `--give_up_terminal` (an episode the
+supervisor ends becomes a real failed ending for the critic) and `--bc_loss=log_prob`, both untested
+live.
+
 ### Asking when stuck (December 7, late evening)
+
+*Read with the correction above: the clone-everything rows here are the morning's supervisor, who
+always attempts a rescue, so the saving shown is mostly the effect of declining hopeless rescues.*
 
 Clone everything in every arm; the robot asks when its own value estimate has set no new best for 20
 steps or has lost ground; the simulated human answers every request. 4 seeds, 120,000 steps.
