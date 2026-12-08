@@ -171,6 +171,29 @@ thinking; the steps are recorded as their actions.
   (human actions) and `training/robot_bc_share` (recalled actions' share).
   The full method of PHASE_Algorithmic_Contribution.md is `--bc_weighting=need
   --recall_weight=1 --ask_threshold=0.5 --give_up_penalty=5`.
+- `--ask_predictor` (with `--ask_stall` or `--ask_drop`, and `--phase`): a
+  predictor of near-term trouble, learned online (`rlpd/trouble.py`), shares
+  the decision to ask with the stuck rule. A robot step is "trouble" if
+  within `--ask_horizon` (40) steps a human takes over or the episode fails
+  in the robot's hands, otherwise "fine". Each score is given before its
+  outcome is known, so its last 2,000 scored steps are an honest record,
+  and it earns two powers from it separately: it makes the robot ask early
+  once the steps it scored highest were trouble at least 60% of the time,
+  and it drops the stuck rule's request once the steps it scored lowest
+  were trouble at most 5% of the time (never once the robot has set no new
+  best for three times `--ask_stall` steps). Where it has no say the stuck
+  rule decides. Logged per episode: `training/early_warnings`,
+  `vetoed_requests`, `predictor_ranking` (0.5 is chance), `predictor_warns`,
+  `predictor_clears`; `asks.npy` in the run folder has one row per step
+  (step, stuck rule fired, asked, predictor's score, human in control).
+  For a simulated human use `--ask_response=agree`: they step in on their
+  own judgement, or sooner when the robot asks and their own score has set
+  no new best for `--ask_agree_steps` (5) steps, and ignore other requests.
+- `--ask_hold=N` (20): a request stays up for at least N steps or until a
+  human takes over. `--bc_weighting=recall --recall_weight=w`: besides every
+  human action, the robot's own actions from unaided successes are cloned
+  where it has recently failed nearby. `--intervention_ratio=r`: that
+  fraction of every batch comes from the steps around interventions.
 - `--ask_stall=N` / `--ask_drop=d` (0 is off): the robot asks for help when
   it is stuck, judged by its own critic's value of the states it passes
   through since the episode began or control came back to it: no new best

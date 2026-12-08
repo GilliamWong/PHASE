@@ -111,8 +111,13 @@ class HumanConfig:
     # needless request is declined, a robot that does not ask is left alone;
     # help can only shrink); "obey": whenever it asks, the human's own
     # judgement not consulted; "either": when it asks or the human would
-    # have stepped in anyway.
+    # have stepped in anyway; "agree" (gate=value): when the human would
+    # have stepped in anyway, or it asks and the human half agrees (their own
+    # score has set no new best for ask_agree_steps steps), so a request
+    # brings help sooner where it is needed and is ignored where it is not,
+    # as a person watching does.
     ask_response: str = "gate"
+    ask_agree_steps: int = 5
     # gate="value": a human about to step in fails the episode instead when
     # the reference critic scores the state below this: they judge that even
     # they cannot finish from there. 0: never.
@@ -170,15 +175,15 @@ class StallTest:
 
     def reset(self, score: float = -math.inf):
         """Starts afresh, judged against this score."""
-        self.best, self._since_best, self._below_steps = score, 0, 0
+        self.best, self.since_best, self._below_steps = score, 0, 0
 
     def step(self, score: float) -> bool:
         if score > self.best:
-            self.best, self._since_best = score, 0
+            self.best, self.since_best = score, 0
         else:
-            self._since_best += 1
+            self.since_best += 1
         self._below_steps = self._below_steps + 1 if self._drop > 0 and score < self.best - self._drop else 0
-        return self._below_steps >= self._patience > 0 or self._since_best >= self._stall > 0
+        return self._below_steps >= self._patience > 0 or self.since_best >= self._stall > 0
 
 
 def critic_value(agent: RLPDAgent) -> Callable[[np.ndarray], float]:
@@ -231,8 +236,10 @@ class SyntheticHuman:
             raise ValueError("value_give_up needs gate=value and a way to end the episode")
         if config.value_refuse < 0 or (config.value_refuse > 0 and (config.gate != "value" or abandon is None)):
             raise ValueError("value_refuse must be >= 0 and needs gate=value and a way to end the episode")
-        if config.ask_response not in ("gate", "obey", "either"):
-            raise ValueError(f"unknown ask_response {config.ask_response!r}; use 'gate', 'obey' or 'either'")
+        if config.ask_response not in ("gate", "obey", "either", "agree"):
+            raise ValueError(f"unknown ask_response {config.ask_response!r}; use 'gate', 'obey', 'either' or 'agree'")
+        if config.ask_response == "agree" and (config.gate != "value" or config.ask_agree_steps < 0):
+            raise ValueError("ask_response='agree' needs gate=value and ask_agree_steps >= 0")
         if not 0.0 <= config.pause_prob < 1.0:
             raise ValueError("pause_prob must be in [0, 1)")
         if config.gate == "region":
@@ -356,6 +363,8 @@ class SyntheticHuman:
         if self._asked is None:
             return wants
         response = self._config.ask_response
+        if response == "agree":
+            return wants or (self._asked and self._progress.since_best >= self._config.ask_agree_steps)
         return self._asked if response == "obey" else (wants and self._asked) if response == "gate" else (wants or self._asked)
 
     def _begin_takeover(self):

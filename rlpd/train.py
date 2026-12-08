@@ -33,6 +33,7 @@ from rlpd.env import DEFAULT_HORIZON, RobomimicEnv, download_dataset, read_env_a
 from rlpd.human import HumanConfig, StallTest, SyntheticHuman, critic_q, critic_value
 from rlpd.live import LiveHuman, TkScreen
 from rlpd.operator import load_corrector
+from rlpd.trouble import TroublePredictor
 from rlpd.phase import Phase, PhaseConfig
 
 
@@ -93,6 +94,16 @@ class TrainConfig:
     # it can do and ask where it stops making progress. Both rules may be on.
     ask_stall: int = 0
     ask_drop: float = 0.0
+    # With ask_stall or ask_drop: a predictor of near-term trouble, learned
+    # online from what follows the robot's own steps (rlpd/trouble.py),
+    # shares the decision. Once its record earns it the say, it makes the
+    # robot ask before the stuck rule would, and drops the stuck rule's
+    # request where it is confident nothing is wrong (but not once the robot
+    # has set no new best for three times ask_stall steps). Where it is not
+    # confident the stuck rule decides. ask_horizon: how many steps ahead
+    # counts as "near-term". Needs --phase (it reads PHASE's task features).
+    ask_predictor: bool = False
+    ask_horizon: int = 40
     # Once the robot starts asking it keeps asking for at least this many
     # steps (or until a human takes over), so a request does not flicker with
     # the noise in its value estimate before a person can react.
@@ -344,6 +355,8 @@ def main():
         raise ValueError("--ask_stall, --ask_drop, --ask_penalty and --ask_hold must not be negative")
     asks_when_stuck = config.ask_stall > 0 or config.ask_drop > 0
     asks = config.ask_threshold > 0 or asks_when_stuck
+    if config.ask_predictor and not (asks_when_stuck and phase_config.phase and config.ask_horizon >= 1):
+        raise ValueError("--ask_predictor needs --ask_stall or --ask_drop, --phase, and --ask_horizon >= 1")
     if config.ask_penalty > 0 and not asks:
         raise ValueError("--ask_penalty needs a rule for asking (--ask_threshold, --ask_stall or --ask_drop)")
     live = human_config.gate == "live"  # a person at the keyboard, no corrector
@@ -685,6 +698,13 @@ def main():
     was_asking, was_human, last_robot_row = False, True, None  # was_human: the stall test starts afresh
     episode_takeovers = episode_uninvited = 0  # takeovers begun this episode, and those the robot had not asked for
     ask_hold_left = 0  # steps the current request still stays up (--ask_hold)
+    predictor = None
+    if config.ask_predictor:
+        feature_dim = phase.features(torch.zeros((1, obs_dim), device=device)).shape[1]
+        predictor = TroublePredictor(feature_dim, config.max_steps + 1, device, horizon=config.ask_horizon, seed=config.seed)
+    episode_warned = episode_vetoed = 0  # requests the predictor raised early, and stuck-rule requests it dropped
+    # Per step, for comparing the rules afterwards: step, stuck rule fired, asked, predictor's score, human in control.
+    ask_log = []
     human_had_control = False
     probing = config.ask_probe_every == 1  # this episode the robot does not ask
     takeover_weight = 0.0  # how much of a failure the current episode's last takeover has been counted as
@@ -778,6 +798,8 @@ def main():
         nonlocal buffer_rows_saved
         if config.checkpoint_model:
             torch.save({"step": step, **agent.checkpoint()}, os.path.join(checkpoint_dir, f"step_{step:07d}.pt"))
+        if ask_log:
+            np.save(os.path.join(run_dir, "asks.npy"), np.asarray(ask_log, dtype=np.float32))
         if config.checkpoint_buffer:
             # Only the rows added since the previous save: full copies at
             # every save would grow quadratically on disk. The online buffer
@@ -804,11 +826,22 @@ def main():
                 low = float(phase.standing(state, recent=True)[0]) < config.ask_threshold
                 low_steps = low_steps + 1 if low else 0
                 asked = low_steps >= config.ask_patience
+            stuck, trouble_score = False, float("nan")
             if asks_when_stuck:
                 score = own_value(observation)
                 if was_human:
                     own_progress.reset(score)  # a new episode, or control has just come back
-                asked = own_progress.step(score) or asked
+                want = stuck = own_progress.step(score)
+                if predictor is not None and not was_human:
+                    state = torch.as_tensor(observation, dtype=torch.float32, device=device)[None]
+                    trouble_score = predictor.step(phase.features(state)[0], stuck)
+                    if predictor.warns(trouble_score):
+                        episode_warned += not stuck
+                        want = True
+                    elif stuck and predictor.clears(trouble_score) and own_progress.since_best < 3 * max(config.ask_stall, 1):
+                        episode_vetoed += 1
+                        want = False
+                asked = want or asked
             if asked and not was_asking:
                 ask_hold_left = config.ask_hold
             asked = (asked or ask_hold_left > 0) and not probing
@@ -823,9 +856,13 @@ def main():
             was_asking = asked
         human_action = human.act(observation, asked=asked) if human is not None else None
         intervened = human_action is not None
+        if asks:
+            ask_log.append((i, stuck, bool(asked), trouble_score, intervened))
         if intervened and not human_had_control:
             episode_takeovers += 1
             episode_uninvited += not asked
+            if predictor is not None:
+                predictor.takeover()
         was_human = human_had_control = intervened
         if intervened:
             ask_hold_left = 0  # answered
@@ -867,6 +904,8 @@ def main():
                 online_update = make_update(demos_per_minibatch, online_per_minibatch)
                 recorded_support_rows = support_rows
             update_info = online_update()
+            if predictor is not None:
+                predictor.update()
 
         next_observation, reward, terminated, truncated, info = env.step(action)
         # Only true terminations stop bootstrapping; time-limit truncations do not.
@@ -967,6 +1006,11 @@ def main():
                         asked_fraction=episode_asked_steps / episode["l"],
                         asked_unanswered=float(episode_asked_steps > 0 and episode_intervention_steps == 0),
                     )
+                    if predictor is not None:
+                        predictor.end_episode(failed=not terminated)
+                        # Requests it raised before the stuck rule, stuck-rule requests it dropped, and its record.
+                        episode_metrics.update(early_warnings=float(episode_warned), vetoed_requests=float(episode_vetoed),
+                                               **{f"predictor_{name}": value for name, value in predictor.stats().items()})
                 if len(corrector_steps) > 1:
                     for index, steps in enumerate(corrector_steps):
                         episode_metrics[f"corrector{index}_steps"] = steps
@@ -978,7 +1022,7 @@ def main():
             episode_intervention_steps = 0
             low_steps = episode_asked_steps = episode_requests = 0
             was_asking, was_human, last_robot_row = False, True, None
-            episode_takeovers = episode_uninvited = 0
+            episode_takeovers = episode_uninvited = episode_warned = episode_vetoed = 0
             human_had_control = False
             ask_hold_left = 0
             episodes_ended += 1

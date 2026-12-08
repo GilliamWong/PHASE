@@ -459,3 +459,22 @@ def test_pauses_stop_the_arm_only_for_the_humans_at_the_keyboard():
         assert action[-1] == 1.0
         paused[human.active_corrector].append(bool((action[:-1] == 0).all()))
     assert not any(paused[0]) and 0.2 < np.mean(paused[1]) < 0.8
+
+
+def test_supervisor_who_must_agree_answers_a_request_sooner_and_ignores_a_needless_one():
+    # Catches a request answered while the task is still moving forward (a
+    # needless one must be ignored), a request that does not bring help
+    # sooner than the supervisor's own slower judgement, or their own
+    # judgement no longer acting without a request.
+    def controls(values, asked):
+        human = _value_human(value_drop=5.0, value_stall=6, value_regain=-1.0, ask_response="agree", ask_agree_steps=2)
+        human.reset()
+        return [human.act(np.array([v]), asked=a) is not None for v, a in zip(values, asked)]
+
+    climbing, stalled = [1, 2, 3, 4, 5, 6, 7, 8], [1, 2, 3, 3, 3, 3, 3, 3, 3, 3]
+    assert controls(climbing, [True] * 8) == [False] * 8
+    assert controls(stalled, [True] * 10) == [False] * 4 + [True] * 6  # two steps without a new best
+    assert controls(stalled, [False] * 10) == [False] * 8 + [True] * 2  # their own judgement, at six steps
+    with pytest.raises(ValueError, match="agree"):
+        SyntheticHuman(HumanConfig(corrector=("unused",), gate="random", ask_response="agree"), [FixedCorrector()],
+                       np.random.default_rng(0))
