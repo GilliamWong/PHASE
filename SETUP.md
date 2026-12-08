@@ -193,6 +193,16 @@ thinking; the steps are recorded as their actions.
   For a simulated human use `--ask_response=agree`: they step in on their
   own judgement, or sooner when the robot asks and their own score has set
   no new best for `--ask_agree_steps` (5) steps, and ignore other requests.
+- `--release_gain=g` (0 is off; with `--ask_stall` or `--ask_drop`): the
+  other half of asking. During a takeover the robot signals that the human
+  can hand back once its own critic's value has been more than g above the
+  best it had before the takeover, for 3 steps in a row. The live window
+  shows a green "I've got it!" box at the top right while you control; what
+  to do with it is yours to decide. A simulated human hands back at the
+  signal with `--release_on_ready` (with `--value_regain=-1` that is their
+  only hand-back). Logged per episode: `training/ready_signals`,
+  `steps_after_ready` (human steps taken while the signal was up); `asks.npy`
+  gains a last column (the signal).
 - `--ask_hold=N` (20): a request stays up for at least N steps or until a
   human takes over. `--bc_weighting=recall --recall_weight=w`: besides every
   human action, the robot's own actions from unaided successes are cloned

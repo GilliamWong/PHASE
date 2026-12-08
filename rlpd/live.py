@@ -64,6 +64,8 @@ WATCH_SPEEDS = {"1": 0.5, "2": 1.0, "3": 2.0, "4": 4.0}  # of real time, for the
 GRIPPER_WAIT_STEPS = 16  # further steps (0.8 s) a Space press keeps control without keys
 GAUGE_HEIGHT = 16  # rows of the main view the distance gauge covers
 HELP_BADGE = "Help me!"  # shown while the robot asks for help
+READY_BADGE = "I've got it!"  # shown while the person controls and the robot signals it can carry on
+BADGE_COLORS = {HELP_BADGE: "#d32f2f", READY_BADGE: "#2e7d32"}  # red, green
 GAUGE_COLORS = ((46, 160, 67), (227, 160, 8), (211, 47, 47))  # near the good states, in between, far
 DOWN = np.array([0.0, 0.0, -1.0])
 
@@ -75,8 +77,8 @@ class Screen(Protocol):
 
     def show(self, frames: List[np.ndarray], status: str, alert: bool, badge: Optional[str] = None) -> None:
         """Draws the camera frames side by side with a status line, which
-        stands out while alert (the person controls). badge: a few words
-        shown in a small red box at the top right, or None."""
+        stands out while alert (the person controls). badge: HELP_BADGE or
+        READY_BADGE, shown in a small box at the top right, or None."""
         ...
 
     @property
@@ -158,7 +160,7 @@ class LiveHuman:
         still decides."""
         self._env = env
         self._distance, self._gauge, self._distance_now = distance, gauge, None
-        self._asked = False
+        self._asked = self._ready = False
         self._screen = screen
         self._level = level
         self._idle_handback_steps = idle_handback_steps
@@ -200,14 +202,17 @@ class LiveHuman:
             self._draw_and_poll(notice=text)
             self._last_step = None  # no catching up on the time away
 
-    def act(self, observation: np.ndarray, asked: Optional[bool] = None) -> Optional[np.ndarray]:
+    def act(self, observation: np.ndarray, asked: Optional[bool] = None,
+            ready: Optional[bool] = None) -> Optional[np.ndarray]:
         """The person's action if they control this step, else None. asked:
         the robot is asking for help at this state, which a small box on the
         picture then says; the person answers by taking over, by leaving it, or by
-        failing the episode."""
+        failing the episode. ready: the robot signals that it can carry on
+        from this state, which a green box says while the person controls;
+        whether to let go is theirs to decide."""
         if self.stopped:
             return None
-        self._asked = bool(asked)
+        self._asked, self._ready = bool(asked), bool(ready)
         if self._distance is not None:
             self._distance_now = self._distance(observation)
         held, pressed = self._draw_and_poll()
@@ -267,7 +272,8 @@ class LiveHuman:
             who += f"   {self._distance_now:.1f} from good states{advice}"
         status = (f"{who}   episode {self._episodes}   takeovers {self._takeovers}   given up {self._given_up}   "
                   f"robot speed x{self._watch_speed:g}{'   PAUSED (P)' if self._paused else ''}")
-        badge = HELP_BADGE if self._asked and not self._controlling else None
+        badge = (HELP_BADGE if self._asked and not self._controlling
+                 else READY_BADGE if self._ready and self._controlling else None)
         self._screen.show([main, wrist], notice or status, alert=self._controlling, badge=badge)
         held, pressed = self._screen.poll()
         if "p" in pressed:
@@ -376,7 +382,7 @@ class TkScreen:
                                      foreground="white" if alert else "black")
         if badge:
             # Over the top right corner of the pictures, so the window keeps its size.
-            self._badge_label.configure(text=badge)
+            self._badge_label.configure(text=badge, background=BADGE_COLORS[badge])
             self._badge_label.place(relx=1.0, x=-8, y=8, anchor="ne")
         else:
             self._badge_label.place_forget()

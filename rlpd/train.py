@@ -113,6 +113,13 @@ class TrainConfig:
     # steps (or until a human takes over), so a request does not flicker with
     # the noise in its value estimate before a person can react.
     ask_hold: int = 20
+    # With ask_stall or ask_drop: during a takeover the robot signals that
+    # the human can hand back ("I've got it!" in the live window) once its
+    # own value has been more than release_gain above the best it had before
+    # the takeover, for ask_patience steps in a row (0: off). The same test
+    # as asking, the other way round. The person decides what to do with it;
+    # a simulated human follows it with --release_on_ready.
+    release_gain: float = 0.0
     # Each request for help costs the robot this much: it is taken off the
     # reward of its own step that led to the request (the step before it
     # began to ask), so it learns to avoid needing help. 0: off. This is
@@ -364,6 +371,8 @@ def main():
         raise ValueError("--ask_predictor needs --ask_stall or --ask_drop, --phase, and --ask_horizon >= 1")
     if config.ask_predictor and config.ask_silent_every < 1:
         raise ValueError("--ask_silent_every must be at least 1 (1: the predictor never has a say)")
+    if config.release_gain < 0 or (config.release_gain > 0 and not asks_when_stuck):
+        raise ValueError("--release_gain must be >= 0 and needs --ask_stall or --ask_drop")
     if config.ask_penalty > 0 and not asks:
         raise ValueError("--ask_penalty needs a rule for asking (--ask_threshold, --ask_stall or --ask_drop)")
     live = human_config.gate == "live"  # a person at the keyboard, no corrector
@@ -705,6 +714,9 @@ def main():
     was_asking, was_human, last_robot_row = False, True, None  # was_human: the stall test starts afresh
     episode_takeovers = episode_uninvited = 0  # takeovers begun this episode, and those the robot had not asked for
     ask_hold_left = 0  # steps the current request still stays up (--ask_hold)
+    release_level = float("inf")  # during a takeover: the value the robot must clear to say it can carry on
+    ready_steps = 0  # steps in a row its value has been above that
+    episode_ready = episode_after_ready = 0  # times it said so this episode, and human steps taken after it did
     blame_row = None  # this episode's latest robot-controlled row: where a give-up during a takeover is charged
     predictor = None
     if config.ask_predictor:
@@ -827,7 +839,7 @@ def main():
         if live and human.stopped:
             break
         last_step = step
-        asked = None
+        asked = ready = None
         if asks:
             asked = False
             if config.ask_threshold > 0:
@@ -838,6 +850,10 @@ def main():
             stuck, trouble_score = False, float("nan")
             if asks_when_stuck:
                 score = own_value(observation)
+                if config.release_gain > 0:
+                    ready_steps = ready_steps + 1 if human_had_control and score > release_level else 0
+                    ready = ready_steps >= config.ask_patience
+                    episode_ready += ready_steps == config.ask_patience
                 if was_human:
                     own_progress.reset(score)  # a new episode, or control has just come back
                 want = stuck = own_progress.step(score)
@@ -864,13 +880,15 @@ def main():
                     if track_returns:
                         episode_rewards[-1] -= config.ask_penalty
             was_asking = asked
-        human_action = human.act(observation, asked=asked) if human is not None else None
+        human_action = human.act(observation, asked=asked, ready=ready) if human is not None else None
         intervened = human_action is not None
         if asks:
-            ask_log.append((i, stuck, bool(asked), trouble_score, intervened))
+            ask_log.append((i, stuck, bool(asked), trouble_score, intervened, bool(ready)))
+        episode_after_ready += bool(ready) and intervened
         if intervened and not human_had_control:
             episode_takeovers += 1
             episode_uninvited += not asked
+            release_level = own_progress.best + config.release_gain
             if predictor is not None:
                 predictor.takeover()
         was_human = human_had_control = intervened
@@ -1025,6 +1043,9 @@ def main():
                         requests=float(episode_requests),
                         takeovers=float(episode_takeovers),
                         uninvited_takeovers=float(episode_uninvited),
+                        # With --release_gain: times the robot said it could carry on, and human steps taken after.
+                        ready_signals=float(episode_ready),
+                        steps_after_ready=float(episode_after_ready),
                         asked_fraction=episode_asked_steps / episode["l"],
                         asked_unanswered=float(episode_asked_steps > 0 and episode_intervention_steps == 0),
                     )
@@ -1046,6 +1067,7 @@ def main():
             low_steps = episode_asked_steps = episode_requests = 0
             was_asking, was_human, last_robot_row, blame_row = False, True, None, None
             episode_takeovers = episode_uninvited = episode_warned = episode_vetoed = 0
+            ready_steps = episode_ready = episode_after_ready = 0
             human_had_control = False
             ask_hold_left = 0
             episodes_ended += 1
