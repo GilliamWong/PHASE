@@ -195,6 +195,34 @@ class TransitionBuffer:
         )
 
 
+class RowIndex:
+    """A growing list of row indices of a TransitionBuffer (e.g. its human
+    steps), kept on the device so that sampling from it can be recorded into
+    a CUDA graph."""
+
+    def __init__(self, capacity: int, device: torch.device):
+        self._indices = torch.zeros(capacity, dtype=torch.long, device=device)
+        self._num_added = 0
+        self._size = torch.zeros((), dtype=torch.float64, device=device)
+
+    def __len__(self) -> int:
+        return self._num_added
+
+    def add(self, indices):
+        end = self._num_added + len(indices)
+        self._indices[self._num_added : end] = torch.as_tensor(indices, dtype=torch.long)
+        self._num_added = end
+        self._size.fill_(end)
+
+    def sample(self, shape, recent: int = 0) -> torch.Tensor:
+        """Uniformly samples listed indices with replacement, from the last
+        `recent` of them (0: from all). While nothing is listed it returns
+        index 0."""
+        span = self._size.clamp(max=recent) if recent > 0 else self._size
+        back = (torch.rand(shape, dtype=torch.float64, device=self._indices.device) * span).long()
+        return self._indices[(self._size.long() - 1 - back).clamp(min=0)]
+
+
 def discounted_returns(rewards, masks, discount: float) -> np.ndarray:
     """Each step's discounted return to the end of one episode, without
     bootstrapping past its last step (a truncated episode's return counts only
@@ -213,8 +241,14 @@ def sample_mixed(
     demos_per_minibatch: int,
     online_per_minibatch: int,
     num_minibatches: int,
+    focus: Optional[RowIndex] = None,
+    focus_per_minibatch: int = 0,
+    focus_recent: int = 0,
 ) -> Batch:
     """RLPD's symmetric sampling: every minibatch has the same demo/online mix.
+    With focus (a list of online rows), focus_per_minibatch further rows of
+    each minibatch are drawn from that list (its last focus_recent entries;
+    0: all of it), after the demo and online rows.
 
     Fields have shape (num_minibatches, minibatch_size, ...); the agent runs
     one critic update per minibatch.
@@ -224,6 +258,8 @@ def sample_mixed(
         parts.append(demos.sample_rows((num_minibatches, demos_per_minibatch)))
     if online_per_minibatch > 0:
         parts.append(online.sample_rows((num_minibatches, online_per_minibatch)))
+    if focus_per_minibatch > 0:
+        parts.append(online.rows[focus.sample((num_minibatches, focus_per_minibatch), focus_recent)])
     return online.split(torch.cat(parts, dim=1))
 
 

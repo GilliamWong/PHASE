@@ -28,7 +28,7 @@ import tqdm
 from torch.utils.tensorboard import SummaryWriter
 
 from rlpd.agent import AgentConfig, RLPDAgent, capture_cuda_graph
-from rlpd.data import Batch, TransitionBuffer, discounted_returns, load_demo_buffer, sample_mixed
+from rlpd.data import Batch, RowIndex, TransitionBuffer, discounted_returns, load_demo_buffer, sample_mixed
 from rlpd.env import DEFAULT_HORIZON, RobomimicEnv, download_dataset, read_env_args, seed_env
 from rlpd.human import HumanConfig, StallTest, SyntheticHuman, critic_q, critic_value
 from rlpd.live import LiveHuman, TkScreen
@@ -42,6 +42,15 @@ class TrainConfig:
     # the env is built from the dataset's recorded env config.
     dataset: str = "lift/ph"
     offline_ratio: float = 0.5  # fraction of each batch from the demos; 0 is purely online
+    # Fraction of each batch drawn from the steps around interventions (every
+    # human step and the robot's last intervention_lead steps before each
+    # takeover), taken out of the online share, so that each intervention is
+    # learned from more often than uniform sampling of the whole history
+    # allows. intervention_recent: draw them from the latest that many such
+    # steps only (0: from all). 0: off. Needs --phase.
+    intervention_ratio: float = 0.0
+    intervention_lead: int = 20
+    intervention_recent: int = 0
     num_demos: Optional[int] = None  # use the dataset's first num_demos demos; None uses all
     # Count the demos as interventions: they get Q-OIL's bonus and start the
     # BC buffer (D_int). The paper does not say whether its warm-start demos
@@ -495,6 +504,14 @@ def main():
         signal.signal(signal.SIGINT, lambda *_: human.stop())
     demos_per_minibatch = int(config.batch_size * config.offline_ratio)
     online_per_minibatch = config.batch_size - demos_per_minibatch
+    focus_per_minibatch = int(config.batch_size * config.intervention_ratio)
+    if not 0 <= focus_per_minibatch < online_per_minibatch or config.intervention_lead < 0 or config.intervention_recent < 0:
+        raise ValueError("--intervention_ratio must leave room in the batch's online share; "
+                         "--intervention_lead and --intervention_recent must not be negative")
+    if focus_per_minibatch > 0 and not phase_config.phase:
+        raise ValueError("--intervention_ratio needs --phase (it tracks takeovers)")
+    # The online rows around interventions, for --intervention_ratio.
+    focus = RowIndex(config.max_steps + 1, device) if focus_per_minibatch > 0 else None
     use_demos = demos_per_minibatch > 0 or config.pretrain_steps > 0
     if config.demos_as_interventions and not use_demos:
         raise ValueError("--demos_as_interventions needs demos in the batches (--offline_ratio > 0)")
@@ -609,7 +626,9 @@ def main():
         minibatch, which the actor trains on, or for "idm" human-step goal rows;
         and, when used, human states for the actor and k-step windows for
         the inverse-dynamics model."""
-        batch = sample_mixed(demos, online, num_demos, num_online, num_minibatches)
+        num_focus = focus_per_minibatch if num_online > 0 else 0  # none while pretraining on demos
+        batch = sample_mixed(demos, online, num_demos, num_online - num_focus, num_minibatches,
+                             focus, num_focus, config.intervention_recent)
         bc_batch = None
         if idm_data is not None:
             bc_batch = idm_data.goals.split(idm_data.goals.sample_rows((config.batch_size,)))
@@ -722,8 +741,9 @@ def main():
 
     first_step = 0
     if resume is not None:
-        if interventions is not None or human_states is not None or idm_data is not None:
-            raise ValueError("--resume_from does not restore Q-OIL's, the human-state or the IDM buffers")
+        if interventions is not None or human_states is not None or idm_data is not None or focus is not None:
+            raise ValueError("--resume_from does not restore Q-OIL's, the human-state or the IDM buffers, "
+                             "or --intervention_ratio's list of steps")
         first_step = resume["step"] + 1
         agent.restore_training_state(resume, updates_so_far=max(0, first_step - config.start_training))
         parts = sorted(glob.glob(os.path.join(buffer_dir, "step_*.pt")))
@@ -856,6 +876,9 @@ def main():
                     intervention_states.append(observation)
                 intervention_states.append(next_observation)
                 intervention_rows.append(row)
+                if focus is not None:
+                    # This human step, and at a takeover's first step the robot's last steps before it.
+                    focus.add(robot_rows[len(robot_rows) - min(len(robot_rows), config.intervention_lead):] + [row])
                 if robot_states:
                     led_to_takeover = robot_states[:]
                     # Uninvited, the human judged the robot needed help from here; a takeover

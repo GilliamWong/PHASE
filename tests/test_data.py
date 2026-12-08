@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 import torch
 
-from rlpd.data import TransitionBuffer, load_demo_buffer, sample_mixed
+from rlpd.data import RowIndex, TransitionBuffer, load_demo_buffer, sample_mixed
 from rlpd.env import OBS_KEYS, flatten_observation
 
 OBS_DIMS = {"object": 3, "robot0_eef_pos": 3, "robot0_eef_quat": 4, "robot0_gripper_qpos": 2}
@@ -176,6 +176,32 @@ def test_each_minibatch_gets_the_same_demo_online_mix():
 
     assert batch.rewards.shape == (4, 8)
     assert (batch.rewards.sum(dim=1) == 5).all()
+
+
+def test_row_index_samples_only_listed_rows_and_can_keep_to_the_latest():
+    # Catches sampling of unlisted rows, of slots not yet filled, or "recent"
+    # reaching further back than asked.
+    index = RowIndex(10, torch.device("cpu"))
+    assert set(index.sample((50,)).tolist()) == {0}  # nothing listed yet
+    index.add([7, 3])
+    index.add([5, 9, 2])
+    assert set(index.sample((400,)).tolist()) == {7, 3, 5, 9, 2}
+    assert set(index.sample((400,), recent=2).tolist()) == {9, 2}
+    assert set(index.sample((400,), recent=50).tolist()) == {7, 3, 5, 9, 2}
+
+
+def test_focus_rows_are_drawn_from_the_listed_online_rows_after_the_others():
+    # Catches the focus share taken from the whole buffer, placed among the
+    # demo rows (the agent counts on the demos coming first), or changing
+    # the minibatch size.
+    demos = _buffer_with([1.0] * 4, 4)
+    online = _buffer_with([float(i) for i in range(6)], 6)  # row i has every field equal to i
+    focus = RowIndex(6, torch.device("cpu"))
+    focus.add([4, 5])
+    batch = sample_mixed(demos, online, 2, 3, num_minibatches=5, focus=focus, focus_per_minibatch=3)
+    assert batch.rewards.shape == (5, 8)
+    assert (batch.rewards[:, :2] == 1.0).all()
+    assert set(batch.rewards[:, 5:].flatten().tolist()) <= {4.0, 5.0}
 
 
 def test_demos_as_interventions_are_flagged_and_leave_room(tmp_path):
