@@ -118,9 +118,6 @@ class HumanConfig:
     # as a person watching does.
     ask_response: str = "gate"
     ask_agree_steps: int = 5
-    # gate=value: they also hand back as soon as the robot signals that it
-    # can carry on (train.py's --release_gain), whatever value_regain says.
-    release_on_ready: bool = False
     # gate="value": a human about to step in fails the episode instead when
     # the reference critic scores the state below this: they judge that even
     # they cannot finish from there. 0: never. (From 2026-12-07 18:23 to
@@ -245,8 +242,6 @@ class SyntheticHuman:
             raise ValueError("value_refuse must be >= 0 and needs gate=value and a way to end the episode")
         if config.ask_response not in ("gate", "obey", "either", "agree"):
             raise ValueError(f"unknown ask_response {config.ask_response!r}; use 'gate', 'obey', 'either' or 'agree'")
-        if config.release_on_ready and config.gate != "value":
-            raise ValueError("release_on_ready needs gate=value")
         if config.ask_response == "agree" and (config.gate != "value" or config.ask_agree_steps < 0):
             raise ValueError("ask_response='agree' needs gate=value and ask_agree_steps >= 0")
         if not 0.0 <= config.pause_prob < 1.0:
@@ -301,7 +296,6 @@ class SyntheticHuman:
         self._best_at_takeover = -math.inf
         self._in_takeover = False
         self._asked = None  # see act()
-        self._ready = False
         # The hand-back is decided and the supervisor is letting go (value_idle_steps).
         self._idling = False
 
@@ -319,16 +313,13 @@ class SyntheticHuman:
             # This episode's supervisor: their region decides when to step in.
             self.active_corrector = int(self._rng.integers(len(self._correctors)))
 
-    def act(self, observation: np.ndarray, asked: Optional[bool] = None,
-            ready: Optional[bool] = None) -> Optional[np.ndarray]:
+    def act(self, observation: np.ndarray, asked: Optional[bool] = None) -> Optional[np.ndarray]:
         """The corrector's action if the human controls this step, else None.
         asked: whether the robot is asking for help at this state. None: the
         human decides alone when to step in. Otherwise the request and their
-        own judgement combine as config.ask_response says. ready: the robot
-        signals that it can carry on from this state (see release_on_ready)."""
+        own judgement combine as config.ask_response says."""
         config = self._config
         self._asked = asked
-        self._ready = bool(ready)
         if config.gate == "region":
             self._region_step(observation)
         elif config.gate == "value":
@@ -446,8 +437,7 @@ class SyntheticHuman:
             return
         if self._idling:
             return
-        regained = config.value_regain >= 0 and value > self._best_at_takeover + config.value_regain
-        if regained or (config.release_on_ready and self._ready):
+        if config.value_regain >= 0 and value > self._best_at_takeover + config.value_regain:
             # Hand back: the learner acts in this state, or after the idle steps.
             self._takeover_steps_left = config.value_idle_steps
             self._idling = config.value_idle_steps > 0

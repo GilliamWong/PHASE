@@ -313,16 +313,3 @@ def test_closing_the_window_or_stop_ends_the_persons_part():
     human = _human([])
     human.stop()
     assert human.stopped and human.act(np.zeros(3)) is None
-
-
-def test_the_robots_hand_back_signal_is_shown_only_while_the_person_controls_and_takes_nothing_from_them():
-    # Catches the signal shown when the person is not in control, hiding a
-    # request for help, missing while they control, or taking control away.
-    script = [((), ()), (("d",), ("d",)), (("d",), ()), (("d",), ())]
-    human = _human(script)
-    badges, controlled = [], []
-    for asked, ready in ((True, True), (True, False), (False, True), (False, True)):
-        controlled.append(human.act(np.zeros(3), asked=asked, ready=ready) is not None)
-        badges.append(human._screen.badge)
-    assert controlled == [False, True, True, True]  # still theirs after the signal
-    assert badges == ["Help me!", "Help me!", "I've got it!", "I've got it!"]  # drawn before that step's keys are read

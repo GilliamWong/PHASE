@@ -487,22 +487,3 @@ def test_supervisor_who_must_agree_answers_a_request_sooner_and_ignores_a_needle
     with pytest.raises(ValueError, match="agree"):
         SyntheticHuman(HumanConfig(corrector=("unused",), gate="random", ask_response="agree"), [FixedCorrector()],
                        np.random.default_rng(0))
-
-
-def test_supervisor_hands_back_at_the_robots_signal_only_when_told_to_follow_it():
-    # Catches the signal ignored by a supervisor meant to follow it, obeyed by
-    # one who is not, ending a takeover that has not started, or the
-    # supervisor stepping straight back in after handing over at the signal.
-    def controls(ready, **overrides):
-        human = _value_human(value_drop=5.0, value_stall=3, value_regain=-1.0, **overrides)  # finishes the task
-        human.reset()
-        values = [1, 2, 2, 2, 2, 2.5, 2.6, 2.7, 2.8]
-        return [human.act(np.array([v]), asked=None, ready=r) is not None for v, r in zip(values, ready)]
-
-    signal_at_six = [False] * 6 + [True] + [False] * 2
-    assert controls(signal_at_six, release_on_ready=True) == [False] * 4 + [True, True] + [False] * 3
-    assert controls(signal_at_six) == [False] * 4 + [True] * 5  # not following it: they finish
-    assert controls([True] * 9, release_on_ready=True)[:5] == [False] * 4 + [True]  # nothing to hand back before a takeover
-    with pytest.raises(ValueError, match="release_on_ready"):
-        SyntheticHuman(HumanConfig(corrector=("unused",), gate="random", release_on_ready=True), [FixedCorrector()],
-                       np.random.default_rng(0))
