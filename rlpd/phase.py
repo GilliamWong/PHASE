@@ -65,7 +65,8 @@ class PhaseConfig:
     # further help. Successes: its states after the last takeover of an
     # episode that succeeded, and that episode's final state. Failures: its
     # states after the last takeover of an episode that failed. Its states
-    # before a takeover count as standing_takeover_weight of a failure each:
+    # before a takeover it did not ask for count as standing_takeover_weight
+    # of a failure each (a takeover it asked for adds nothing):
     # the human judged it needed help, but nobody saw what it would have done
     # (the simulated supervisors step into about half the episodes that would
     # have succeeded alone, hence 0.5). If the human then gives the episode

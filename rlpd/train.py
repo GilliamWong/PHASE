@@ -75,6 +75,11 @@ class TrainConfig:
     # live one sees the request.
     ask_threshold: float = 0.0
     ask_patience: int = 3
+    # With ask_threshold: in every ask_probe_every-th episode the robot does
+    # not ask at all, so it keeps getting unaided attempts that can raise its
+    # record even with a human who answers every request (who would otherwise
+    # do the whole task for good). 0: never.
+    ask_probe_every: int = 0
     max_steps: int = 300_000  # environment steps
     # Random-action steps before updates begin. 200 is the only "training
     # starts" value Q-OIL gives (its VLA table); with demos in every batch a
@@ -306,8 +311,8 @@ def main():
         raise ValueError("--critic_return_floor needs --shaping_scale=0 and --leave_cost=0")
     if config.ask_threshold > 0 and not phase_config.phase:
         raise ValueError("--ask_threshold needs --phase (the robot's record of where it succeeds on its own)")
-    if config.ask_patience < 1:
-        raise ValueError("--ask_patience must be at least 1")
+    if config.ask_patience < 1 or config.ask_probe_every < 0:
+        raise ValueError("--ask_patience must be at least 1 and --ask_probe_every at least 0")
     live = human_config.gate == "live"  # a person at the keyboard, no corrector
     if live:
         # A person's steps cannot be redone: a live run always saves them.
@@ -628,7 +633,9 @@ def main():
     recorded_support_rows = None
     buffer_rows_saved = 0
     episode_intervention_steps = total_intervention_steps = 0
-    low_steps = episode_asked_steps = 0  # for --ask_threshold
+    low_steps = episode_asked_steps = episodes_ended = 0  # for --ask_threshold
+    probing = config.ask_probe_every == 1  # this episode the robot does not ask
+    takeover_weight = 0.0  # how much of a failure the current episode's last takeover has been counted as
     # Human steps so far by each corrector, logged when there are several.
     corrector_steps = np.zeros(max(1, len(human_config.corrector)), dtype=np.int64)  # one live person
     # Per action dimension, how many intervention actions so far are within
@@ -741,7 +748,7 @@ def main():
             state = torch.as_tensor(observation, dtype=torch.float32, device=device)[None]
             low = float(phase.standing(state, recent=True)[0]) < config.ask_threshold
             low_steps = low_steps + 1 if low else 0
-            asked = low_steps >= config.ask_patience
+            asked = low_steps >= config.ask_patience and not probing
             episode_asked_steps += asked
         human_action = human.act(observation, asked=asked) if human is not None else None
         intervened = human_action is not None
@@ -806,9 +813,11 @@ def main():
                 intervention_rows.append(row)
                 if robot_states:
                     led_to_takeover = robot_states[:]
-                    if phase is not None:
-                        # The human judged the robot needed help from here.
-                        phase.add_failed(np.array(led_to_takeover), phase_config.standing_takeover_weight)
+                    # Uninvited, the human judged the robot needed help from here; a takeover
+                    # the robot asked for tells its record nothing it did not already hold.
+                    takeover_weight = 0.0 if asked else phase_config.standing_takeover_weight
+                    if phase is not None and takeover_weight > 0:
+                        phase.add_failed(np.array(led_to_takeover), takeover_weight)
                 robot_states.clear()
                 robot_rows.clear()
             else:
@@ -839,16 +848,16 @@ def main():
                         if agent_config.recall_weight > 0:
                             # Its own way of succeeding from here, to recall if it gets worse.
                             online.set_bc(robot_rows)
-                    elif robot_states:
-                        phase.add_failed(np.array(robot_states))
-                    elif info["gave_up"]:
-                        # A takeover the human gave up on: the robot is blamed in full for where it led.
-                        phase.add_failed(np.array(led_to_takeover).reshape(-1, obs_dim),
-                                         1.0 - phase_config.standing_takeover_weight)
+                    else:
+                        phase.add_failed(np.array(robot_states).reshape(-1, obs_dim))
+                        if info["gave_up"] and len(robot_states) <= 1:
+                            # Given up at the end of a takeover (the step that ends the episode may be
+                            # the robot's): the robot is blamed in full for where it had led.
+                            phase.add_failed(np.array(led_to_takeover).reshape(-1, obs_dim), 1.0 - takeover_weight)
                     phase.end_episode(succeeded=terminated)
                 robot_states.clear()
                 robot_rows.clear()
-                led_to_takeover = []
+                led_to_takeover, takeover_weight = [], 0.0
             observation, _ = env.reset()
             episode = info["episode"]
             episode_metrics = {
@@ -869,6 +878,7 @@ def main():
                     # Asked for help at all; share of the episode's steps spent asking; and
                     # asked without getting any (the human let it carry on, or it never needed it).
                     episode_metrics.update(
+                        probe=float(probing),  # an episode in which it did not ask (its unaided success rate)
                         asked=float(episode_asked_steps > 0),
                         asked_fraction=episode_asked_steps / episode["l"],
                         asked_unanswered=float(episode_asked_steps > 0 and episode_intervention_steps == 0),
@@ -883,6 +893,8 @@ def main():
                         episode_metrics[f"intervention_clamped_fraction_dim{dim}"] = fraction
             episode_intervention_steps = 0
             low_steps = episode_asked_steps = 0
+            episodes_ended += 1
+            probing = config.ask_probe_every > 0 and episodes_ended % config.ask_probe_every == config.ask_probe_every - 1
             log_scalars(writer, "training", episode_metrics, step)
             recent_successes.append(info["is_success"])
             progress_stats["train_success"] = f"{np.mean(recent_successes):.2f}"
@@ -925,8 +937,9 @@ def replay_phase(phase: Phase, batch: Batch, horizon: int):
     loop's bookkeeping: each intervention is labeled when it ends, against
     D_good as it then stood, and a terminated episode adds its robot states
     after the last intervention to D_good. An episode that ended before the
-    horizon without success was given up. Stored BC labels are kept as they
-    are."""
+    horizon without success was given up. Requests for help are not stored,
+    so every takeover is replayed as uninvited. Stored BC labels are kept as
+    they are."""
     observations = batch.observations.cpu().numpy()
     next_observations = batch.next_observations.cpu().numpy()
     masks = batch.masks.cpu().numpy()
@@ -957,9 +970,8 @@ def replay_phase(phase: Phase, batch: Batch, horizon: int):
                 phase.add_good(np.array(robot_states).reshape(-1, observations.shape[1]))
                 phase.add_succeeded(next_observations[t])
             elif t + 1 < len(observations):  # the last rows may be an episode cut off, not failed
-                if robot_states:
-                    phase.add_failed(np.stack(robot_states))
-                elif t + 1 - episode_start < horizon:  # given up during a takeover
+                phase.add_failed(np.array(robot_states).reshape(-1, observations.shape[1]))
+                if t + 1 - episode_start < horizon and len(robot_states) <= 1:  # given up at the end of a takeover
                     phase.add_failed(np.array(led_to_takeover).reshape(-1, observations.shape[1]),
                                      1.0 - phase.config.standing_takeover_weight)
             phase.end_episode(succeeded=bool(terminated))
