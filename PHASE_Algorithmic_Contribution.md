@@ -36,8 +36,11 @@ $$
 - $\mathcal{G}$ (successes): the robot's states after the last takeover of an episode that succeeded,
   and the final state of every success.
 - $\mathcal{B}$ (failures): the robot's states after the last takeover of an episode that failed
-  (timed out, or failed by the human), and its states before a takeover that the human ended by
-  giving the episode up.
+  (timed out, or failed by the human).
+- **Takeovers are half a failure.** The robot's states before a takeover each count as 0.5 of a
+  failure: the human judged it needed help, but nobody saw what it would have done. The 0.5 is
+  measured: the simulated supervisors step into about half the episodes that would have succeeded
+  alone. If the human then gives the episode up, those states count as full failures.
 - $a$ is one imagined failure everywhere, so a state far from the whole record reads 0.
 - The demos are not in the record. It measures what the robot can do, not what a human can.
 
@@ -47,8 +50,9 @@ Two readings come from the same sets with different weights $w$:
 - $c_{\text{recent}}(s)$: evidence fades with age, halving every $H$ episodes, and the imagined failure
   is replaced by the all-time reading, so a state with no recent evidence reads as it always has:
   $c_{\text{recent}} = (G_r + a\,c_{\text{past}}) / (G_r + B_r + a)$, with $G_r$, $B_r$ the faded masses.
-- The robot's states before any other takeover are in neither set: nobody saw what it would have
-  done.
+- Why not 0 or 1: at 1, stepping in whenever the reading is low keeps it low for good. At 0, a spot
+  where the human always rescues reads as if the robot never failed there, so it stops asking and
+  the rescues there get little cloning weight.
 
 A state near the demos where the robot keeps failing reads low (a fumbled grasp beside the can). A
 state far from everything reads 0. Both are cases distance to the demos gets wrong.
@@ -104,6 +108,7 @@ $$
 |---|---|---|
 | $\sigma$ | Width of "near", in cross-demo spacings | 1 |
 | $a$ | Imagined failures everywhere | 1 |
+| Takeover weight | How much of a failure a takeover counts as | 0.5 (`--standing_takeover_weight`) |
 | Half-life $H$ of $c_{\text{recent}}$ | How fast old evidence fades, in episodes | 50 (`--standing_half_life`) |
 | Ask threshold and patience | The robot asks once $c_{\text{recent}}$ has been below the threshold for that many steps | 0.5 and 0.8 being compared; 3 steps (`--ask_threshold`, `--ask_patience`) |
 | $\lambda$, $\lambda_{\text{self}}$ | Weights of the two cloning terms | 1 and 1 (`--bc_weight`, `--recall_weight`, with `--bc_weighting=need`) |
@@ -179,7 +184,7 @@ everything:
 | Episode succeeded | 1.00 / 0.95 | 0.99 / 1.26 | 0.98 / 1.29 |
 | Ended nearer the good states | 1.06 / 1.07 | 0.24 / 0.65 | 0.27 |
 | Both (the outcome rule) | 1.04 / 1.01 | 0.45 / 0.94 | 0.46 / 0.57 |
-| Rise in local success rate | 0.99 / 0.92 | 1.07 / 1.37 | 0.92 / 0.78 |
+| Rise in local success rate (earlier definition: the 20 states before each takeover as full failures) | 0.99 / 0.92 | 1.07 / 1.37 | 0.92 / 0.78 |
 
 A third of the takeovers began near the good states, and a distance-based grade barely counts them.
 
@@ -226,7 +231,7 @@ All with the simulated releaser and finisher on Can, 4 seeds, 200,000 steps unle
 | Test | Question | Result |
 |---|---|---|
 | **Full method** (`--bc_weighting=need --recall_weight=1 --ask_threshold=0.5 --give_up_penalty=5`) | Does it match clone-everything's success with fewer human steps, or learn faster? | pending (due about 18:10) |
-| Stage 1: clone everything + asking, threshold 0.5 and 0.8 | Does asking cut human steps at the same success? | pending (due about 17:45) |
+| Stage 1: clone everything + asking, threshold 0.5 and 0.8. These runs use an earlier record in which a takeover was no evidence at all | Does asking cut human steps at the same success? | pending (due about 17:45) |
 | Asking + penalty when the human fails an episode (2 seeds) | What does the penalty add? | pending (due about 17:45) |
 | Pausing finisher: clone everything, outcome rule | Does selection beat clone-everything with noisy hands? | No. Clone everything 0.75 / 0.93, outcome rule 0.73 / 0.91 (4 seeds each). Pauses cost both about 0.07 against the clean finisher, and steps per success at the end rise from 71 to 93. |
 | Idling releaser (20 idle steps before each hand-back): clone everything, recovery only, outcome rule | Does recovery-only win when the data holds what it was built to drop? | pending (due about 16:15) |
