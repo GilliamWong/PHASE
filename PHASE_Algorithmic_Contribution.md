@@ -6,10 +6,48 @@ This version replaces the November 11 write-up (intervention splitting: clone th
 rest). That method did not survive testing; the reasons are in "What the first version taught us". The
 old text is in this file's git history.
 
-**Status:** design settled on December 7; stage 1 is being built. Results are added to the last
-sections as they come in.
+**Status (December 7, evening):** the first tests of version 2 are in. Two of its parts lost and are
+dropped, one is replaced, and the goal is restated. Read "Where the method stands" first; the sections
+after it describe the method as first tested and are kept for the record.
 
-## The method in one paragraph
+## Where the method stands
+
+**Goal.** Not to beat cloning every human action on success: across seven kinds of simulated human
+nothing has, and anything that copies less starts behind. The goal is efficiency of learning per
+intervention: reach a given success level with as little human time as possible, with the robot
+deciding when it needs help.
+
+**What the first tests settled**
+
+| Part of version 2 as first written | Verdict | Evidence |
+|---|---|---|
+| Clone human actions by need (less where the robot already succeeds) | Dropped | Alone it needs 11-25% more human steps to reach 80% success than clone everything |
+| Recall of the robot's own past successes | Not tested in effect | It never switched on: its share of the cloning weight was 0.00 throughout |
+| Ask where the record reads low | Replaced | The robot asks in nearly every episode, during 30-90% of its steps, because every state reads low until it succeeds alone most of the time |
+| Penalty and blame when the human gives an episode up | Open | Two seeds only; no clear effect either way |
+| Log-likelihood cloning | Optional | Halves action noise and cuts late human effort, but needs more human steps to reach 80-90% |
+
+**The method now**
+
+1. Clone every human action (squared error for now).
+2. **The robot asks when it is stuck.** It applies to its own critic's value the test the supervisor
+   applies to theirs: no new best for 20 steps, or more than 1.0 below the best for 3 steps, counted
+   since the episode began or since control came back to it (`--ask_stall`, `--ask_drop`).
+3. **The human answers requests** (`--ask_response=obey`), and fails the episode instead when they
+   judge the state hopeless (`--value_refuse`). A failed episode is penalised and blamed on the robot.
+4. Optional: each request costs the robot a small penalty on the step that led to it
+   (`--ask_penalty`). This is RLIF's signal with the task reward kept and the robot choosing when.
+
+In 16,000-step checks with the releaser (one run each, not a result): asking when stuck gives 1.2-1.4
+requests per episode at 32-37 human steps each, with the human controlling 41-43% of steps. Asking
+where the record reads low, with a human who answers every request, gives the human 94% of steps.
+
+**Next test** (not yet run; about $7.50): clone everything, both simulated humans, 4 seeds, 120,000
+steps, 8 runs per pod: (1) asks when stuck, human answers every request; (2) the same with refusal;
+(3) the same as 2 with a penalty of 1 per request. Scored as below against clone everything with a
+supervisor who decides alone.
+
+## The method as first tested, in one paragraph
 
 The robot keeps a record of where it succeeds on its own, at two speeds: recently and over its whole
 history. From that record it manages its own supervision. Where it recently succeeds, it acts alone
@@ -118,29 +156,24 @@ $$
 
 Every earlier comparison had a teacher who was better than the robot at every state, free unlimited
 help, and success measured at a fixed number of environment steps. Under those conditions copying
-the teacher more always wins, so any rule that copies less loses by construction. The scoring below
-is chosen to break that.
+the teacher more always wins. The scoring is therefore:
 
-- **Success against human steps used**, not only against environment steps.
-- **Requests**: how many, and the share the human answered with "carry on".
-- **Steps per success at the end** (speed), with a teacher who is competent but slow.
-- **Learning speed and where it converges**, whole run and last 50,000 steps.
-- **Control:** matched cloning amount, so a difference is due to where cloning goes.
-- **Baseline to beat:** clone every human action, with a supervisor who decides for themselves when
-  to step in.
-- **Ablations:** no asking; no recall of own past; no need weights; no penalty.
+- **Steps and human steps to reach a success level.** For each run, the first evaluation at which
+  mean success over the trailing 20,000 steps reaches 80% (and 90%), and the human-controlled steps
+  up to then. Less human time for the same level is the goal; environment time is reported beside it.
+- **Requests per episode and human steps per request**, for arms where the robot asks.
+- **Success over the whole run and the last 50,000 steps**, as a check that nothing was lost.
+- **Baseline:** clone every human action, with a supervisor who decides for themselves when to step in.
 
 ## Build plan
 
-| Stage | Contents | Scored on | State |
-|---|---|---|---|
-| 1 | Two-speed record; the robot asks; a simulated supervisor that answers requests (rescue, carry on, fail); request display in the live window | Human steps for the same success | built Dec 7 (commit `f9df360`, 203 tests pass); first simulated test launched Dec 7 |
-| 2 | Cloning by need; recall of own past successes; penalty on human-failed episodes and blame in the record | Learning speed, convergence, speed | built Dec 7 (205 tests pass, 12,000-step check clean); first simulated test launched Dec 7 |
+| Stage | Contents | State |
+|---|---|---|
+| 1 | Two-speed record; the robot asks where it reads low; supervisors that respond to requests; request display in the live window | Built and tested Dec 7 (results below): asking keeps success but is not selective |
+| 2 | Cloning by need; recall of own past successes; penalty and blame on give-ups | Built and tested Dec 7 (results below): behind clone everything |
+| 3 | The robot asks when stuck (own critic); human answers every request, refuses hopeless states; optional cost per request | Built Dec 7 (commit `1107c66`, 209 tests pass); 16,000-step checks only |
 
-Already in the code (branch `phase-dev2`, local): the all-time record and its use as a takeover-level
-grade (`--takeover_outcome_signals standing`, commit `51673e2`); `--give_up_penalty` (`204641c`);
-the distance gauge `--live_gauge` (`32bbd56`); `--fixed_start` (`600c513`); the value-gate
-simulated humans with give-up, pauses and idling (`c10352b`, `3faf4d8`).
+Code is on branch `phase-dev2`, local commits only. Flags are documented in `SETUP.md`.
 
 ## What the first version taught us
 
@@ -169,6 +202,14 @@ action with weight 1.
   the pausing releaser, against 0.78, 0.83 and 0.74 for clone everything.
 - The outcome rule grades whole takeovers by episode success and by distance gained toward the demos,
   at a matched cloning amount. It never lost to clone-everything and never clearly beat it.
+
+- With a releaser who idles 20 steps before each hand-back, recovery only clones 68% of human steps
+  and skips most of the idle ones, and still does not win (0.64 / 0.87 against 0.68 / 0.89). Idling
+  costs every rule about 0.10 and the human share of steps ends at 40% instead of 24%.
+- Pauses cost both rules 0.04-0.07 with either human, and steps per success at the end rise from 71
+  to 93 with the finisher: the robot inherits the teacher's pace.
+- Version 1's shaping on top of clone everything hurts: 0.65 / 0.90 and 0.74 / 0.89 against
+  0.78 / 0.94 and 0.83 / 0.97.
 
 ### The finish is not special
 
@@ -217,32 +258,62 @@ only the mean. Q-OIL clones with the log-likelihood, which also narrows the spre
 
 ## Results for version 2
 
-Nothing yet. Tables go here per stage, with the scoring above.
+Simulated releaser and finisher on Can, clone everything in every arm unless stated, 4 seeds.
+Cells: thousands of environment steps / thousands of human steps to reach that evaluation success.
 
-Stage 1 as built: the robot asks while its recent reading is below the threshold. It does not yet
-tell "regressed" from "never managed"; that needs stage 2's recall. A simulated supervisor keeps
-judging by its own trigger but starts a takeover only while asked, so a needless request is declined
-and a robot that does not ask is left alone. First test: clone everything with asking at thresholds
-0.5 and 0.8, releaser and finisher, against clone everything with a supervisor who decides alone
-(0.78 / 0.94 and 0.83 / 0.97, with the human taking about 35% and 37% of steps).
+| Arm | Releaser, to 80% | Releaser, to 90% | Finisher, to 80% | Finisher, to 90% |
+|---|---|---|---|---|
+| Clone everything, supervisor decides alone (baseline) | 75 / 36 | 120 / 51 | 52 / 29 | 65 / 34 |
+| Outcome rule (version 1 era, matched cloning amount) | 59 / 30 | 100 / 44 | 46 / 28 | 65 / 36 |
+| + asks where the record reads below 0.5 | 76 / 36 | 112 / 47 | 48 / 27 | 84 / 40 |
+| + asks where the record reads below 0.8 | 79 / 37 | 115 / 48 | 46 / 26 | 68 / 35 |
+| + asks (0.5) + penalty on give-ups (2 seeds) | 72 / 36 | 142 / 57 | 55 / 30 | 95 / 45 |
+| Cloning by need only (runs of 100,000 steps) | 80 / 40 | 1 of 4 seeds | 66 / 36 | 77 / 41 (3 of 4) |
+| Full method as first written (need + recall + asks 0.5 + penalty) | 95 / 47 | 192 / 79 (3 of 4) | 80 / 45 | 115 / 58 (3 of 4) |
+| Log-likelihood cloning | 81 / 44 | 116 / 56 | 61 / 34 | 76 / 40 |
+| Clone everything + version 1 shaping | 108 / 57 | 166 / 77 | 71 / 44 | 122 / 66 |
 
-### Running on December 7 (to be filled in)
+Success, whole run / last 50,000 steps:
 
-All with the simulated releaser and finisher on Can, 4 seeds, 200,000 steps unless stated.
+| Arm | Releaser | Finisher | Seeds, at step |
+|---|---|---|---|
+| Clone everything | 0.72 / 0.90 | 0.78 / 0.95 | 4, at 145,000 |
+| + asks (0.5) | 0.69 / 0.90 | 0.79 / 0.92 | 4, at 145,000 |
+| + asks (0.8) | 0.68 / 0.90 | 0.79 / 0.95 | 4, at 145,000 |
+| Clone everything | 0.70 / 0.90 | 0.76 / 0.94 | 4, at 135,000 |
+| Full method | 0.58 / 0.80 | 0.68 / 0.86 | 4, at 135,000 |
+| Clone everything | 0.64 / 0.85 | 0.70 / 0.90 | 4, at 100,000 |
+| Cloning by need only | 0.56 / 0.80 | 0.66 / 0.83 | 4, at 100,000 |
+| Clone everything | 0.78 / 0.94 | 0.83 / 0.97 | 4, at 200,000 |
+| Full method | 0.67 / 0.87 | 0.74 / 0.88 | 3 and 1, at 200,000 |
+| Log-likelihood cloning | 0.69 / 0.95 | 0.83 / 0.98 | 4, at 200,000 |
+| Clone everything + version 1 shaping | 0.65 / 0.90 | 0.74 / 0.89 | 4, at 200,000 |
 
-| Test | Question | Result |
-|---|---|---|
-| **Full method** (`--bc_weighting=need --recall_weight=1 --ask_threshold=0.5 --give_up_penalty=5`) | Does it match clone-everything's success with fewer human steps, or learn faster? | pending (due about 18:10) |
-| Stage 1: clone everything + asking, threshold 0.5 and 0.8. These runs use an earlier record in which a takeover was no evidence at all | Does asking cut human steps at the same success? | pending (due about 17:45) |
-| Asking + penalty when the human fails an episode (2 seeds) | What does the penalty add? | pending (due about 17:45) |
-| Pausing finisher: clone everything, outcome rule | Does selection beat clone-everything with noisy hands? | No. Clone everything 0.75 / 0.93, outcome rule 0.73 / 0.91 (4 seeds each). Pauses cost both about 0.07 against the clean finisher, and steps per success at the end rise from 71 to 93. |
-| Idling releaser (20 idle steps before each hand-back): clone everything, recovery only, outcome rule | Does recovery-only win when the data holds what it was built to drop? | No. Clone everything 0.68 / 0.89, outcome rule 0.66 / 0.89, recovery only 0.64 / 0.87 (4 seeds each), although recovery only clones 68% of human steps and skips most of the idle ones. Idling costs every rule about 0.10 against the plain releaser and the human share of steps ends at 40% instead of 24%. |
-| Log-likelihood against squared-error cloning (clone everything) | Success and action noise | Sampling noise at 200,000 steps falls from 0.29 to 0.11-0.16, and the human share of steps in the last quarter from 24-26% to 13-18%. Success: finisher 0.83 / 0.98 against 0.83 / 0.97; releaser 0.69 / 0.95 against 0.78 / 0.94, so it starts slower with the releaser and ends level. |
-| Clone everything plus v1 shaping | Does shaping help on top of clone-everything? | No, it hurts: releaser 0.65 / 0.90 against 0.78 / 0.94; finisher 0.74 / 0.89 against 0.83 / 0.97 (4 seeds each), with more human steps in every quarter. |
+What these show:
 
-Not yet run (needs funding, about $2.60 per 8 runs): cloning by need alone with a supervisor who
-decides for themselves, which is the ablation that says whether need-weighting itself helps; the
-full method without recall; the full method without the penalty.
+- **Asking where the record reads low costs nothing but saves almost nothing.** The supervisor in
+  these runs stepped in only while asked and only if their own judgement agreed, so help could only
+  shrink. Success held; human steps to 80% changed by between +2% and -9%. The robot asked in about every episode.
+- **Cloning by need is behind.** Human actions were cloned at 74-88% of full weight, and that alone
+  costs 11-25% more human steps to reach 80%.
+- **The full method as first written is behind on every measure**: 32-53% more human steps to 80%,
+  and about 0.10 lower success. Need-weighting explains part of the gap; recall contributed nothing.
+- **Log-likelihood cloning** halves the sampling noise (0.11-0.16 against 0.29 at 200,000 steps) and
+  lowers the human share of steps in the last quarter from 24-26% to 13-18%, but needs 18-21% more
+  human steps to reach 80%.
+- **Version 1's shaping hurts**, with either human.
+
+Caveats on these runs:
+
+- **Out-of-memory crashes.** With 10 runs on a 32 GB GPU, thirteen of the 28 asking and full-method runs
+  crashed between 135,000 and 190,000 steps. Their logs to the crash are kept
+  (`D:\599J_colab\partial_2026-12-07`), which is why some rows are read at 135,000 or 145,000 steps.
+  New code uses about 3.1 GB per run by 150,000 steps; use at most 8 runs per pod.
+- **Record definitions differ between arms.** In the asking runs a takeover was no evidence in the
+  robot's record. In the full-method and need-only runs every takeover counted as half a failure, and
+  the blame for a give-up reached only the single state at the give-up (fixed since).
+- **Other results of the day** (pausing and idling humans, the allocator) are in "What the first
+  version taught us".
 
 ## Related work
 
