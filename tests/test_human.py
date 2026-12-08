@@ -341,6 +341,50 @@ def test_supervisor_of_a_robot_that_asks_steps_in_only_while_asked_and_only_if_n
     assert controls([False] * 6 + [True, False]) == [False] * 6 + [True, True]
 
 
+def test_supervisor_can_answer_every_request_or_add_requests_to_their_own_judgement():
+    # Catches "obey" still waiting for the supervisor's own trigger or acting
+    # without a request, "either" dropping one of the two reasons to step in,
+    # or either mode changing a supervisor whose robot does not ask at all.
+    stalled = [1, 2, 3, 3, 3, 3, 3, 3]  # their own judgement fires at the sixth step
+
+    def controls(response, asked):
+        # Stepping in resets what they judge by, so hand-backs are switched off.
+        human = _value_human(value_drop=5.0, value_stall=3, value_regain=-1.0, ask_response=response)
+        human.reset()
+        return [human.act(np.array([v]), asked=a) is not None for v, a in zip(stalled, asked)]
+
+    early = [False, True] + [False] * 6
+    assert controls("obey", early) == [False] + [True] * 7  # finishes: no hand-back
+    assert controls("obey", [False] * 8) == [False] * 8
+    assert controls("either", early) == [False] + [True] * 7
+    assert controls("either", [False] * 8) == [False] * 5 + [True] * 3
+    assert controls("obey", [None] * 8) == controls("either", [None] * 8) == [False] * 5 + [True] * 3
+    with pytest.raises(ValueError, match="ask_response"):
+        _value_human(ask_response="sometimes")
+
+
+def test_supervisor_fails_the_episode_instead_of_rescuing_a_state_they_judge_hopeless():
+    # Catches a rescue started from a hopeless state, an episode failed
+    # although the supervisor saw no reason to step in, or one failed from a
+    # state that was worth rescuing.
+    ended = []
+    config = HumanConfig(corrector=("unused",), gate="value", max_takeover_steps=50, value_drop=1.0,
+                         value_patience=1, value_regain=-1.0, value_refuse=1.5)
+    make = lambda: SyntheticHuman(config, [FixedCorrector()], np.random.default_rng(0), lambda o: o[0],
+                                  abandon=lambda: ended.append(True))
+    human = make()
+    human.reset()
+    assert _controls(human, [1.0, 1.2, 1.4]) == [False] * 3 and not ended  # low, but nothing has gone wrong
+    human = make()
+    human.reset()
+    assert _controls(human, [5.0, 3.0, 3.0]) == [False, True, True] and not ended  # lost ground, worth a rescue
+    human = make()
+    human.reset()
+    assert _controls(human, [5.0, 1.0]) == [False, False] and ended == [True]  # lost ground, hopeless
+    with pytest.raises(ValueError, match="value_refuse"):
+        SyntheticHuman(config, [FixedCorrector()], np.random.default_rng(0), lambda o: o[0])
+
+
 def test_value_gate_supervisor_who_gives_up_ends_the_episode_when_the_takeover_runs_out():
     # Catches giving up during a takeover that still has steps, after one
     # that got back and was handed over, or never.

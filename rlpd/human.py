@@ -106,6 +106,17 @@ class HumanConfig:
     value_regain: float = 0.0
     value_give_up: bool = False
     value_idle_steps: int = 0
+    # With a robot that asks for help (act(asked=...)), when a takeover
+    # starts: "gate": while it asks and the human's own judgement says so (a
+    # needless request is declined, a robot that does not ask is left alone;
+    # help can only shrink); "obey": whenever it asks, the human's own
+    # judgement not consulted; "either": when it asks or the human would
+    # have stepped in anyway.
+    ask_response: str = "gate"
+    # gate="value": a human about to step in fails the episode instead when
+    # the reference critic scores the state below this: they judge that even
+    # they cannot finish from there. 0: never.
+    value_refuse: float = 0.0
     # Per corrector, the dataset mask whose demos are that human's region
     # (e.g. "better_operator_2" in the multi-human datasets), so the humans
     # disagree about where the route is; empty: all the demos, for everyone.
@@ -193,6 +204,10 @@ class SyntheticHuman:
             raise ValueError("value_idle_steps must be >= 0 and needs gate=value")
         if config.value_give_up and (config.gate != "value" or abandon is None):
             raise ValueError("value_give_up needs gate=value and a way to end the episode")
+        if config.value_refuse < 0 or (config.value_refuse > 0 and (config.gate != "value" or abandon is None)):
+            raise ValueError("value_refuse must be >= 0 and needs gate=value and a way to end the episode")
+        if config.ask_response not in ("gate", "obey", "either"):
+            raise ValueError(f"unknown ask_response {config.ask_response!r}; use 'gate', 'obey' or 'either'")
         if not 0.0 <= config.pause_prob < 1.0:
             raise ValueError("pause_prob must be in [0, 1)")
         if config.gate == "region":
@@ -246,7 +261,7 @@ class SyntheticHuman:
         self._below_steps = 0
         self._best_at_takeover = -math.inf
         self._in_takeover = False
-        self._may_start = True  # see act(): False while a robot that must ask has not asked
+        self._asked = None  # see act()
         # The hand-back is decided and the supervisor is letting go (value_idle_steps).
         self._idling = False
 
@@ -266,11 +281,10 @@ class SyntheticHuman:
     def act(self, observation: np.ndarray, asked: Optional[bool] = None) -> Optional[np.ndarray]:
         """The corrector's action if the human controls this step, else None.
         asked: whether the robot is asking for help at this state. None: the
-        human decides alone when to step in. Otherwise they keep judging as
-        before but only start a takeover while asked (an unneeded request is
-        declined; a robot that does not ask is left alone)."""
+        human decides alone when to step in. Otherwise the request and their
+        own judgement combine as config.ask_response says."""
         config = self._config
-        self._may_start = asked is not False
+        self._asked = asked
         if config.gate == "region":
             self._region_step(observation)
         elif config.gate == "value":
@@ -278,7 +292,7 @@ class SyntheticHuman:
         else:
             if config.gate == "progress":
                 self._values.append(self._value(observation))
-            if self._takeover_steps_left == 0 and self._rng.random() < self._takeover_prob() and self._may_start:
+            if self._takeover_steps_left == 0 and self._starts(self._rng.random() < self._takeover_prob()):
                 # Drawn only with several correctors, so one-corrector runs keep
                 # the random stream (and results) they had before this option.
                 if len(self._correctors) > 1:
@@ -313,6 +327,13 @@ class SyntheticHuman:
         self._held_steps_left = config.hold_steps - 1 if at_keyboard else 0
         return action
 
+    def _starts(self, wants: bool) -> bool:
+        """Whether a takeover starts now. wants: the human's own judgement."""
+        if self._asked is None:
+            return wants
+        response = self._config.ask_response
+        return self._asked if response == "obey" else (wants and self._asked) if response == "gate" else (wants or self._asked)
+
     def _begin_takeover(self):
         self._held_steps_left = 0  # a new takeover decides afresh
         corrector = self._correctors[self.active_corrector]
@@ -329,7 +350,7 @@ class SyntheticHuman:
             if self._finishing:
                 return  # the finishing takeover ran out of steps: given up
             self._outside_steps = self._outside_steps + 1 if distance > config.region_multiple else 0
-            if self._outside_steps >= config.region_patience and self._may_start:
+            if self._starts(self._outside_steps >= config.region_patience):
                 self._begin_takeover()
                 self._finishing = 0 < config.finish_after_handbacks <= self._handbacks
                 self._takeover_steps_left = config.max_takeover_steps
@@ -372,7 +393,10 @@ class SyntheticHuman:
                 self._since_best += 1
             self._below_steps = self._below_steps + 1 if value < self._best - config.value_drop else 0
             stuck = self._below_steps >= config.value_patience or 0 < config.value_stall <= self._since_best
-            if stuck and self._may_start:
+            if self._starts(stuck):
+                if value < config.value_refuse:
+                    self._abandon()  # hopeless: not worth a rescue
+                    return
                 if len(self._correctors) > 1:
                     self.active_corrector = int(self._rng.integers(len(self._correctors)))
                 self._begin_takeover()
