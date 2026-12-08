@@ -657,6 +657,8 @@ def main():
     own_progress = StallTest(config.ask_stall, config.ask_drop, config.ask_patience)
     own_value = critic_value(agent) if asks_when_stuck else None
     was_asking, was_human, last_robot_row = False, True, None  # was_human: the stall test starts afresh
+    episode_takeovers = episode_uninvited = 0  # takeovers begun this episode, and those the robot had not asked for
+    human_had_control = False
     probing = config.ask_probe_every == 1  # this episode the robot does not ask
     takeover_weight = 0.0  # how much of a failure the current episode's last takeover has been counted as
     # Human steps so far by each corrector, logged when there are several.
@@ -790,7 +792,10 @@ def main():
             was_asking = asked
         human_action = human.act(observation, asked=asked) if human is not None else None
         intervened = human_action is not None
-        was_human = intervened
+        if intervened and not human_had_control:
+            episode_takeovers += 1
+            episode_uninvited += not asked
+        was_human = human_had_control = intervened
         if intervened:
             action = human_action
             if oracle:
@@ -921,6 +926,8 @@ def main():
                         probe=float(probing),  # an episode in which it did not ask (its unaided success rate)
                         asked=float(episode_asked_steps > 0),
                         requests=float(episode_requests),
+                        takeovers=float(episode_takeovers),
+                        uninvited_takeovers=float(episode_uninvited),
                         asked_fraction=episode_asked_steps / episode["l"],
                         asked_unanswered=float(episode_asked_steps > 0 and episode_intervention_steps == 0),
                     )
@@ -935,6 +942,8 @@ def main():
             episode_intervention_steps = 0
             low_steps = episode_asked_steps = episode_requests = 0
             was_asking, was_human, last_robot_row = False, True, None
+            episode_takeovers = episode_uninvited = 0
+            human_had_control = False
             episodes_ended += 1
             probing = config.ask_probe_every > 0 and episodes_ended % config.ask_probe_every == config.ask_probe_every - 1
             log_scalars(writer, "training", episode_metrics, step)
