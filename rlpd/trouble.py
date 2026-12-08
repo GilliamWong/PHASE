@@ -7,10 +7,14 @@ for that long without failing or succeeds. A request the human ignores, after
 which the robot carries on, is therefore a "fine" example, and a takeover the
 robot did not ask for a "trouble" one it missed.
 
-Every score is given before its outcome is known, so the latest scored
-steps are an honest test of the predictor. It keeps two records of `window`
-steps each, one per decision it may take part in, earns a power from each
-separately, and loses it again if that record slips:
+Every score is given before its outcome is known. That alone does not make
+the scored steps an honest test: a warning makes the robot ask, asking
+brings a takeover, and the takeover would count as the warning having been
+right. So only steps the caller marks as judged enter the record: those of
+episodes in which the predictor had no say. (It trains on every step.) It
+keeps two records of `window` judged steps each, one per decision it may
+take part in, earns a power from each separately, and loses it again if that
+record slips:
 
   warns(score)   over the steps where the fixed rule had not fired: those it
                  scored at least this high were trouble at least
@@ -71,24 +75,26 @@ class TroublePredictor:
         # Labelled steps, by label, for training.
         self._examples = {label: torch.zeros((capacity, dim), device=device) for label in (0, 1)}
         self._counts = {0: 0, 1: 0}
-        # The robot's steps whose outcome is not known yet: (features, score, steps since, fixed rule fired).
+        # The robot's steps whose outcome is not known yet: (features, score, steps since, fixed rule fired, judged).
         self._pending = collections.deque()
         # (score, label) of the latest labelled steps, by whether the fixed rule had fired.
         self._records = {fired: collections.deque(maxlen=window) for fired in (False, True)}
         self.warn_above, self.clear_below = math.inf, -math.inf
 
     @torch.no_grad()
-    def step(self, features: torch.Tensor, stuck: bool = False) -> float:
+    def step(self, features: torch.Tensor, stuck: bool = False, judged: bool = True) -> float:
         """Scores the state of a step the robot is about to take (higher:
         more likely trouble) and remembers it until its outcome is known.
-        stuck: the fixed rule has fired at this step. Steps that have gone
-        `horizon` steps without trouble become "fine"."""
+        stuck: the fixed rule has fired at this step. judged: the predictor
+        has no say in this episode, so the step's outcome is a fair test of
+        its score. Steps that have gone `horizon` steps without trouble
+        become "fine"."""
         for entry in self._pending:
             entry[2] += 1
         while self._pending and self._pending[0][2] >= self.horizon:
             self._label(self._pending.popleft(), 0)
         score = float(self._net(features[None])[0, 0])
-        self._pending.append([features, score, 0, stuck])
+        self._pending.append([features, score, 0, stuck, judged])
         return score
 
     def takeover(self):
@@ -138,11 +144,12 @@ class TroublePredictor:
             self._label(self._pending.popleft(), label)
 
     def _label(self, entry, label: int):
-        features, score, _, stuck = entry
+        features, score, _, stuck, judged = entry
         if self._counts[label] < len(self._examples[label]):
             self._examples[label][self._counts[label]] = features
             self._counts[label] += 1
-        self._records[stuck].append((score, label))
+        if judged:
+            self._records[stuck].append((score, label))
 
     def _record_arrays(self, stuck: bool):
         if not self._records[stuck]:

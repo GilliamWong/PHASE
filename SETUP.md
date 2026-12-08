@@ -176,15 +176,19 @@ thinking; the steps are recorded as their actions.
   the decision to ask with the stuck rule. A robot step is "trouble" if
   within `--ask_horizon` (40) steps a human takes over or the episode fails
   in the robot's hands, otherwise "fine". Each score is given before its
-  outcome is known, so its last 2,000 scored steps are an honest record,
-  and it earns two powers from it separately: it makes the robot ask early
-  once the steps it scored highest were trouble at least 60% of the time,
-  and it drops the stuck rule's request once the steps it scored lowest
-  were trouble at most 5% of the time (never once the robot has set no new
-  best for three times `--ask_stall` steps). Where it has no say the stuck
-  rule decides. Logged per episode: `training/early_warnings`,
-  `vetoed_requests`, `predictor_ranking` (0.5 is chance), `predictor_warns`,
-  `predictor_clears`; `asks.npy` in the run folder has one row per step
+  outcome is known. In every `--ask_silent_every`-th (4th) episode it has
+  no say, and only those episodes' steps enter its record: elsewhere its
+  own warning brings the takeover that would count as the warning having
+  been right. From the last 2,000 such steps it earns two powers
+  separately: it makes the robot ask early once the steps it scored highest
+  (among those where the stuck rule had not fired) were trouble at least
+  60% of the time and clearly more often than usual, and it drops the stuck
+  rule's request once the steps it scored lowest (among those where the
+  rule had fired) were trouble at most 5% of the time (never once the robot
+  has set no new best for three times `--ask_stall` steps). Where it has no
+  say the stuck rule decides. Logged per episode: `training/early_warnings`,
+  `vetoed_requests`, `predictor_silent`, `predictor_ranking` (0.5 is chance),
+  `predictor_warns`, `predictor_clears`; `asks.npy` in the run folder has one row per step
   (step, stuck rule fired, asked, predictor's score, human in control).
   For a simulated human use `--ask_response=agree`: they step in on their
   own judgement, or sooner when the robot asks and their own score has set

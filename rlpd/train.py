@@ -102,8 +102,13 @@ class TrainConfig:
     # has set no new best for three times ask_stall steps). Where it is not
     # confident the stuck rule decides. ask_horizon: how many steps ahead
     # counts as "near-term". Needs --phase (it reads PHASE's task features).
+    # ask_silent_every: in every Nth episode the predictor has no say (the
+    # stuck rule decides alone), and its record is kept from those episodes
+    # only: where it has a say, its warning brings the takeover that would
+    # then count as the warning having been right.
     ask_predictor: bool = False
     ask_horizon: int = 40
+    ask_silent_every: int = 4
     # Once the robot starts asking it keeps asking for at least this many
     # steps (or until a human takes over), so a request does not flicker with
     # the noise in its value estimate before a person can react.
@@ -357,6 +362,8 @@ def main():
     asks = config.ask_threshold > 0 or asks_when_stuck
     if config.ask_predictor and not (asks_when_stuck and phase_config.phase and config.ask_horizon >= 1):
         raise ValueError("--ask_predictor needs --ask_stall or --ask_drop, --phase, and --ask_horizon >= 1")
+    if config.ask_predictor and config.ask_silent_every < 1:
+        raise ValueError("--ask_silent_every must be at least 1 (1: the predictor never has a say)")
     if config.ask_penalty > 0 and not asks:
         raise ValueError("--ask_penalty needs a rule for asking (--ask_threshold, --ask_stall or --ask_drop)")
     live = human_config.gate == "live"  # a person at the keyboard, no corrector
@@ -704,6 +711,7 @@ def main():
         feature_dim = phase.features(torch.zeros((1, obs_dim), device=device)).shape[1]
         predictor = TroublePredictor(feature_dim, config.max_steps + 1, device, horizon=config.ask_horizon, seed=config.seed)
     episode_warned = episode_vetoed = 0  # requests the predictor raised early, and stuck-rule requests it dropped
+    silent = config.ask_silent_every == 1  # this episode the predictor has no say, and is judged
     # Per step, for comparing the rules afterwards: step, stuck rule fired, asked, predictor's score, human in control.
     ask_log = []
     human_had_control = False
@@ -835,11 +843,12 @@ def main():
                 want = stuck = own_progress.step(score)
                 if predictor is not None and not was_human:
                     state = torch.as_tensor(observation, dtype=torch.float32, device=device)[None]
-                    trouble_score = predictor.step(phase.features(state)[0], stuck)
-                    if predictor.warns(trouble_score):
+                    trouble_score = predictor.step(phase.features(state)[0], stuck, judged=silent)
+                    veto_allowed = stuck and own_progress.since_best < 3 * max(config.ask_stall, 1)
+                    if not silent and predictor.warns(trouble_score):
                         episode_warned += not stuck
                         want = True
-                    elif stuck and predictor.clears(trouble_score) and own_progress.since_best < 3 * max(config.ask_stall, 1):
+                    elif not silent and veto_allowed and predictor.clears(trouble_score):
                         episode_vetoed += 1
                         want = False
                 asked = want or asked
@@ -1023,6 +1032,7 @@ def main():
                         predictor.end_episode(failed=not terminated)
                         # Requests it raised before the stuck rule, stuck-rule requests it dropped, and its record.
                         episode_metrics.update(early_warnings=float(episode_warned), vetoed_requests=float(episode_vetoed),
+                                               predictor_silent=float(silent),
                                                **{f"predictor_{name}": value for name, value in predictor.stats().items()})
                 if len(corrector_steps) > 1:
                     for index, steps in enumerate(corrector_steps):
@@ -1040,6 +1050,7 @@ def main():
             ask_hold_left = 0
             episodes_ended += 1
             probing = config.ask_probe_every > 0 and episodes_ended % config.ask_probe_every == config.ask_probe_every - 1
+            silent = episodes_ended % config.ask_silent_every == config.ask_silent_every - 1
             log_scalars(writer, "training", episode_metrics, step)
             recent_successes.append(info["is_success"])
             progress_stats["train_success"] = f"{np.mean(recent_successes):.2f}"
