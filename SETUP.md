@@ -171,6 +171,20 @@ thinking; the steps are recorded as their actions.
   (human actions) and `training/robot_bc_share` (recalled actions' share).
   The full method of PHASE_Algorithmic_Contribution.md is `--bc_weighting=need
   --recall_weight=1 --ask_threshold=0.5 --give_up_penalty=5`.
+- `--ask_stall=N` / `--ask_drop=d` (0 is off): the robot asks for help when
+  it is stuck, judged by its own critic's value of the states it passes
+  through since the episode began or control came back to it: no new best
+  for N steps, or more than d below the best for `--ask_patience` steps.
+  This is the test the simulated supervisor applies to the expert's critic.
+  `--ask_penalty=c` takes c off the reward of the robot's step that led to
+  each request. How a simulated human responds is `--ask_response`: `gate`
+  (steps in while asked and only if their own judgement agrees), `obey`
+  (answers every request), `either` (when asked or on their own judgement);
+  `--value_refuse=v` makes them fail the episode instead of rescuing a
+  state the expert's critic scores below v (1.0 refuses 38% of rescues that
+  ended in a give-up and 2% of those that worked). `--ask_probe_every=N`:
+  the robot does not ask in every Nth episode. Logged per episode:
+  `training/requests`, `asked`, `asked_fraction`, `asked_unanswered`, `probe`.
 - `--ask_threshold=t` (0 is off; needs `--phase`): the robot asks for help
   while the recent reading of its local success rate (evidence halves every
   `--standing_half_life` episodes, 50) has been below t for `--ask_patience`

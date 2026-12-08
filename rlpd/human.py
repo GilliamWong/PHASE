@@ -156,6 +156,31 @@ def keyboard_action(action: np.ndarray, threshold: float) -> np.ndarray:
     return np.concatenate([keys, np.where(gripper >= 0, 1.0, -1.0)]).astype(action.dtype)
 
 
+class StallTest:
+    """Is whoever acts stuck, judging by a score of the states they pass
+    through? best is the highest score since reset(). Stuck: the score has
+    been more than `drop` below best for `patience` consecutive steps (ground
+    was lost; drop 0: off), or has set no new best for `stall` steps (0: off).
+    The supervisor applies it to a reference critic's score, a robot that
+    asks for help to its own critic's."""
+
+    def __init__(self, stall: int, drop: float, patience: int):
+        self._stall, self._drop, self._patience = stall, drop, patience
+        self.reset()
+
+    def reset(self, score: float = -math.inf):
+        """Starts afresh, judged against this score."""
+        self.best, self._since_best, self._below_steps = score, 0, 0
+
+    def step(self, score: float) -> bool:
+        if score > self.best:
+            self.best, self._since_best = score, 0
+        else:
+            self._since_best += 1
+        self._below_steps = self._below_steps + 1 if self._drop > 0 and score < self.best - self._drop else 0
+        return self._below_steps >= self._patience > 0 or self._since_best >= self._stall > 0
+
+
 def critic_value(agent: RLPDAgent) -> Callable[[np.ndarray], float]:
     """V(s) as the ensemble-mean Q of the agent's mean action."""
 
@@ -253,12 +278,10 @@ class SyntheticHuman:
         # the takeover in which they finish the task (finish_after_handbacks).
         self._handbacks = 0
         self._finishing = False
-        # For gate=value: the episode's best score so far and the steps since
-        # it was set, the consecutive steps well below it, the best at the
-        # current takeover, and whether a takeover is under way.
-        self._best = -math.inf
-        self._since_best = 0
-        self._below_steps = 0
+        # For gate=value: how the task is going by the reference critic's
+        # score, the best score at the current takeover, and whether a
+        # takeover is under way.
+        self._progress = StallTest(config.value_stall, config.value_drop, config.value_patience)
         self._best_at_takeover = -math.inf
         self._in_takeover = False
         self._asked = None  # see act()
@@ -272,7 +295,8 @@ class SyntheticHuman:
         self._outside_steps = 0
         self._handbacks = 0
         self._finishing = False
-        self._best, self._since_best, self._below_steps, self._in_takeover = -math.inf, 0, 0, False
+        self._progress.reset()
+        self._in_takeover = False
         self._idling = False
         if self._config.gate == "region" and len(self._correctors) > 1:
             # This episode's supervisor: their region decides when to step in.
@@ -383,17 +407,11 @@ class SyntheticHuman:
                 # The takeover ran out of steps without getting back: the
                 # robot goes on from here, judged against this score.
                 self._in_takeover = False
-                self._best, self._since_best, self._below_steps = value, 0, 0
+                self._progress.reset(value)
                 if config.value_give_up:
                     self._abandon()
                     return
-            if value > self._best:
-                self._best, self._since_best = value, 0
-            else:
-                self._since_best += 1
-            self._below_steps = self._below_steps + 1 if value < self._best - config.value_drop else 0
-            stuck = self._below_steps >= config.value_patience or 0 < config.value_stall <= self._since_best
-            if self._starts(stuck):
+            if self._starts(self._progress.step(value)):
                 if value < config.value_refuse:
                     self._abandon()  # hopeless: not worth a rescue
                     return
@@ -401,7 +419,7 @@ class SyntheticHuman:
                     self.active_corrector = int(self._rng.integers(len(self._correctors)))
                 self._begin_takeover()
                 self._in_takeover = True
-                self._best_at_takeover = self._best
+                self._best_at_takeover = self._progress.best
                 self._takeover_steps_left = config.max_takeover_steps
             return
         if self._idling:
@@ -411,7 +429,7 @@ class SyntheticHuman:
             self._takeover_steps_left = config.value_idle_steps
             self._idling = config.value_idle_steps > 0
             self._in_takeover = False
-            self._best, self._since_best, self._below_steps = value, 0, 0
+            self._progress.reset(value)
 
     def _takeover_prob(self) -> float:
         config = self._config

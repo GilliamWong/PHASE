@@ -30,7 +30,7 @@ from torch.utils.tensorboard import SummaryWriter
 from rlpd.agent import AgentConfig, RLPDAgent, capture_cuda_graph
 from rlpd.data import Batch, TransitionBuffer, discounted_returns, load_demo_buffer, sample_mixed
 from rlpd.env import DEFAULT_HORIZON, RobomimicEnv, download_dataset, read_env_args, seed_env
-from rlpd.human import HumanConfig, SyntheticHuman, critic_q, critic_value
+from rlpd.human import HumanConfig, StallTest, SyntheticHuman, critic_q, critic_value
 from rlpd.live import LiveHuman, TkScreen
 from rlpd.operator import load_corrector
 from rlpd.phase import Phase, PhaseConfig
@@ -75,6 +75,20 @@ class TrainConfig:
     # live one sees the request.
     ask_threshold: float = 0.0
     ask_patience: int = 3
+    # The robot asks when it is stuck, judged as the simulated supervisor
+    # judges (human.StallTest) but by its own critic's value of the states it
+    # passes through since the episode began or control came back to it: no
+    # new best for ask_stall steps (0: off), or more than ask_drop below the
+    # best for ask_patience steps (0: off). It keeps asking until it sets a
+    # new best. Unlike ask_threshold this lets it carry on alone through what
+    # it can do and ask where it stops making progress. Both rules may be on.
+    ask_stall: int = 0
+    ask_drop: float = 0.0
+    # Each request for help costs the robot this much: it is taken off the
+    # reward of its own step that led to the request (the step before it
+    # began to ask), so it learns to avoid needing help. 0: off. This is
+    # RLIF's signal, with the task reward kept and the robot choosing when.
+    ask_penalty: float = 0.0
     # With ask_threshold: in every ask_probe_every-th episode the robot does
     # not ask at all, so it keeps getting unaided attempts that can raise its
     # record even with a human who answers every request (who would otherwise
@@ -313,6 +327,12 @@ def main():
         raise ValueError("--ask_threshold needs --phase (the robot's record of where it succeeds on its own)")
     if config.ask_patience < 1 or config.ask_probe_every < 0:
         raise ValueError("--ask_patience must be at least 1 and --ask_probe_every at least 0")
+    if config.ask_stall < 0 or config.ask_drop < 0 or config.ask_penalty < 0:
+        raise ValueError("--ask_stall, --ask_drop and --ask_penalty must not be negative")
+    asks_when_stuck = config.ask_stall > 0 or config.ask_drop > 0
+    asks = config.ask_threshold > 0 or asks_when_stuck
+    if config.ask_penalty > 0 and not asks:
+        raise ValueError("--ask_penalty needs a rule for asking (--ask_threshold, --ask_stall or --ask_drop)")
     live = human_config.gate == "live"  # a person at the keyboard, no corrector
     if live:
         # A person's steps cannot be redone: a live run always saves them.
@@ -633,7 +653,10 @@ def main():
     recorded_support_rows = None
     buffer_rows_saved = 0
     episode_intervention_steps = total_intervention_steps = 0
-    low_steps = episode_asked_steps = episodes_ended = 0  # for --ask_threshold
+    low_steps = episode_asked_steps = episode_requests = episodes_ended = 0  # for the robot's requests for help
+    own_progress = StallTest(config.ask_stall, config.ask_drop, config.ask_patience)
+    own_value = critic_value(agent) if asks_when_stuck else None
+    was_asking, was_human, last_robot_row = False, True, None  # was_human: the stall test starts afresh
     probing = config.ask_probe_every == 1  # this episode the robot does not ask
     takeover_weight = 0.0  # how much of a failure the current episode's last takeover has been counted as
     # Human steps so far by each corrector, logged when there are several.
@@ -744,14 +767,30 @@ def main():
             break
         last_step = step
         asked = None
-        if config.ask_threshold > 0:
-            state = torch.as_tensor(observation, dtype=torch.float32, device=device)[None]
-            low = float(phase.standing(state, recent=True)[0]) < config.ask_threshold
-            low_steps = low_steps + 1 if low else 0
-            asked = low_steps >= config.ask_patience and not probing
+        if asks:
+            asked = False
+            if config.ask_threshold > 0:
+                state = torch.as_tensor(observation, dtype=torch.float32, device=device)[None]
+                low = float(phase.standing(state, recent=True)[0]) < config.ask_threshold
+                low_steps = low_steps + 1 if low else 0
+                asked = low_steps >= config.ask_patience
+            if asks_when_stuck:
+                score = own_value(observation)
+                if was_human:
+                    own_progress.reset(score)  # a new episode, or control has just come back
+                asked = own_progress.step(score) or asked
+            asked = asked and not probing
             episode_asked_steps += asked
+            if asked and not was_asking:
+                episode_requests += 1
+                if config.ask_penalty > 0 and last_robot_row is not None:
+                    online.add_reward(last_robot_row, -config.ask_penalty)
+                    if track_returns:
+                        episode_rewards[-1] -= config.ask_penalty
+            was_asking = asked
         human_action = human.act(observation, asked=asked) if human is not None else None
         intervened = human_action is not None
+        was_human = intervened
         if intervened:
             action = human_action
             if oracle:
@@ -795,6 +834,7 @@ def main():
         # Only true terminations stop bootstrapping; time-limit truncations do not.
         transition = (observation, action, reward, 0.0 if terminated else 1.0, next_observation)
         row = online.add(*transition, intervention=intervened)
+        last_robot_row = None if intervened else row  # the step a request at the next state would be blamed on
         if track_returns:
             episode_rows.append(row)
             episode_rewards.append(reward)
@@ -874,12 +914,13 @@ def main():
                     intervention_fraction=episode_intervention_steps / episode["l"],
                     total_intervention_steps=total_intervention_steps,
                 )
-                if config.ask_threshold > 0:
+                if asks:
                     # Asked for help at all; share of the episode's steps spent asking; and
                     # asked without getting any (the human let it carry on, or it never needed it).
                     episode_metrics.update(
                         probe=float(probing),  # an episode in which it did not ask (its unaided success rate)
                         asked=float(episode_asked_steps > 0),
+                        requests=float(episode_requests),
                         asked_fraction=episode_asked_steps / episode["l"],
                         asked_unanswered=float(episode_asked_steps > 0 and episode_intervention_steps == 0),
                     )
@@ -892,7 +933,8 @@ def main():
                     for dim, fraction in enumerate(clamped):
                         episode_metrics[f"intervention_clamped_fraction_dim{dim}"] = fraction
             episode_intervention_steps = 0
-            low_steps = episode_asked_steps = 0
+            low_steps = episode_asked_steps = episode_requests = 0
+            was_asking, was_human, last_robot_row = False, True, None
             episodes_ended += 1
             probing = config.ask_probe_every > 0 and episodes_ended % config.ask_probe_every == config.ask_probe_every - 1
             log_scalars(writer, "training", episode_metrics, step)

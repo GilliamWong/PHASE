@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from rlpd.human import HumanConfig, SyntheticHuman, keyboard_action
+from rlpd.human import HumanConfig, StallTest, SyntheticHuman, keyboard_action
 
 HUMAN_ACTION = np.array([0.5])
 
@@ -339,6 +339,19 @@ def test_supervisor_of_a_robot_that_asks_steps_in_only_while_asked_and_only_if_n
     assert controls([False] * 8) == [False] * 8
     assert controls([True] * 8) == [False] * 5 + [True] * 3  # asking early is declined until it is stuck
     assert controls([False] * 6 + [True, False]) == [False] * 6 + [True, True]
+
+
+def test_stall_test_fires_on_no_new_best_or_on_lost_ground_and_starts_afresh_on_reset():
+    # Catches a test that fires while the score still climbs, that never
+    # fires on a plateau, that counts a brief dip as lost ground, whose
+    # switched-off halves still fire, or that remembers the old best after
+    # reset (a robot just handed back control would ask again at once).
+    stall_only = StallTest(stall=3, drop=0.0, patience=3)
+    assert [stall_only.step(v) for v in [1, 2, 3, 3, 3, 3, 0, 4]] == [False] * 5 + [True, True, False]
+    drop_only = StallTest(stall=0, drop=1.0, patience=2)
+    assert [drop_only.step(v) for v in [5, 3, 5, 3, 3, 3, 4.5]] == [False, False, False, False, True, True, False]
+    stall_only.reset(2.0)
+    assert [stall_only.step(v) for v in [2, 2, 2]] == [False, False, True]
 
 
 def test_supervisor_can_answer_every_request_or_add_requests_to_their_own_judgement():

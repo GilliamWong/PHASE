@@ -104,6 +104,10 @@ class TransitionBuffer:
         self._size.fill_(len(self))
         return index
 
+    def add_reward(self, index: int, amount: float):
+        """Adds amount to the stored reward of the row at index (from add)."""
+        self.rows[index, self.obs_dim + self.action_dim] += amount
+
     def set_bc(self, indices):
         """Marks the rows at these indices (from add) for BC, e.g. once
         PHASE has labeled the intervention they belong to."""
