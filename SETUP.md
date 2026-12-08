@@ -205,6 +205,11 @@ thinking; the steps are recorded as their actions.
   human action, the robot's own actions from unaided successes are cloned
   where it has recently failed nearby. `--intervention_ratio=r`: that
   fraction of every batch comes from the steps around interventions.
+- `--ask_repeat_boost=B` (0, off; needs asking and `--phase`): when a request
+  starts, the earlier takeover that began nearest to that state, if within
+  `--ask_repeat_radius` (6) widths of the robot's record, has its actions'
+  cloning weight raised by B, to at most 4. Logged per episode as
+  `training/boosted_takeovers`. Tried live only; not validated in simulation.
 - `--ask_stall=N` / `--ask_drop=d` (0 is off): the robot asks for help when
   it is stuck, judged by its own critic's value of the states it passes
   through since the episode began or control came back to it: no new best

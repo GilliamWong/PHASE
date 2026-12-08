@@ -122,6 +122,16 @@ class TrainConfig:
     # steps (or until a human takes over), so a request does not flicker with
     # the noise in its value estimate before a person can react.
     ask_hold: int = 20
+    # With asking and --phase: when the robot starts a request, the earlier
+    # takeover that began nearest to this state, if within ask_repeat_radius
+    # (in widths of the robot's own record, Phase.standing_width, in PHASE's
+    # task features), showed it what to do here and it is stuck again, so
+    # that takeover's actions are cloned harder: their cloning weight rises by
+    # ask_repeat_boost, to at most ASK_REPEAT_CAP. 0 is off. The radius is
+    # the median distance from a request to the takeover that answered it in
+    # a live Can session (6.4 widths; 2 widths never matched there).
+    ask_repeat_boost: float = 0.0
+    ask_repeat_radius: float = 6.0
     # Each request for help costs the robot this much: it is taken off the
     # reward of its own step that led to the request (the step before it
     # began to ask), so it learns to avoid needing help. 0: off. This is
@@ -199,6 +209,9 @@ def parse_config() -> typing.Tuple[TrainConfig, AgentConfig, HumanConfig, PhaseC
 def log_scalars(writer: SummaryWriter, prefix: str, metrics: Mapping, step: int):
     for name, value in metrics.items():
         writer.add_scalar(f"{prefix}/{name}", float(value), step)
+
+
+ASK_REPEAT_CAP = 4.0  # the highest cloning weight --ask_repeat_boost gives a human action
 
 
 def make_env(
@@ -373,6 +386,10 @@ def main():
         raise ValueError("--ask_predictor needs --ask_stall or --ask_drop, --phase, and --ask_horizon >= 1")
     if config.ask_predictor and config.ask_silent_every < 1:
         raise ValueError("--ask_silent_every must be at least 1 (1: the predictor never has a say)")
+    if config.ask_repeat_boost < 0 or config.ask_repeat_radius <= 0:
+        raise ValueError("--ask_repeat_boost must be >= 0 and --ask_repeat_radius > 0")
+    if config.ask_repeat_boost > 0 and not (asks and phase_config.phase):
+        raise ValueError("--ask_repeat_boost needs asking (--ask_stall, --ask_drop or --ask_threshold) and --phase")
     if config.ask_penalty > 0 and not asks:
         raise ValueError("--ask_penalty needs a rule for asking (--ask_threshold, --ask_stall or --ask_drop)")
     live = human_config.gate == "live"  # a person at the keyboard, no corrector
@@ -741,6 +758,9 @@ def main():
     # s_0..s_K and buffer rows are kept until it ends.
     tracks_interventions = phase_config.phase or track_takeovers
     intervention_states, intervention_rows = [], []
+    # With ask_repeat_boost: each finished takeover's first state (PHASE's features) and its rows.
+    takeover_starts, takeover_rows = [], []
+    episode_boosted = 0  # this episode's requests that raised an earlier takeover's cloning weight
     # With an oracle control: for each of its human actions, whether the
     # oracle lets BC use it (decided when the action is taken).
     intervention_cloneable = []
@@ -757,6 +777,10 @@ def main():
             online.set_takeover(intervention_rows, intervention_states[0], intervention_states[-1])
         if phase is not None:
             label_intervention(step, succeeded)
+        if config.ask_repeat_boost > 0:
+            first = torch.as_tensor(intervention_states[0], dtype=torch.float32, device=device)[None]
+            takeover_starts.append(phase.features(first)[0])
+            takeover_rows.append(list(intervention_rows))
         intervention_states.clear()
         intervention_rows.clear()
 
@@ -868,6 +892,13 @@ def main():
             episode_asked_steps += asked
             if asked and not was_asking:
                 episode_requests += 1
+                if config.ask_repeat_boost > 0 and takeover_starts:
+                    here = phase.features(torch.as_tensor(observation, dtype=torch.float32, device=device)[None])
+                    distances = torch.cdist(here, torch.stack(takeover_starts))[0] / phase.standing_width
+                    nearest = int(distances.argmin())
+                    if distances[nearest] <= config.ask_repeat_radius:
+                        online.raise_bc(takeover_rows[nearest], config.ask_repeat_boost, ASK_REPEAT_CAP)
+                        episode_boosted += 1
                 if config.ask_penalty > 0 and last_robot_row is not None:
                     online.add_reward(last_robot_row, -config.ask_penalty)
                     if track_returns:
@@ -1040,6 +1071,8 @@ def main():
                         requests=float(episode_requests),
                         takeovers=float(episode_takeovers),
                         uninvited_takeovers=float(episode_uninvited),
+                        # With --ask_repeat_boost: this episode's requests that raised an earlier takeover's weight.
+                        boosted_takeovers=float(episode_boosted),
                         asked_fraction=episode_asked_steps / episode["l"],
                         asked_unanswered=float(episode_asked_steps > 0 and episode_intervention_steps == 0),
                     )
@@ -1060,7 +1093,7 @@ def main():
             episode_intervention_steps = 0
             low_steps = episode_asked_steps = episode_requests = 0
             was_asking, was_human, last_robot_row, blame_row = False, True, None, None
-            episode_takeovers = episode_uninvited = episode_warned = episode_vetoed = 0
+            episode_takeovers = episode_uninvited = episode_warned = episode_vetoed = episode_boosted = 0
             human_had_control = False
             ask_hold_left = 0
             episodes_ended += 1

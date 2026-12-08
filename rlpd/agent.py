@@ -1320,13 +1320,14 @@ class RLPDAgent(nn.Module):
         if self.config.bc_weighting in ("need", "recall"):
             human = bc_batch.interventions
             with torch.no_grad():
-                weights = human
+                # A human action weighs 1, or its raised cloning weight (bc above 1).
+                weights = human * bc_batch.bc.clamp(min=1.0)
                 if self.config.bc_weighting == "need":
                     weights = human * (1.0 - self.standings(bc_batch.observations)[1])
                     if self.config.bc_normalize_weights:
                         weights = weights * human.sum().clamp(min=1) / weights.sum().clamp(min=1e-6)
                 if self.config.recall_weight > 0:
-                    own_successes = bc_batch.bc * (1.0 - human)
+                    own_successes = (bc_batch.bc > 0).float() * (1.0 - human)
                     troubled = 1.0 - torch.exp(-self.recent_failures(bc_batch.observations))
                     weights = weights + self.config.recall_weight * own_successes * troubled
             return weights
@@ -1382,7 +1383,7 @@ class RLPDAgent(nn.Module):
         if "bc" in terms:
             info["bc_loss"] = terms["bc"].detach() / self.config.bc_weight  # unweighted
             if self.config.bc_weighting == "label":
-                info["batch_bc_fraction"] = bc_batch.bc.mean()
+                info["batch_bc_fraction"] = (bc_batch.bc > 0).float().mean()
             elif self.config.bc_weighting == "progress":
                 robot_rows, weights = self._progress_rows(bc_batch), self.bc_weights(bc_batch)
                 info["batch_bc_fraction"] = weights.mean()

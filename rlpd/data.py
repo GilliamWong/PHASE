@@ -20,7 +20,9 @@ class Batch(NamedTuple):
     interventions: torch.Tensor
     next_observations: torch.Tensor
     # 1 where the BC term clones the action, else 0: every intervention for
-    # Q-OIL's D_int, PHASE's recovery actions in the main buffer.
+    # Q-OIL's D_int, PHASE's recovery actions in the main buffer. Above 1
+    # where the action is cloned harder (TransitionBuffer.raise_bc): the
+    # value is the row's cloning weight.
     bc: torch.Tensor
     # The discounted return actually collected from this row to the end of
     # its episode, for self-imitation (--sil); NaN where unknown (the
@@ -117,6 +119,14 @@ class TransitionBuffer:
         """Marks the rows at these indices (from add) for BC, e.g. once
         PHASE has labeled the intervention they belong to."""
         self.rows[torch.as_tensor(indices, dtype=torch.long), self._bc_column] = 1.0
+
+    def raise_bc(self, indices, amount: float, cap: float):
+        """Raises the cloning weight (the bc column) of the cloned rows among
+        these indices (from add) by amount, to at most cap. Rows not marked
+        for cloning stay unmarked."""
+        indices = torch.as_tensor(indices, dtype=torch.long, device=self.rows.device)
+        weights = self.rows[indices, self._bc_column]
+        self.rows[indices, self._bc_column] = torch.where(weights > 0, (weights + amount).clamp(max=cap), weights)
 
     def set_returns(self, indices, returns):
         """Records the discounted returns collected from these rows (from

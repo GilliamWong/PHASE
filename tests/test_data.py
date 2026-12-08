@@ -243,3 +243,18 @@ def test_a_stored_step_can_be_made_a_termination_afterwards_without_touching_any
     assert batch.masks.tolist() == [1.0, 0.0, 3.0] and batch.rewards.tolist() == [1.0, 2.0, 3.0]
     changed = (buffer.rows != before).nonzero().tolist()
     assert len(changed) == 1 and changed[0][0] == 1
+
+
+def test_raising_cloning_weight_touches_only_cloned_rows_and_respects_the_cap():
+    # Catches a robot row becoming cloned because a takeover near it was
+    # boosted, a weight raised past the cap, or other rows or columns changed.
+    buffer = TransitionBuffer(2, 1, 4, torch.device("cpu"))
+    for cloned in (True, False, True, True):
+        buffer.add(np.zeros(2), np.zeros(1), 0.0, 1.0, np.zeros(2), intervention=cloned, bc=cloned)
+    before = buffer.rows.clone()
+    buffer.raise_bc([0, 1], 1.0, cap=4.0)
+    buffer.raise_bc([0], 5.0, cap=4.0)
+    batch = buffer.split(buffer.rows)
+    assert batch.bc.tolist() == [4.0, 0.0, 1.0, 1.0]
+    changed = (buffer.rows != before).nonzero().tolist()
+    assert changed == [[0, buffer.rows.shape[1] - 1]]
