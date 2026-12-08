@@ -42,7 +42,13 @@ class TrainConfig:
     # Robomimic task/quality, e.g. lift/ph or can/mh. Downloaded on first use;
     # the env is built from the dataset's recorded env config.
     dataset: str = "lift/ph"
-    offline_ratio: float = 0.5  # fraction of each batch from the demos; 0 is purely online
+    # Fraction of each batch from the demos; 0 is purely online. With --phase
+    # and 0 the demos are still loaded, for PHASE's feature scales and D_good
+    # only. --offline_ratio=0 --intervention_ratio=0.5 --intervention_lead=0
+    # fills half of every batch with the session's own human steps instead of
+    # demos (as HIL-SERL does with its intervention buffer), for a task the
+    # demos do not match, such as Can without rotation.
+    offline_ratio: float = 0.5
     # Fraction of each batch drawn from the steps around interventions (every
     # human step and the robot's last intervention_lead steps before each
     # takeover), taken out of the online share, so that each intervention is
@@ -427,10 +433,10 @@ def main():
                              f"{len(human_config.corrector)} correctors")
         if phase_config.oracle_advantage and not human_config.progress_reference:
             raise ValueError("--oracle_advantage needs --progress_reference (the critic that judges the actions)")
-    if phase_config.phase and (config.offline_ratio == 0 or config.demos_as_interventions):
+    if phase_config.phase and config.demos_as_interventions:
         # PHASE's feature scales, epsilon and D_good start from the demos,
-        # which it uses as RLPD does: in the batches, not cloned.
-        raise ValueError("--phase needs --offline_ratio > 0 and --no-demos_as_interventions")
+        # which are never cloned.
+        raise ValueError("--phase needs --no-demos_as_interventions")
     torch.manual_seed(config.seed)
     torch.set_float32_matmul_precision("high" if config.tf32 else "highest")
     device = torch.device(config.device)
@@ -562,7 +568,7 @@ def main():
         raise ValueError("--intervention_ratio needs --phase (it tracks takeovers)")
     # The online rows around interventions, for --intervention_ratio.
     focus = RowIndex(config.max_steps + 1, device) if focus_per_minibatch > 0 else None
-    use_demos = demos_per_minibatch > 0 or config.pretrain_steps > 0
+    use_demos = demos_per_minibatch > 0 or config.pretrain_steps > 0 or phase_config.phase
     if config.demos_as_interventions and not use_demos:
         raise ValueError("--demos_as_interventions needs demos in the batches (--offline_ratio > 0)")
     demos = None

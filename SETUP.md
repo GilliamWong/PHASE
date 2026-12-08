@@ -205,6 +205,12 @@ thinking; the steps are recorded as their actions.
   human action, the robot's own actions from unaided successes are cloned
   where it has recently failed nearby. `--intervention_ratio=r`: that
   fraction of every batch comes from the steps around interventions.
+- `--bc_per_cloned_row`: the cloning term is averaged over the cloned rows, so
+  its strength stays at `--bc_weight` instead of fading as robot steps
+  accumulate (with `--phase` it otherwise scales with the human share of the batch).
+- `--offline_ratio=0 --intervention_ratio=0.5 --intervention_lead=0` (with
+  `--phase`): no demos in the batches; half of every batch is the session's own
+  human steps. For tasks the demos do not match (Can with `--no-rotation`).
 - `--ask_repeat_boost=B` (0, off; needs asking and `--phase`): when a request
   starts, the earlier takeover that began nearest to that state, if within
   `--ask_repeat_radius` (6) widths of the robot's record, has its actions'

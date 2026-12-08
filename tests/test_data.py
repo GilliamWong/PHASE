@@ -258,3 +258,27 @@ def test_raising_cloning_weight_touches_only_cloned_rows_and_respects_the_cap():
     assert batch.bc.tolist() == [4.0, 0.0, 1.0, 1.0]
     changed = (buffer.rows != before).nonzero().tolist()
     assert changed == [[0, buffer.rows.shape[1] - 1]]
+
+
+def test_mixed_batches_without_demos_draw_the_focus_share_from_the_listed_rows_only():
+    # The live Can setting: no demo rows in the batch, half of it from the
+    # session's human steps. Catches demo rows leaking in, or the focus share
+    # drawing unlisted (robot) rows.
+    device = torch.device("cpu")
+    demos = TransitionBuffer(2, 1, 8, device)
+    online = TransitionBuffer(2, 1, 40, device)
+    for _ in range(8):
+        demos.add(np.full(2, -1.0), np.zeros(1), 0.0, 1.0, np.full(2, -1.0))
+    human_rows = RowIndex(40, device)
+    for step in range(40):
+        human = step % 4 == 0
+        row = online.add(np.full(2, float(step)), np.zeros(1), 0.0, 1.0, np.full(2, float(step)), intervention=human, bc=human)
+        if human:
+            human_rows.add([row])
+
+    batch = sample_mixed(demos, online, 0, 6, 5, human_rows, 6)
+
+    assert batch.observations.shape == (5, 12, 2)
+    assert (batch.observations >= 0).all()  # no demo row
+    assert (batch.interventions[:, 6:] == 1).all()  # the focus share is human steps
+    assert (batch.interventions[:, :6] == 0).any()  # the rest is drawn from everything
