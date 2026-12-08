@@ -64,11 +64,13 @@ class PhaseConfig:
     # states near a state, the share from which it went on to succeed without
     # further help. Successes: its states after the last takeover of an
     # episode that succeeded, and that episode's final state. Failures: its
-    # states after the last takeover of an episode that failed, and its states
-    # before a takeover that the human ended by giving the episode up (the
-    # robot is the only thing that moves the object, so it caused that state).
-    # Its states before any other takeover are neither: nobody saw what it
-    # would have done.
+    # states after the last takeover of an episode that failed. Its states
+    # before a takeover count as standing_takeover_weight of a failure each:
+    # the human judged it needed help, but nobody saw what it would have done
+    # (the simulated supervisors step into about half the episodes that would
+    # have succeeded alone, hence 0.5). If the human then gives the episode
+    # up, they count as full failures (the robot is the only thing that moves
+    # the object, so it caused that state).
     # "Near" is a kernel one cross-demo spacing wide. standing_prior is the
     # weight of one imagined failure everywhere, so a state far from the whole
     # record reads 0. The recent reading weighs evidence by its age, halving
@@ -76,6 +78,7 @@ class PhaseConfig:
     # reading where recent evidence is thin.
     standing_prior: float = 1.0
     standing_half_life: float = 50.0
+    standing_takeover_weight: float = 0.5
     # Which human actions are cloned and which states become shaping centers:
     # "first_return" (the write-up): clone up to the first state near D_good,
     #   shape from there to the handback, even where the human drifts away
@@ -205,13 +208,14 @@ class FeatureSet:
         self.points = torch.full((capacity, dim), _FAR, device=device)
         self._squared_norms = (self.points**2).sum(dim=-1)
         self.stamps = torch.zeros(capacity, device=device)  # when each point was added, on the caller's clock
+        self.weights = torch.ones(capacity, device=device)  # how much each point counts in masses()
         self._size = 0
         self.active = min(capacity, _MIN_ACTIVE_ROWS)
 
     def __len__(self) -> int:
         return self._size
 
-    def add(self, points: torch.Tensor, stamp: float = 0.0):
+    def add(self, points: torch.Tensor, stamp: float = 0.0, weight: float = 1.0):
         end = self._size + len(points)
         if end > len(self.points):
             # Dropping points would silently change the labels or the potential.
@@ -219,6 +223,7 @@ class FeatureSet:
         self.points[self._size : end] = points
         self._squared_norms[self._size : end] = (points**2).sum(dim=-1)
         self.stamps[self._size : end] = stamp
+        self.weights[self._size : end] = weight
         self._size = end
         while self.active < end:
             self.active = min(len(self.points), 2 * self.active)
@@ -230,14 +235,15 @@ class FeatureSet:
 
     def masses(self, queries: torch.Tensor, width: float, now: torch.Tensor,
                half_life: float) -> Tuple[torch.Tensor, torch.Tensor]:
-        """For each query, the sum over the points of exp(-d^2 / (2 width^2)),
-        d being its distance to the point: about how many points lie within
-        `width` of it. And the same sum with each point counting half as much
+        """For each query, the sum over the points of their weight times
+        exp(-d^2 / (2 width^2)), d being its distance to the point: about how
+        many points lie within `width` of it. And the same sum with each point counting half as much
         for every half_life since it was added (now: a 0-dim tensor on the
         points' clock). Both 0 when the set is empty. Graph-safe."""
         kernel = torch.exp(-0.5 * self._squared_distances(queries) / width**2)
+        weights = self.weights[: self.active]
         fade = torch.pow(0.5, (now - self.stamps[: self.active]) / half_life)
-        return kernel.sum(dim=-1), kernel @ fade
+        return kernel @ weights, kernel @ (weights * fade)
 
     def _squared_distances(self, queries: torch.Tensor) -> torch.Tensor:
         """Squared distance from each query to each of the first `active` rows."""
@@ -342,7 +348,7 @@ class Phase:
         # The robot's own record for standing(): states from which it went on
         # to succeed (and each success's final state), and from which it did not.
         self.own_good = FeatureSet(2 * capacity, dim, device)
-        self.own_bad = FeatureSet(capacity, dim, device)
+        self.own_bad = FeatureSet(2 * capacity, dim, device)  # a state can be added at a takeover and again at a give-up
         # The record's clock: episodes ended so far (on the device, so a
         # recorded update reads its current value).
         self.episode = torch.zeros((), device=device)
@@ -401,12 +407,12 @@ class Phase:
         it, to the record standing() reads (not to D_good)."""
         self.own_good.add(self.features(self._to_device(observation[None])), float(self.episode))
 
-    def add_failed(self, observations: np.ndarray):
-        """Adds robot-controlled states from which it did not succeed unaided:
-        those after the last takeover of a failed episode, or before a
-        takeover that ended with the human giving the episode up."""
+    def add_failed(self, observations: np.ndarray, weight: float = 1.0):
+        """Adds robot-controlled states from which it did not succeed unaided,
+        each counting as `weight` of a failure: those after the last takeover
+        of a failed episode, and those before a takeover (see PhaseConfig)."""
         if len(observations):
-            self.own_bad.add(self.features(self._to_device(observations)), float(self.episode))
+            self.own_bad.add(self.features(self._to_device(observations)), float(self.episode), weight)
 
     def standings(self, observations: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
         """The robot's local success rate at each state, in [0, 1), read two

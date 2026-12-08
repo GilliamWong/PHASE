@@ -806,6 +806,9 @@ def main():
                 intervention_rows.append(row)
                 if robot_states:
                     led_to_takeover = robot_states[:]
+                    if phase is not None:
+                        # The human judged the robot needed help from here.
+                        phase.add_failed(np.array(led_to_takeover), phase_config.standing_takeover_weight)
                 robot_states.clear()
                 robot_rows.clear()
             else:
@@ -836,10 +839,12 @@ def main():
                         if agent_config.recall_weight > 0:
                             # Its own way of succeeding from here, to recall if it gets worse.
                             online.set_bc(robot_rows)
-                    else:
-                        # A takeover the human gave up on: the robot is blamed for where it led.
-                        blamed = robot_states or (led_to_takeover if info["gave_up"] else [])
-                        phase.add_failed(np.array(blamed).reshape(-1, obs_dim))
+                    elif robot_states:
+                        phase.add_failed(np.array(robot_states))
+                    elif info["gave_up"]:
+                        # A takeover the human gave up on: the robot is blamed in full for where it led.
+                        phase.add_failed(np.array(led_to_takeover).reshape(-1, obs_dim),
+                                         1.0 - phase_config.standing_takeover_weight)
                     phase.end_episode(succeeded=terminated)
                 robot_states.clear()
                 robot_rows.clear()
@@ -934,6 +939,7 @@ def replay_phase(phase: Phase, batch: Batch, horizon: int):
             intervention_states.append(next_observations[t])
             if robot_states:
                 led_to_takeover = robot_states[:]
+                phase.add_failed(np.stack(led_to_takeover), phase.config.standing_takeover_weight)
             robot_states.clear()
         else:
             if intervention_states:
@@ -951,9 +957,11 @@ def replay_phase(phase: Phase, batch: Batch, horizon: int):
                 phase.add_good(np.array(robot_states).reshape(-1, observations.shape[1]))
                 phase.add_succeeded(next_observations[t])
             elif t + 1 < len(observations):  # the last rows may be an episode cut off, not failed
-                gave_up = t + 1 - episode_start < horizon
-                blamed = robot_states or (led_to_takeover if gave_up else [])
-                phase.add_failed(np.array(blamed).reshape(-1, observations.shape[1]))
+                if robot_states:
+                    phase.add_failed(np.stack(robot_states))
+                elif t + 1 - episode_start < horizon:  # given up during a takeover
+                    phase.add_failed(np.array(led_to_takeover).reshape(-1, observations.shape[1]),
+                                     1.0 - phase.config.standing_takeover_weight)
             phase.end_episode(succeeded=bool(terminated))
             robot_states, led_to_takeover, episode_start = [], [], t + 1
 

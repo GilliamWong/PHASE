@@ -362,6 +362,20 @@ def test_standing_is_the_robots_own_local_success_rate():
     assert len(phase.good) == good_before + 3
 
 
+def test_states_before_a_takeover_count_as_part_of_a_failure_until_the_human_gives_up():
+    # Catches a takeover counted as a full failure (stepping in whenever the
+    # reading is low would keep it low), not counted at all (a spot where the
+    # human always rescues would read as if the robot never failed there), or
+    # a give-up not topping it up to a full failure.
+    phase = _phase()
+    at = lambda *xs: _lift_observations(list(xs))
+    phase.add_good(at(0.5, 3.0))
+    phase.add_failed(at(0.5, 3.0), weight=0.5)  # the human stepped in after both
+    phase.add_failed(at(3.0), weight=0.5)  # and gave the second episode up
+    standing = phase.standing(torch.as_tensor(at(0.5, 3.0)))
+    np.testing.assert_allclose(standing.numpy(), [1 / 2.5, 1 / 3], atol=1e-4)
+
+
 def test_recent_standing_fades_old_evidence_and_falls_back_on_the_past():
     # Catches the recent reading ignoring age (a robot that has since learned
     # a spot would keep reading low there), reading 0 where there is no
