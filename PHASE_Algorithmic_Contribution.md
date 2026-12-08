@@ -160,6 +160,7 @@ action with weight 1.
 | Releaser (value trigger) | 0.78 / 0.94 | 0.79 / 0.96 | 0.70 / 0.93 | 0.34 / 0.72 |
 | Releaser who pauses on 30% of steps | 0.74 / 0.91 | 0.73 / 0.93 | n/a | n/a |
 | Finisher who pauses on 30% of steps | 0.75 / 0.93 | 0.73 / 0.91 | n/a | n/a |
+| Releaser who idles 20 steps before each hand-back | 0.68 / 0.89 | 0.66 / 0.89 | 0.64 / 0.87 | n/a |
 
 - Version 1's shaping added nothing on top of its labels (0.01-0.03 lower over the whole run in the
   first three settings).
@@ -234,7 +235,7 @@ All with the simulated releaser and finisher on Can, 4 seeds, 200,000 steps unle
 | Stage 1: clone everything + asking, threshold 0.5 and 0.8. These runs use an earlier record in which a takeover was no evidence at all | Does asking cut human steps at the same success? | pending (due about 17:45) |
 | Asking + penalty when the human fails an episode (2 seeds) | What does the penalty add? | pending (due about 17:45) |
 | Pausing finisher: clone everything, outcome rule | Does selection beat clone-everything with noisy hands? | No. Clone everything 0.75 / 0.93, outcome rule 0.73 / 0.91 (4 seeds each). Pauses cost both about 0.07 against the clean finisher, and steps per success at the end rise from 71 to 93. |
-| Idling releaser (20 idle steps before each hand-back): clone everything, recovery only, outcome rule | Does recovery-only win when the data holds what it was built to drop? | pending (due about 16:15) |
+| Idling releaser (20 idle steps before each hand-back): clone everything, recovery only, outcome rule | Does recovery-only win when the data holds what it was built to drop? | No. Clone everything 0.68 / 0.89, outcome rule 0.66 / 0.89, recovery only 0.64 / 0.87 (4 seeds each), although recovery only clones 68% of human steps and skips most of the idle ones. Idling costs every rule about 0.10 against the plain releaser and the human share of steps ends at 40% instead of 24%. |
 | Log-likelihood against squared-error cloning | Success and action noise | pending (due about 17:25) |
 | Clone everything plus v1 shaping | Does shaping help on top of clone-everything? | pending (due about 17:50) |
 
