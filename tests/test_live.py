@@ -82,8 +82,8 @@ class ScriptedScreen:
         held, pressed = self._script.pop(0)
         return set(held), list(pressed)
 
-    def show(self, frames, status, alert):
-        self.frames, self.status = frames, status
+    def show(self, frames, status, alert, badge=None):
+        self.frames, self.status, self.badge = frames, status, badge
         self.alerts.append(alert)
 
 
@@ -201,17 +201,19 @@ def test_gauge_shows_the_distance_and_advises_when_to_step_in_and_let_go():
 
 def test_a_request_for_help_is_shown_and_leaves_the_decision_to_the_person():
     # Catches a request that is not shown, one that takes control or hands it
-    # back by itself, or the request text staying up once the person rescues.
+    # back by itself, the request staying up once the person rescues, or a
+    # request lengthening the status line (which resized the window).
     script = [((), ()), ((), ()), (("d",), ("d",)), (("d",), ())]
     human = _human(script)
-    statuses, controlled = [], []
+    statuses, badges, controlled = [], [], []
     for asked in (False, True, True, True):
         controlled.append(human.act(np.zeros(3), asked=asked) is not None)
         statuses.append(human._screen.status)
+        badges.append(human._screen.badge)
     assert controlled == [False, False, True, True]
-    assert "ASKS FOR HELP" not in statuses[0] and "ASKS FOR HELP" in statuses[1]
-    assert "YOU" in statuses[3] and "ASKS FOR HELP" not in statuses[3]
-    assert human._screen.alerts[:2] == [False, True]
+    assert badges == [None, "Help me!", "Help me!", None]  # each picture is drawn before that step's keys are read
+    assert statuses[1] == statuses[0] and "YOU" in statuses[3]
+    assert human._screen.alerts == [False, False, False, True]
 
 
 def test_main_view_is_raised_pulled_back_and_widened_once_per_simulation():

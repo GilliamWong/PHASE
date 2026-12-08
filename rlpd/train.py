@@ -93,6 +93,10 @@ class TrainConfig:
     # it can do and ask where it stops making progress. Both rules may be on.
     ask_stall: int = 0
     ask_drop: float = 0.0
+    # Once the robot starts asking it keeps asking for at least this many
+    # steps (or until a human takes over), so a request does not flicker with
+    # the noise in its value estimate before a person can react.
+    ask_hold: int = 20
     # Each request for help costs the robot this much: it is taken off the
     # reward of its own step that led to the request (the step before it
     # began to ask), so it learns to avoid needing help. 0: off. This is
@@ -336,8 +340,8 @@ def main():
         raise ValueError("--ask_threshold needs --phase (the robot's record of where it succeeds on its own)")
     if config.ask_patience < 1 or config.ask_probe_every < 0:
         raise ValueError("--ask_patience must be at least 1 and --ask_probe_every at least 0")
-    if config.ask_stall < 0 or config.ask_drop < 0 or config.ask_penalty < 0:
-        raise ValueError("--ask_stall, --ask_drop and --ask_penalty must not be negative")
+    if config.ask_stall < 0 or config.ask_drop < 0 or config.ask_penalty < 0 or config.ask_hold < 0:
+        raise ValueError("--ask_stall, --ask_drop, --ask_penalty and --ask_hold must not be negative")
     asks_when_stuck = config.ask_stall > 0 or config.ask_drop > 0
     asks = config.ask_threshold > 0 or asks_when_stuck
     if config.ask_penalty > 0 and not asks:
@@ -680,6 +684,7 @@ def main():
     own_value = critic_value(agent) if asks_when_stuck else None
     was_asking, was_human, last_robot_row = False, True, None  # was_human: the stall test starts afresh
     episode_takeovers = episode_uninvited = 0  # takeovers begun this episode, and those the robot had not asked for
+    ask_hold_left = 0  # steps the current request still stays up (--ask_hold)
     human_had_control = False
     probing = config.ask_probe_every == 1  # this episode the robot does not ask
     takeover_weight = 0.0  # how much of a failure the current episode's last takeover has been counted as
@@ -804,7 +809,10 @@ def main():
                 if was_human:
                     own_progress.reset(score)  # a new episode, or control has just come back
                 asked = own_progress.step(score) or asked
-            asked = asked and not probing
+            if asked and not was_asking:
+                ask_hold_left = config.ask_hold
+            asked = (asked or ask_hold_left > 0) and not probing
+            ask_hold_left = max(ask_hold_left - 1, 0)
             episode_asked_steps += asked
             if asked and not was_asking:
                 episode_requests += 1
@@ -819,6 +827,8 @@ def main():
             episode_takeovers += 1
             episode_uninvited += not asked
         was_human = human_had_control = intervened
+        if intervened:
+            ask_hold_left = 0  # answered
         if intervened:
             action = human_action
             if oracle:
@@ -970,6 +980,7 @@ def main():
             was_asking, was_human, last_robot_row = False, True, None
             episode_takeovers = episode_uninvited = 0
             human_had_control = False
+            ask_hold_left = 0
             episodes_ended += 1
             probing = config.ask_probe_every > 0 and episodes_ended % config.ask_probe_every == config.ask_probe_every - 1
             log_scalars(writer, "training", episode_metrics, step)

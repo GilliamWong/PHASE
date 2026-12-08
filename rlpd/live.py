@@ -63,6 +63,7 @@ MAIN_FOVY, MAIN_RAISE, MAIN_PULL_BACK = 60.0, 0.25, 0.3
 WATCH_SPEEDS = {"1": 0.5, "2": 1.0, "3": 2.0, "4": 4.0}  # of real time, for the robot's steps
 GRIPPER_WAIT_STEPS = 16  # further steps (0.8 s) a Space press keeps control without keys
 GAUGE_HEIGHT = 16  # rows of the main view the distance gauge covers
+HELP_BADGE = "Help me!"  # shown while the robot asks for help
 GAUGE_COLORS = ((46, 160, 67), (227, 160, 8), (211, 47, 47))  # near the good states, in between, far
 DOWN = np.array([0.0, 0.0, -1.0])
 
@@ -72,9 +73,10 @@ class Screen(Protocol):
         """The keys held now, and the keys pressed since the last poll."""
         ...
 
-    def show(self, frames: List[np.ndarray], status: str, alert: bool) -> None:
+    def show(self, frames: List[np.ndarray], status: str, alert: bool, badge: Optional[str] = None) -> None:
         """Draws the camera frames side by side with a status line, which
-        stands out while alert (the person controls)."""
+        stands out while alert (the person controls). badge: a few words
+        shown in a small red box at the top right, or None."""
         ...
 
     @property
@@ -200,8 +202,8 @@ class LiveHuman:
 
     def act(self, observation: np.ndarray, asked: Optional[bool] = None) -> Optional[np.ndarray]:
         """The person's action if they control this step, else None. asked:
-        the robot is asking for help at this state, which the status line
-        then says; the person answers by taking over, by leaving it, or by
+        the robot is asking for help at this state, which a small box on the
+        picture then says; the person answers by taking over, by leaving it, or by
         failing the episode."""
         if self.stopped:
             return None
@@ -250,9 +252,7 @@ class LiveHuman:
         self._frame_main_view()
         main = self._env.render_camera(MAIN_CAMERA, size)
         wrist = np.rot90(self._env.render_camera(WRIST_CAMERA, size), -self._wrist_turns)
-        if not self._controlling and self._asked:
-            who = "ROBOT ASKS FOR HELP (move keys or Space rescue it, T fails the episode, nothing lets it carry on)"
-        elif not self._controlling:
+        if not self._controlling:
             who = "robot (move keys or Space take over)"
         elif self._idle_handback_steps:
             left = (self._idle_handback_steps - self._idle_steps) / CONTROL_HZ
@@ -267,7 +267,8 @@ class LiveHuman:
             who += f"   {self._distance_now:.1f} from good states{advice}"
         status = (f"{who}   episode {self._episodes}   takeovers {self._takeovers}   given up {self._given_up}   "
                   f"robot speed x{self._watch_speed:g}{'   PAUSED (P)' if self._paused else ''}")
-        self._screen.show([main, wrist], notice or status, alert=self._controlling or self._asked)
+        badge = HELP_BADGE if self._asked and not self._controlling else None
+        self._screen.show([main, wrist], notice or status, alert=self._controlling, badge=badge)
         held, pressed = self._screen.poll()
         if "p" in pressed:
             self._paused = not self._paused
@@ -324,6 +325,8 @@ class TkScreen:
         self._status_label = tkinter.Label(self._root, textvariable=self._status, font=("Consolas", 12, "bold"), anchor="w")
         self._status_label.pack(fill="x")
         self._plain_background = self._status_label.cget("background")
+        self._badge_label = tkinter.Label(self._root, font=("Consolas", 14, "bold"), background="#d32f2f",
+                                          foreground="white", padx=8, pady=3)
         tkinter.Label(self._root, font=("Consolas", 9), anchor="w", justify="left", text=(
             "W/S away/toward  A/D left/right  R/F up/down  Space gripper  Shift fast\n"
             "Let go to hand back (or E)  T give up on the episode  P pause  1-4 robot speed (x0.5 x1 x2 x4)\n"
@@ -358,7 +361,7 @@ class TkScreen:
         pressed, self._pressed = self._pressed, []
         return set(self._held), pressed
 
-    def show(self, frames: List[np.ndarray], status: str, alert: bool) -> None:
+    def show(self, frames: List[np.ndarray], status: str, alert: bool, badge: Optional[str] = None) -> None:
         if self.closed:
             return
         if self._root is None:
@@ -371,3 +374,9 @@ class TkScreen:
         self._status.set(status)
         self._status_label.configure(background="#d32f2f" if alert else self._plain_background,
                                      foreground="white" if alert else "black")
+        if badge:
+            # Over the top right corner of the pictures, so the window keeps its size.
+            self._badge_label.configure(text=badge)
+            self._badge_label.place(relx=1.0, x=-8, y=8, anchor="ne")
+        else:
+            self._badge_label.place_forget()
