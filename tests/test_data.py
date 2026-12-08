@@ -218,3 +218,16 @@ def test_demos_as_interventions_are_flagged_and_leave_room(tmp_path):
     assert (buffer.split(buffer.rows[:3]).interventions == 1).all()
     buffer.add(np.zeros(12), np.zeros(7), 0.0, 1.0, np.zeros(12), intervention=True)
     assert len(buffer) == 4
+
+
+def test_a_stored_reward_can_be_charged_afterwards_without_touching_other_rows():
+    # Catches the charge landing on another row or another column (a cost
+    # learned only later, such as a request for help or a give-up, is taken
+    # off the reward of the robot step that led to it).
+    buffer = _buffer_with([1.0, 2.0, 3.0], 3)
+    before = buffer.rows.clone()
+    buffer.add_reward(1, -5.0)
+    batch = buffer.split(buffer.rows)
+    assert batch.rewards.tolist() == [1.0, -3.0, 3.0]
+    changed = (buffer.rows != before).nonzero().tolist()
+    assert len(changed) == 1 and changed[0][0] == 1

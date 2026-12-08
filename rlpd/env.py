@@ -81,6 +81,8 @@ class RobomimicEnv(gym.Env):
     envs given the same seed share it, whatever seed their resets get.
 
     give_up_penalty: the reward of the step at which a given-up episode ends
+    (the training loop moves it to the robot's last own step when a human was
+    in control at that step)
     is minus this, so the critic learns that whoever supervised judged the
     state hopeless (without it the step gives 0 and the critic keeps its own
     estimate of what would have followed).

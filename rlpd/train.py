@@ -698,6 +698,7 @@ def main():
     was_asking, was_human, last_robot_row = False, True, None  # was_human: the stall test starts afresh
     episode_takeovers = episode_uninvited = 0  # takeovers begun this episode, and those the robot had not asked for
     ask_hold_left = 0  # steps the current request still stays up (--ask_hold)
+    blame_row = None  # this episode's latest robot-controlled row: where a give-up during a takeover is charged
     predictor = None
     if config.ask_predictor:
         feature_dim = phase.features(torch.zeros((1, obs_dim), device=device)).shape[1]
@@ -908,6 +909,12 @@ def main():
                 predictor.update()
 
         next_observation, reward, terminated, truncated, info = env.step(action)
+        moved_penalty = 0.0
+        if intervened and info["gave_up"] and config.give_up_penalty > 0:
+            # Given up while the human was in control: the penalty is the robot's, for its last own
+            # step before that takeover. Left on this step it would teach the critic that the
+            # human's action was bad while the cloning term copies it.
+            moved_penalty, reward = config.give_up_penalty, 0.0
         # Only true terminations stop bootstrapping; time-limit truncations do not.
         transition = (observation, action, reward, 0.0 if terminated else 1.0, next_observation)
         row = online.add(*transition, intervention=intervened)
@@ -916,6 +923,12 @@ def main():
             episode_rows.append(row)
             episode_rewards.append(reward)
             episode_masks.append(transition[3])
+        if moved_penalty and blame_row is not None:
+            online.add_reward(blame_row, -moved_penalty)
+            if track_returns:
+                episode_rewards[episode_rows.index(blame_row)] -= moved_penalty
+        if not intervened:
+            blame_row = row
         if intervened and interventions is not None:
             interventions.add(*transition, intervention=True, bc=True)
         if intervened and human_states is not None:
@@ -1021,7 +1034,7 @@ def main():
                         episode_metrics[f"intervention_clamped_fraction_dim{dim}"] = fraction
             episode_intervention_steps = 0
             low_steps = episode_asked_steps = episode_requests = 0
-            was_asking, was_human, last_robot_row = False, True, None
+            was_asking, was_human, last_robot_row, blame_row = False, True, None, None
             episode_takeovers = episode_uninvited = episode_warned = episode_vetoed = 0
             human_had_control = False
             ask_hold_left = 0
