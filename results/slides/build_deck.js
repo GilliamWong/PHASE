@@ -124,13 +124,13 @@ function content(title) {
 // 6. How takeovers changed
 {
   const s = content("How takeovers changed (Can)");
-  figure(s, "8_takeover_examples.png", MARGIN, 1.35, 8.25, 3.95, "24 example takeovers per mode, 8 per intervener evenly spaced from shortest to longest, each a bar coloured by where the can was. No asking: longer bars, many reach the lifted and over-the-bin stages, 4 end with the person finishing the task; all takeovers average 52 steps and 54 percent handed back before lifting. Asking: mostly short bars with the can still on the table, 1 ends with the person finishing; 34 steps and 71 percent");
+  figure(s, "13_all_takeovers.gif", MARGIN, 1.35, 8.25, 3.95, "Animation of every Can takeover of the three interveners, started together on the person's view of the scene, no asking beside asking. Each person's hand is a dot that disappears at the hand-back. With asking the dots vanish sooner: at 3 seconds 22 percent are still in control against 42 percent. At the end, 71 percent against 54 percent handed back before lifting the can, and 7 percent against 15 percent finished the task themselves");
   figure(s, "4_value_phases.png", 9.1, 1.35, 3.63, 3.85, "Robot Q value percentile before, during and after takeovers on Can, mean over 3 interveners with standard-error bars: no asking 34, 42, 56; asking 32, 36, 46");
-  bullets(s, ["Each bar is one takeover. With asking, most were short and ended with the can still on the table; without, people more often carried it to the bin.",
+  bullets(s, ["Every takeover, started together: with asking, people handed back sooner, mostly before lifting the can (3 s in: 22% vs. 42% still in control).",
     "People step in when the robot Q value is low; with asking, they hand back at a lower Q value."],
     MARGIN, 5.4, W - 2 * MARGIN, 1.45, 17);
-  footnote(s, "Left: 8 takeovers per intervener, evenly spaced from shortest to longest  ·  Right: percentile of recent robot Q values, mean ± s.e. over 3");
-  s.addNotes("Left: example takeovers from the six Can sessions, picked by a fixed rule rather than by hand: for each intervener and mode, 8 takeovers evenly spaced from the shortest to the longest. Each bar is one takeover, as long as the person kept control, coloured by where the can was. Without asking, many takeovers run on: the person lifts the can and carries it over the bin, and often finishes the task. With asking, most are short, ending with the can still on the table. Whether the robot then finished on its own is mixed: more often for two interveners (62 to 74 and 21 to 27 percent of takeovers), less often for the third (29 to 24). Over all takeovers, averaged per intervener: 52 to 34 steps, 54 to 71 percent handed back before lifting, and 15 to 7 percent ended with the person finishing the task; each moved the same way for all three interveners (backup slide). Right: takeovers start when the robot's Q value is low, around the 33rd percentile, in both modes. With asking, people hand back at a lower Q value (46th percentile against 56th), that is, earlier in the recovery.");
+  footnote(s, "Left: all 767 takeovers of 3 interveners; dot: hand, ring: can off the table; % = mean of 3  ·  Right: percentile of recent robot Q values, mean ± s.e.");
+  s.addNotes("Left: every takeover from the six Can sessions, all started together at zero seconds on the view the person saw. Each dot is the person's hand while they are in control; a ring is the can when it is off the table; a dot disappears when that person hands back. Watch the asking side empty faster: three seconds in, 22 percent of takeovers are still going against 42 percent. By the end, 71 percent against 54 percent were handed back before the can was lifted, and the person finished the task themselves in 7 percent against 15 percent. Percentages are the mean of the three interveners, and every moment goes the same way for each of them, though one intervener changed little (31 against 30 percent still in control at three seconds). Where people help does not change: both sides start at the can. Whether the robot then finished on its own is mixed: more often for two interveners, less often for the third, so don't claim it. Right: takeovers start when the robot's Q value is low, around the 33rd percentile, in both modes. With asking, people hand back at a lower Q value (46th percentile against 56th), that is, earlier in the recovery.");
 }
 
 // 7. Where help goes
@@ -168,6 +168,15 @@ function content(title) {
   bullets(s, ["The robot’s requests and people’s help both concentrate at the can: picking it up is the hard part."], MARGIN, 5.6, W - 2 * MARGIN, 0.8, 17);
   footnote(s, "All three interveners pooled  ·  shade: share of steps (or requests) in each cell");
   s.addNotes("Backup if asked where the robot asks. Requests and help both sit at the can, the grasp, which is where the robot is weakest.");
+}
+
+// Backup: example takeovers as a timeline
+{
+  const s = content("Backup: example takeovers (Can)");
+  figure(s, "8_takeover_examples.png", MARGIN, 1.4, W - 2 * MARGIN, 4.1, "24 example takeovers per mode, 8 per intervener evenly spaced from shortest to longest, each a bar coloured by where the can was. No asking: longer bars, more lifting and carrying over the bin, 4 end with the person finishing the task. Asking: mostly short bars with the can still on the table, 1 ends with the person finishing");
+  bullets(s, ["Each bar is one takeover. With asking, most were short and ended with the can still on the table."], MARGIN, 5.65, W - 2 * MARGIN, 0.8, 17);
+  footnote(s, "8 takeovers per intervener and mode, evenly spaced from shortest to longest  ·  tick: the person finished the task");
+  s.addNotes("The same change as slide 6, as a timeline: examples picked by a fixed rule, each bar as long as the person kept control, coloured by where the can was.");
 }
 
 // Backup: takeover changes averaged over interveners

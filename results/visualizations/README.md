@@ -320,3 +320,5 @@ asking 60% against 41%; William asking 85% against 60%).
 - `scripts/live_sessions.py` (loading, shared definitions), `asking_rule.py` (the rule replayed), `events.py`
   (takeovers and requests with their kinds and phases), `style.py` (colours, map layout), `scene.py` (projection onto
   the frames, path drawing), `render_scenes.py` (the frames), and one script per figure.
+- `scripts/fig_takeover_swarm.py`: the slide-6 GIF of every Can takeover at once, no asking beside asking
+  (writes `results/slides/figures/13_all_takeovers*`).
