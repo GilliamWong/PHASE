@@ -1,0 +1,13 @@
+Matched takeovers (fig_matched.py; rule in its docstring and the README)
+William, no asking, handed_back_robot_finished: takeover at step 12,630 (2.0 s); 16 of this kind in steps 10,000-20,000, median length 2.1 s
+William, asking, handed_back_robot_finished: takeover at step 10,506 (2.0 s); 11 of this kind in steps 10,000-20,000, median length 2.0 s
+David, no asking, handed_back_robot_finished: takeover at step 17,363 (2.0 s); 5 of this kind in steps 10,000-20,000, median length 2.0 s
+David, asking, handed_back_robot_finished: takeover at step 12,890 (1.8 s); 7 of this kind in steps 10,000-20,000, median length 1.8 s
+Ben, no asking, handed_back_robot_finished: takeover at step 17,894 (3.0 s); 7 of this kind in steps 10,000-20,000, median length 3.0 s
+Ben, asking, handed_back_robot_finished: takeover at step 13,589 (3.5 s); 18 of this kind in steps 10,000-20,000, median length 3.4 s
+William, no asking, last_takeover_then_T: takeover at step 6,247 (1.9 s); none in steps 10,000-20,000; 12 in the whole session, median length 2.3 s
+William, asking, last_takeover_then_T: takeover at step 15,256 (2.6 s); 1 of this kind in steps 10,000-20,000, median length 2.6 s
+David, no asking, last_takeover_then_T: takeover at step 14,200 (1.1 s); 6 of this kind in steps 10,000-20,000, median length 1.2 s
+David, asking, last_takeover_then_T: takeover at step 10,517 (2.2 s); 7 of this kind in steps 10,000-20,000, median length 2.2 s
+Ben, no asking, last_takeover_then_T: takeover at step 11,479 (5.2 s); 8 of this kind in steps 10,000-20,000, median length 5.3 s
+Ben, asking, last_takeover_then_T: takeover at step 10,597 (1.5 s); 10 of this kind in steps 10,000-20,000, median length 1.6 s

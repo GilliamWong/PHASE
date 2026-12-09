@@ -13,7 +13,6 @@ builds it (RobomimicEnv with the session's settings; the episode-statistics wrap
 """
 import json
 import os
-import subprocess
 import sys
 
 import numpy as np
@@ -22,6 +21,9 @@ from PIL import Image
 sys.path.insert(0, ".")  # the repository root, for rlpd
 from rlpd.env import RobomimicEnv, download_dataset, read_env_args
 from rlpd.live import MAIN_CAMERA, MAIN_FOVY, MAIN_PULL_BACK, MAIN_RAISE
+
+sys.path.insert(0, os.path.dirname(__file__))
+from live_sessions import live_session_running, read_buffer
 
 OUT = "results/visualizations/data/scene"
 SIZE = 720  # pixels, square (render_camera's frames are square)
@@ -36,17 +38,7 @@ LAYOUT = {"can": dict(obs=23, object=slice(7, 10), hand=slice(14, 17)),
 OBJECT_BODY = {"can": "Can_main", "lift": "cube_main"}
 
 
-def live_session_running() -> bool:
-    """Is a live keyboard session (rlpd.train with gate=live) running on this machine?"""
-    command = ("Get-CimInstance Win32_Process -Filter \"Name like 'python%'\" | Where-Object { $_.CommandLine -match "
-               "'rlpd\\.train' -and $_.CommandLine -match 'gate=live' } | Measure-Object | ForEach-Object { $_.Count }")
-    out = subprocess.run(["powershell", "-NoProfile", "-Command", command], capture_output=True, text=True, check=True)
-    return int(out.stdout.strip() or 0) > 0
-
-
 def first_stored_obs(folder: str, size: int) -> np.ndarray:
-    sys.path.insert(0, os.path.dirname(__file__))
-    from live_sessions import read_buffer
     return read_buffer(folder)[0, :size]
 
 

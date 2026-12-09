@@ -14,7 +14,7 @@ the robot in control; in the Lift scene figures, magenta = RLIF and violet = Rew
 From the repository root, in this order:
 
 ```
-python results/visualizations/scripts/critic_values.py   # torch on the CPU; needs all 16 checkpoints per session
+python results/visualizations/scripts/critic_values.py   # torch on the CPU; needs every session's checkpoints
 python results/visualizations/scripts/tables.py          # data/takeovers.csv, requests.csv, summary.txt
 python results/visualizations/scripts/fig_maps.py        # figure 1
 python results/visualizations/scripts/fig_gifs.py        # figure 2
@@ -26,9 +26,11 @@ python results/visualizations/scripts/fig_competence.py  # figure 7 (and data/co
 python results/visualizations/scripts/render_scenes.py   # the simulator: data/scene/ (frames and cameras)
 python results/visualizations/scripts/fig_scene.py       # figures 8 and 9 (and data/scene_summary.txt)
 python results/visualizations/scripts/fig_scene_gifs.py  # figures 10 and 11
+python results/visualizations/scripts/handback.py        # figure 12 (and data/handbacks.csv, handback_values.txt)
+python results/visualizations/scripts/fig_matched.py     # figure 13 (and data/matched_takeovers.txt)
 ```
 
-Only `critic_values.py` needs torch, and only `render_scenes.py` the simulator (it refuses to run while a live
+Only `critic_values.py` needs torch, and only `render_scenes.py` the simulator (both refuse to run while a live
 session is open); their outputs (`data/critic_values/`, `data/scene/`) are saved, so the other scripts run with numpy,
 matplotlib and Pillow alone. William's checkpoints are read from `D:/599J_runs`.
 
@@ -201,6 +203,79 @@ Lift caveats: one session per method, all by Ben, run in the order asking, no as
 the learning (RLIF: a penalty instead of cloning; Reward-DAgger-style: cloning only, no RL update of the actor). The
 Can RLIF and Reward-DAgger-style sessions are still to come.
 
+## Hand-backs and the robot's value: figures 12-13
+
+**The question.** Do people hand control back when the robot's own value is higher than when they took over? Tested
+on every takeover, not only on examples (`handback.py`, numbers in `data/handback_values.txt`, one row per hand-back
+in `data/handbacks.csv`). For a takeover whose first step is t0 and whose last human step is t1, the hand-back is step
+t1 + 1, if it is still in the same episode (takeovers that end their episode have none and are counted apart). The
+value is the robot's own critic (ensemble-mean Q of its mean action, from the block-start checkpoint, as in
+`critic_values.py`). It is evaluated on the state the person leaves, after their actions, so V(hand-back) measures
+how well the robot expects to do from where it was handed back. Per hand-back: dV = V(hand-back) - V(takeover start);
+where both values fall among all robot-step values of the same 2,000-step block (same checkpoint, same point in
+training); and whether the robot then finished the episode with no further takeover.
+
+**12. Result** (`figures/12_handback_values.png`). It holds in all six Can sessions, more weakly with asking:
+
+| Can | hand-backs | value higher at hand-back | median dV | percentile at takeover -> hand-back | robot then finished alone |
+|---|---|---|---|---|---|
+| William, no asking | 54 | 94% | +1.46 | 37% -> 56% | 65% |
+| William, asking | 48 | 58% | +0.10 | 39% -> 45% | 77% |
+| David, no asking | 81 | 73% | +0.24 | 48% -> 60% | 23% |
+| David, asking | 89 | 67% | +0.19 | 38% -> 48% | 28% |
+| Ben, no asking | 151 | 72% | +0.33 | 22% -> 40% | 30% |
+| Ben, asking | 211 | 70% | +0.15 | 25% -> 38% | 25% |
+| pooled, no asking | 286 | 76% | +0.43 | 30% -> 53% | 35% |
+| pooled, asking | 348 | 68% | +0.16 | 31% -> 42% | 33% |
+
+Every session's dV is above zero by a Wilcoxon signed-rank test (p from 0.002 for William asking to 5e-13 for Ben no
+asking), and the result is the same on the 97% of hand-backs that fall in the same 2,000-step block as their takeover
+(same checkpoint for both values). People take over at low values (around the 30th percentile of the robot's own
+steps at that point in training) and hand back nearer the middle. With asking the rise is smaller: people hand back
+sooner, at a lower value, and the robot then finishes alone about as often. A higher value at hand-back does go with a
+better outcome: pooled, the robot finished with no further takeover after 39% of hand-backs whose value rose, against
+22% when it did not (no asking; 38% against 21% with asking). In the asking sessions, takeovers that answered a
+request and those that did not rose equally often (68% and 67%).
+
+Two cautions. The value rises with task progress, so a person who moves the task forward raises it whatever they
+intend; the test shows that hand-backs come after progress, not that people watch the robot's value. And the robot
+alone raises its value over windows of the same length too (median +0.84 to +1.00 pooled), more than the takeovers
+do in 58-75% of cases; those windows come mostly from moments the robot was doing well, so they are context, not a
+counterfactual.
+
+**13. Matched takeovers, no asking beside asking** (`figures/13_matched_<kind>_<person>.gif`, each with an `.mp4`).
+For each person, two panels synchronized at the takeover's first step: the scene replay (the person's view) above a
+strip with the robot's value over the same seconds, the takeover shaded in the mode's colour, requests in aqua, the
+hand-back marked, and a moving cursor; from 3 s before the takeover to 3 s after the hand-back (or the episode's
+end). Two kinds: *handed back, robot finished* (the person hands back and the robot succeeds with no further
+takeover) and *last takeover, then T* (the last takeover of an episode the person ended with T). **Selection rule**,
+the same for every session: among takeovers of that kind that start between steps 10,000 and 20,000 and not at an
+episode's first step, the one whose length is nearest the median length of those candidates (earliest on a tie). The
+picks and their candidate counts are in `data/matched_takeovers.txt`. William's no-asking session has no T episode
+in steps 10,000-20,000, so its T example comes from step 6,247 (the rule applied to the whole session). In William's
+handed-back pair, for example, the no-asking takeover starts at value 0.19 after a fall and hands back at 1.63; the
+asking one starts at 0.89 just after a request and hands back at 1.57.
+
+**Lift** (`figures/12_handback_values_lift.png`). Critic values were computed for Ben's four Lift sessions and
+William's four (Reward-DAgger-style, RLIF, no asking, asking, in that order; computed at 23:33 once no live session
+was running). Reward-DAgger-style sessions are left out of the hand-back test: once a person takes an episode over it
+stays theirs, so there is no hand-back. RLIF's critic learns from -1 per takeover and no success reward, so its dV is on
+another scale (compare its percentiles, not its dV). The value is higher at hand-back in five of six sessions:
+
+| Lift | hand-backs | value higher at hand-back | median dV | percentile at takeover -> hand-back | robot then finished alone |
+|---|---|---|---|---|---|
+| Ben, asking (1st) | 60 | 58% | +0.02 | 40% -> 46% | 53% |
+| Ben, no asking (2nd) | 89 | 64% | +0.51 | 54% -> 69% | 53% |
+| Ben, RLIF (3rd) | 128 | 69% | +0.05 (RLIF scale) | 49% -> 69% | 47% |
+| William, RLIF (2nd) | 47 | 79% | +0.08 (RLIF scale) | 43% -> 91% | 51% |
+| William, no asking (3rd) | 16 | 50% | -0.00 | 72% -> 71% | 50% |
+| William, asking (4th) | 30 | 67% | +0.17 | 29% -> 68% | 77% |
+
+Wilcoxon p ranges from 0.004 to 2e-8 where the value rose; William's no-asking Lift session (16 hand-backs, p = 1)
+shows no rise: there he took over when the robot's value was already high (72nd percentile) and handed back at the
+same level. As on Can, the robot more often finished alone after a hand-back whose value had risen (e.g. Ben no
+asking 60% against 41%; William asking 85% against 60%).
+
 ## Caveats
 
 - **One pair per person**, three people. Differences within a person can come from the person's state that day.
@@ -225,9 +300,11 @@ Can RLIF and Reward-DAgger-style sessions are still to come.
   probably a repeated key press; they count as ended with T.
 - The can-from-hand vector in the observation (entries 0-2) differs from the difference of the world positions by up
   to 10-19 cm at some steps; the observation's vector is used, as in `drop_true.py`, so drop counts match `drops.txt`.
-- Ben's Lift sessions appear only in figures 8-11; the older seven-number-action sessions are not included.
-- Lift: success is read from the terminal flag (mask 0), since the RLIF session gives no success reward; in the
-  other sessions it coincides exactly with the reward of 10. The asking Lift session was closed at step 10,029; its
+- Lift appears only in figures 8-12 (Ben's four sessions; William's four only in figure 12, which picks up any
+  finished session under `results/william_run_results/lift_sessions`); the older seven-number-action sessions are not
+  included.
+- Lift: success is read from the terminal flag (mask 0), since the RLIF sessions give no success reward; in the
+  other sessions it coincides exactly with the reward of 10. Ben's asking Lift session was closed at step 10,029; its
   first 10,000 steps are used. In the Reward-DAgger-style session the request log marks every step after a takeover
   as asked (the episode is the person's); those steps are drawn as the person's, not as requests.
 
@@ -236,8 +313,9 @@ Can RLIF and Reward-DAgger-style sessions are still to come.
 - `figures/`: the figures above.
 - `data/takeovers.csv`: every takeover (place, phase, kinds, request showing, steps since the request).
   `data/requests.csv`: every request (place, phase, answer, what followed). `data/summary.txt`, `calibration.txt`,
-  `competence.txt`, `scene_summary.txt`: the numbers quoted here. `data/critic_values/`: the robot's critic value per
-  step. `data/scene/`: the rendered frames per task and view, and each camera's pose and field of view
+  `competence.txt`, `scene_summary.txt`, `handback_values.txt`, `matched_takeovers.txt`: the numbers quoted here.
+  `data/handbacks.csv`: every hand-back with its values. `data/critic_values/`: the robot's critic value per step
+  (Can and Lift). `data/scene/`: the rendered frames per task and view, and each camera's pose and field of view
   (`<task>_cameras.json`, with the checks of figure 8).
 - `scripts/live_sessions.py` (loading, shared definitions), `asking_rule.py` (the rule replayed), `events.py`
   (takeovers and requests with their kinds and phases), `style.py` (colours, map layout), `scene.py` (projection onto

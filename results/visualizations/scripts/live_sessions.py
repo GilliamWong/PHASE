@@ -13,6 +13,7 @@ are 1 second.
 import glob
 import json
 import os
+import subprocess
 import zipfile
 from dataclasses import dataclass
 from typing import Optional
@@ -113,6 +114,27 @@ LIFT_SESSIONS = (
     _spec("Ben", RLIF, "live_norot_fixed_lift_rlif_v2_lift_ph_s42_20261208-221724", 3, task="lift"),
     _spec("Ben", REWARD_DAGGER, "live_norot_fixed_lift_rewarddagger_v2_lift_ph_s42_20261208-222730", 4, task="lift"),
 )
+
+
+def finished_lift_sessions(person: str) -> tuple:
+    """A person's Lift sessions under results/<person>_run_results/lift_sessions that have all 10,000 steps saved, in
+    the order they were started (William's are still being recorded: unfinished ones are left out)."""
+    specs = []
+    for folder in sorted(glob.glob(f"results/{person.lower()}_run_results/lift_sessions/live_*"), key=lambda f: f[-15:]):
+        saved = sum(1 for _ in glob.glob(folder + "/buffer/step_*.pt"))
+        if saved < 6:  # one file for the first step, then one per 2,000 steps
+            continue
+        method = _method_of(json.load(open(folder + "/config.json")))
+        specs.append(_spec(person, method, os.path.basename(folder), len(specs) + 1, task="lift"))
+    return tuple(specs)
+
+
+def live_session_running() -> bool:
+    """Is a live keyboard session (rlpd.train with gate=live) running on this machine?"""
+    command = ("Get-CimInstance Win32_Process -Filter \"Name like 'python%'\" | Where-Object { $_.CommandLine -match "
+               "'rlpd\\.train' -and $_.CommandLine -match 'gate=live' } | Measure-Object | ForEach-Object { $_.Count }")
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", command], capture_output=True, text=True, check=True)
+    return int(out.stdout.strip() or 0) > 0
 
 
 def critic_value_path(spec: SessionSpec) -> str:

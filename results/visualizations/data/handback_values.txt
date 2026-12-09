@@ -1,0 +1,68 @@
+Hand-backs: the robot's own critic value at the hand-back step against the takeover's first step (see handback.py). Can, per session:
+  William, no asking: 54 hand-backs; dV median +1.46 (25-75% +0.50 to +2.01), higher at hand-back in 94% (Wilcoxon p = 3e-10); same block only: 53 hand-backs, higher in 94%, median +1.44
+    percentile among the block's robot steps: at takeover start median 37%, at hand-back 56%; robot alone over the same number of steps: median dV +1.09 (the hand-back dV beats it in 63%)
+    then: success, no further takeover 35, another takeover 9, failed, no further takeover 10, session ended 0; succeeded with no further takeover after dV > 0: 67% (34/51), after dV <= 0: 33% (1/3)
+    takeovers that ended their episode (no hand-back): success 10, ended with T 2
+  William, asking: 48 hand-backs; dV median +0.10 (25-75% -0.03 to +0.75), higher at hand-back in 58% (Wilcoxon p = 0.0018); same block only: 48 hand-backs, higher in 58%, median +0.10
+    percentile among the block's robot steps: at takeover start median 39%, at hand-back 45%; robot alone over the same number of steps: median dV +0.82 (the hand-back dV beats it in 23%)
+    then: success, no further takeover 37, another takeover 6, failed, no further takeover 5, session ended 0; succeeded with no further takeover after dV > 0: 86% (24/28), after dV <= 0: 65% (13/20)
+    takeovers that ended their episode (no hand-back): success 1, ended with T 2
+  David, no asking: 81 hand-backs; dV median +0.24 (25-75% -0.00 to +0.98), higher at hand-back in 73% (Wilcoxon p = 1.9e-07); same block only: 80 hand-backs, higher in 72%, median +0.23
+    percentile among the block's robot steps: at takeover start median 48%, at hand-back 60%; robot alone over the same number of steps: median dV +0.06 (the hand-back dV beats it in 68%)
+    then: success, no further takeover 19, another takeover 43, failed, no further takeover 19, session ended 0; succeeded with no further takeover after dV > 0: 27% (16/59), after dV <= 0: 14% (3/22)
+    takeovers that ended their episode (no hand-back): success 13, ended with T 6, time limit 2
+  David, asking: 89 hand-backs; dV median +0.19 (25-75% -0.04 to +0.90), higher at hand-back in 67% (Wilcoxon p = 6e-06); same block only: 86 hand-backs, higher in 66%, median +0.18
+    percentile among the block's robot steps: at takeover start median 38%, at hand-back 48%; robot alone over the same number of steps: median dV +0.52 (the hand-back dV beats it in 31%)
+    then: success, no further takeover 25, another takeover 46, failed, no further takeover 18, session ended 0; succeeded with no further takeover after dV > 0: 35% (21/60), after dV <= 0: 14% (4/29)
+    takeovers that ended their episode (no hand-back): success 10, ended with T 3, time limit 1
+  Ben, no asking: 151 hand-backs; dV median +0.33 (25-75% -0.01 to +1.49), higher at hand-back in 72% (Wilcoxon p = 5.2e-13); same block only: 144 hand-backs, higher in 71%, median +0.33
+    percentile among the block's robot steps: at takeover start median 22%, at hand-back 40%; robot alone over the same number of steps: median dV +1.90 (the hand-back dV beats it in 20%)
+    then: success, no further takeover 45, another takeover 72, failed, no further takeover 34, session ended 0; succeeded with no further takeover after dV > 0: 31% (34/108), after dV <= 0: 26% (11/43)
+    takeovers that ended their episode (no hand-back): success 26, ended with T 4, time limit 1
+  Ben, asking: 211 hand-backs; dV median +0.15 (25-75% -0.02 to +0.86), higher at hand-back in 70% (Wilcoxon p = 1.3e-12); same block only: 207 hand-backs, higher in 70%, median +0.15
+    percentile among the block's robot steps: at takeover start median 25%, at hand-back 38%; robot alone over the same number of steps: median dV +1.04 (the hand-back dV beats it in 24%)
+    then: success, no further takeover 52, another takeover 126, failed, no further takeover 32, session ended 1; succeeded with no further takeover after dV > 0: 31% (45/147), after dV <= 0: 11% (7/64)
+    takeovers that ended their episode (no hand-back): success 24, ended with T 2
+Can, pooled over the three people:
+  no asking: 286 hand-backs; dV median +0.43 (25-75% +0.01 to +1.60), higher at hand-back in 76% (Wilcoxon p = 2.3e-28); same block only: 277 hand-backs, higher in 76%, median +0.42
+    percentile among the block's robot steps: at takeover start median 30%, at hand-back 53%; robot alone over the same number of steps: median dV +1.00 (the hand-back dV beats it in 42%)
+    then: success, no further takeover 99, another takeover 124, failed, no further takeover 63, session ended 0; succeeded with no further takeover after dV > 0: 39% (84/218), after dV <= 0: 22% (15/68)
+  asking: 348 hand-backs; dV median +0.16 (25-75% -0.03 to +0.86), higher at hand-back in 68% (Wilcoxon p = 3.4e-19); same block only: 341 hand-backs, higher in 67%, median +0.15
+    percentile among the block's robot steps: at takeover start median 31%, at hand-back 42%; robot alone over the same number of steps: median dV +0.84 (the hand-back dV beats it in 25%)
+    then: success, no further takeover 114, another takeover 178, failed, no further takeover 55, session ended 1; succeeded with no further takeover after dV > 0: 38% (90/235), after dV <= 0: 21% (24/113)
+Can, pooled over both modes, per person:
+  William: 102 hand-backs; dV median +0.71 (25-75% +0.02 to +1.78), higher at hand-back in 77% (Wilcoxon p = 2.2e-13); same block only: 101 hand-backs, higher in 77%, median +0.70
+    percentile among the block's robot steps: at takeover start median 38%, at hand-back 53%; robot alone over the same number of steps: median dV +0.90 (the hand-back dV beats it in 44%)
+    then: success, no further takeover 72, another takeover 15, failed, no further takeover 15, session ended 0; succeeded with no further takeover after dV > 0: 73% (58/79), after dV <= 0: 61% (14/23)
+  David: 170 hand-backs; dV median +0.21 (25-75% -0.01 to +0.91), higher at hand-back in 70% (Wilcoxon p = 9.8e-12); same block only: 166 hand-backs, higher in 69%, median +0.20
+    percentile among the block's robot steps: at takeover start median 42%, at hand-back 54%; robot alone over the same number of steps: median dV +0.26 (the hand-back dV beats it in 49%)
+    then: success, no further takeover 44, another takeover 89, failed, no further takeover 37, session ended 0; succeeded with no further takeover after dV > 0: 31% (37/119), after dV <= 0: 14% (7/51)
+  Ben: 362 hand-backs; dV median +0.25 (25-75% -0.02 to +1.04), higher at hand-back in 70% (Wilcoxon p = 4.3e-24); same block only: 351 hand-backs, higher in 70%, median +0.22
+    percentile among the block's robot steps: at takeover start median 23%, at hand-back 39%; robot alone over the same number of steps: median dV +1.44 (the hand-back dV beats it in 22%)
+    then: success, no further takeover 97, another takeover 198, failed, no further takeover 66, session ended 1; succeeded with no further takeover after dV > 0: 31% (79/255), after dV <= 0: 17% (18/107)
+Can, asking sessions: takeovers that answered a showing request: dV higher in 68% (n=193); others: 67% (n=155)
+Lift (Reward-DAgger-style left out; RLIF's critic is on another reward scale), per session:
+  Ben, asking (1): 60 hand-backs; dV median +0.02 (25-75% -0.05 to +2.50), higher at hand-back in 58% (Wilcoxon p = 0.0044); same block only: 59 hand-backs, higher in 58%, median +0.01
+    percentile among the block's robot steps: at takeover start median 40%, at hand-back 46%; robot alone over the same number of steps: median dV +0.96 (the hand-back dV beats it in 45%)
+    then: success, no further takeover 32, another takeover 24, failed, no further takeover 4, session ended 0; succeeded with no further takeover after dV > 0: 60% (21/35), after dV <= 0: 44% (11/25)
+    takeovers that ended their episode (no hand-back): success 24, ended with T 1
+  Ben, no asking (2): 89 hand-backs; dV median +0.51 (25-75% -0.07 to +2.83), higher at hand-back in 64% (Wilcoxon p = 1.9e-05); same block only: 88 hand-backs, higher in 64%, median +0.47
+    percentile among the block's robot steps: at takeover start median 54%, at hand-back 69%; robot alone over the same number of steps: median dV +2.12 (the hand-back dV beats it in 33%)
+    then: success, no further takeover 47, another takeover 41, failed, no further takeover 1, session ended 0; succeeded with no further takeover after dV > 0: 60% (34/57), after dV <= 0: 41% (13/32)
+    takeovers that ended their episode (no hand-back): success 21, ended with T 1
+  Ben, RLIF (3): 128 hand-backs; dV median +0.05 (25-75% -0.01 to +0.25), higher at hand-back in 69% (Wilcoxon p = 2.2e-08); same block only: 128 hand-backs, higher in 69%, median +0.05
+    percentile among the block's robot steps: at takeover start median 49%, at hand-back 69%; robot alone over the same number of steps: median dV +0.12 (the hand-back dV beats it in 37%)
+    then: success, no further takeover 60, another takeover 68, failed, no further takeover 0, session ended 0; succeeded with no further takeover after dV > 0: 55% (48/88), after dV <= 0: 30% (12/40)
+    takeovers that ended their episode (no hand-back): success 25, ended with T 3, time limit 1
+  William, RLIF (2): 47 hand-backs; dV median +0.08 (25-75% +0.00 to +0.28), higher at hand-back in 79% (Wilcoxon p = 4.6e-06); same block only: 46 hand-backs, higher in 78%, median +0.09
+    percentile among the block's robot steps: at takeover start median 43%, at hand-back 91%; robot alone over the same number of steps: median dV +0.15 (the hand-back dV beats it in 51%)
+    then: success, no further takeover 24, another takeover 22, failed, no further takeover 1, session ended 0; succeeded with no further takeover after dV > 0: 51% (19/37), after dV <= 0: 50% (5/10)
+    takeovers that ended their episode (no hand-back): success 55, ended with T 4, unfinished at the end 1
+  William, no asking (3): 16 hand-backs; dV median -0.00 (25-75% -0.03 to +0.03), higher at hand-back in 50% (Wilcoxon p = 1); same block only: 15 hand-backs, higher in 47%, median -0.01
+    percentile among the block's robot steps: at takeover start median 72%, at hand-back 71%; robot alone over the same number of steps: median dV -0.01 (the hand-back dV beats it in 62%)
+    then: success, no further takeover 8, another takeover 8, failed, no further takeover 0, session ended 0; succeeded with no further takeover after dV > 0: 62% (5/8), after dV <= 0: 38% (3/8)
+    takeovers that ended their episode (no hand-back): success 16
+  William, asking (4): 30 hand-backs; dV median +0.17 (25-75% -0.00 to +2.39), higher at hand-back in 67% (Wilcoxon p = 0.00087); same block only: 30 hand-backs, higher in 67%, median +0.17
+    percentile among the block's robot steps: at takeover start median 29%, at hand-back 68%; robot alone over the same number of steps: median dV +0.23 (the hand-back dV beats it in 67%)
+    then: success, no further takeover 23, another takeover 7, failed, no further takeover 0, session ended 0; succeeded with no further takeover after dV > 0: 85% (17/20), after dV <= 0: 60% (6/10)
+    takeovers that ended their episode (no hand-back): success 8

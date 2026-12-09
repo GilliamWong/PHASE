@@ -1,0 +1,1005 @@
+person,task,method,takeover_start,hand_back_step,length,value_start,value_back,dV,same_block,percentile_start,percentile_back,robot_alone_dV_same_length,request_showing,then
+William,can,no asking,260,452,192,-0.025,-0.005,0.02,1,0.04,0.052,nan,0,"success, no further takeover"
+William,can,no asking,507,592,85,0.051,0.049,-0.003,1,0.388,0.349,-0.042,0,another takeover
+William,can,no asking,1141,1159,18,0.07,0.048,-0.022,1,0.803,0.338,0.002,0,another takeover
+William,can,no asking,1163,1313,150,0.05,-0.016,-0.067,1,0.374,0.043,nan,0,"success, no further takeover"
+William,can,no asking,1948,2094,146,0.014,9.159,9.145,0,0.094,0.948,0.118,0,"success, no further takeover"
+William,can,no asking,2462,2549,87,-1.206,4.278,5.484,1,0.559,0.689,0.206,0,"success, no further takeover"
+William,can,no asking,2746,2828,82,-1.64,-1.089,0.55,1,0.435,0.562,0.186,0,"success, no further takeover"
+William,can,no asking,3046,3136,90,-1.585,-1.096,0.49,1,0.508,0.562,0.224,0,"success, no further takeover"
+William,can,no asking,3379,3445,66,-1.659,-1.379,0.279,1,0.323,0.553,0.155,0,"success, no further takeover"
+William,can,no asking,3725,3813,88,-1.579,-1.457,0.122,1,0.514,0.55,0.213,0,"success, no further takeover"
+William,can,no asking,4043,4130,87,-1.038,3.256,4.294,1,0.281,0.708,3.31,0,another takeover
+William,can,no asking,4220,4225,5,9.558,9.585,0.027,1,0.968,0.971,0.023,0,"failed, no further takeover"
+William,can,no asking,4338,4398,60,-1.067,2.89,3.957,1,0.176,0.65,1.146,0,"failed, no further takeover"
+William,can,no asking,4936,5005,69,-0.994,1.714,2.708,1,0.389,0.532,2.05,0,"failed, no further takeover"
+William,can,no asking,5754,5759,5,9.651,9.658,0.007,1,0.981,0.984,0.023,0,"failed, no further takeover"
+William,can,no asking,5888,5956,68,-1.029,2.614,3.644,1,0.301,0.599,1.983,0,"success, no further takeover"
+William,can,no asking,6247,6285,38,3.717,4.137,0.42,1,0.746,0.781,0.591,0,"failed, no further takeover"
+William,can,no asking,6411,6504,93,-0.651,2.431,3.082,1,0.016,0.653,0.956,0,"success, no further takeover"
+William,can,no asking,6744,6797,53,-0.525,1.132,1.656,1,0.303,0.56,0.64,0,"failed, no further takeover"
+William,can,no asking,7090,7149,59,0.906,1.148,0.243,1,0.546,0.562,0.674,0,"failed, no further takeover"
+William,can,no asking,7444,7478,34,0.607,1.106,0.499,1,0.525,0.556,0.567,0,"failed, no further takeover"
+William,can,no asking,7828,7854,26,-0.042,1.091,1.133,1,0.447,0.554,0.5,0,"failed, no further takeover"
+William,can,no asking,8060,8111,51,0.153,0.923,0.77,1,0.501,0.561,1.823,0,"success, no further takeover"
+William,can,no asking,8371,8409,38,-0.128,0.826,0.953,1,0.372,0.552,0.902,0,"failed, no further takeover"
+William,can,no asking,8930,8970,40,-0.143,0.85,0.993,1,0.364,0.555,1.034,0,"success, no further takeover"
+William,can,no asking,9217,9287,70,-0.412,0.862,1.274,1,0.019,0.557,2.716,0,"success, no further takeover"
+William,can,no asking,10806,10859,53,-0.139,5.842,5.982,1,0.353,0.815,1.724,0,"success, no further takeover"
+William,can,no asking,11004,11051,47,-0.384,1.627,2.011,1,0.077,0.557,1.61,0,another takeover
+William,can,no asking,11120,11145,25,2.04,5.819,3.779,1,0.593,0.812,0.89,0,"success, no further takeover"
+William,can,no asking,11660,11679,19,4.987,5.376,0.39,1,0.775,0.794,0.643,0,"success, no further takeover"
+William,can,no asking,11816,11870,54,-0.312,1.629,1.941,1,0.15,0.559,1.743,0,"success, no further takeover"
+William,can,no asking,12142,12166,24,2.392,5.448,3.056,1,0.571,0.783,0.832,0,another takeover
+William,can,no asking,12630,12671,41,0.191,1.627,1.436,1,0.259,0.505,1.651,0,"success, no further takeover"
+William,can,no asking,12916,12951,35,-0.327,1.461,1.788,1,0.069,0.49,1.321,0,"success, no further takeover"
+William,can,no asking,14122,14165,43,-0.747,1.226,1.972,1,0.0,0.479,1.709,0,"success, no further takeover"
+William,can,no asking,15086,15107,21,0.498,1.4,0.902,1,0.426,0.49,0.741,0,another takeover
+William,can,no asking,15157,15189,32,3.244,5.241,1.996,1,0.66,0.775,1.239,0,"success, no further takeover"
+William,can,no asking,15307,15360,53,-0.696,1.303,1.999,1,0.002,0.483,2.11,0,another takeover
+William,can,no asking,15432,15464,32,3.445,5.004,1.56,1,0.676,0.761,1.239,0,"success, no further takeover"
+William,can,no asking,16345,16391,46,0.062,1.666,1.605,1,0.35,0.556,1.973,0,"success, no further takeover"
+William,can,no asking,16612,16673,61,-0.607,1.526,2.133,1,0.024,0.549,2.581,0,"success, no further takeover"
+William,can,no asking,17802,17853,51,-0.152,0.219,0.372,1,0.285,0.411,2.171,0,another takeover
+William,can,no asking,17898,17999,101,0.037,5.861,5.824,1,0.337,0.834,4.26,0,"success, no further takeover"
+William,can,no asking,18427,18451,24,0.857,1.841,0.984,1,0.433,0.536,0.751,0,"success, no further takeover"
+William,can,no asking,18698,18725,27,-0.047,1.57,1.617,1,0.191,0.505,0.839,0,"success, no further takeover"
+William,can,no asking,19432,19480,48,0.254,1.042,0.789,1,0.25,0.456,1.607,0,"success, no further takeover"
+William,can,no asking,19882,19932,50,-0.576,2.033,2.609,1,0.003,0.552,1.687,0,"success, no further takeover"
+William,can,no asking,20907,20929,22,5.923,7.738,1.815,1,0.825,0.903,0.813,0,"success, no further takeover"
+William,can,no asking,21885,21936,51,0.407,1.263,0.857,1,0.249,0.491,2.075,0,"success, no further takeover"
+William,can,no asking,22140,22179,39,0.576,1.278,0.702,1,0.389,0.481,1.938,0,"success, no further takeover"
+William,can,no asking,24507,24526,19,0.981,1.481,0.5,1,0.438,0.476,0.493,0,"success, no further takeover"
+William,can,no asking,24756,24796,40,0.381,2.263,1.882,1,0.268,0.525,1.192,0,another takeover
+William,can,no asking,24846,24923,77,5.126,6.909,1.783,1,0.784,0.883,2.548,0,"success, no further takeover"
+William,can,no asking,27954,27984,30,0.711,2.193,1.482,1,0.327,0.546,1.256,0,"success, no further takeover"
+William,can,asking,57,257,200,0.06,-0.02,-0.08,1,0.695,0.084,nan,0,"success, no further takeover"
+William,can,asking,519,687,168,0.112,-0.011,-0.123,1,1.0,0.116,-0.136,1,"success, no further takeover"
+William,can,asking,740,787,47,0.063,0.057,-0.006,1,0.747,0.612,-0.008,1,another takeover
+William,can,asking,886,907,21,0.068,0.049,-0.019,1,0.816,0.504,-0.006,0,"success, no further takeover"
+William,can,asking,1022,1068,46,0.063,0.054,-0.009,1,0.745,0.555,-0.008,1,"failed, no further takeover"
+William,can,asking,1285,1329,44,0.061,0.057,-0.003,1,0.704,0.62,-0.008,1,another takeover
+William,can,asking,1376,1408,32,0.024,0.023,-0.001,1,0.272,0.263,-0.007,1,another takeover
+William,can,asking,1490,1507,17,0.002,-0.01,-0.012,1,0.164,0.122,-0.004,0,"success, no further takeover"
+William,can,asking,1556,1599,43,0.067,0.053,-0.013,1,0.805,0.551,-0.008,1,"failed, no further takeover"
+William,can,asking,1858,1915,57,0.053,0.027,-0.026,1,0.539,0.299,-0.011,1,"success, no further takeover"
+William,can,asking,2322,2353,31,6.629,8.758,2.129,1,0.827,0.958,1.238,1,"success, no further takeover"
+William,can,asking,2978,3022,44,-1.081,-1.196,-0.115,1,0.348,0.31,1.863,1,"success, no further takeover"
+William,can,asking,3316,3348,32,-0.889,-1.3,-0.411,1,0.398,0.264,1.278,1,"success, no further takeover"
+William,can,asking,4000,4044,44,-0.652,0.382,1.034,1,0.053,0.287,0.911,1,"success, no further takeover"
+William,can,asking,4597,4633,36,0.823,0.554,-0.269,1,0.532,0.402,0.746,1,"success, no further takeover"
+William,can,asking,4901,4937,36,0.678,0.369,-0.31,1,0.457,0.277,0.746,1,"success, no further takeover"
+William,can,asking,5182,5203,21,0.094,0.31,0.216,1,0.168,0.225,0.427,1,another takeover
+William,can,asking,5205,5248,43,0.342,0.48,0.138,1,0.252,0.362,0.899,0,"success, no further takeover"
+William,can,asking,5491,5526,35,0.506,0.409,-0.097,1,0.377,0.309,0.734,1,"success, no further takeover"
+William,can,asking,5791,5822,31,0.476,0.418,-0.058,1,0.359,0.314,0.638,1,another takeover
+William,can,asking,5877,5910,33,0.533,0.972,0.439,1,0.393,0.589,0.688,1,"success, no further takeover"
+William,can,asking,6582,6614,32,0.534,0.23,-0.303,1,0.529,0.331,0.692,1,"success, no further takeover"
+William,can,asking,6915,6951,36,0.613,0.237,-0.376,1,0.547,0.335,0.816,0,"success, no further takeover"
+William,can,asking,7218,7256,38,0.282,0.3,0.018,1,0.389,0.408,0.899,1,"success, no further takeover"
+William,can,asking,7777,7805,28,0.175,0.284,0.109,1,0.242,0.391,0.53,1,"success, no further takeover"
+William,can,asking,8086,8124,38,1.063,1.163,0.1,1,0.379,0.499,0.821,1,"success, no further takeover"
+William,can,asking,8440,8475,35,0.986,1.278,0.292,1,0.311,0.542,0.76,1,"success, no further takeover"
+William,can,asking,8690,8722,32,1.115,1.079,-0.036,1,0.444,0.396,0.707,1,"success, no further takeover"
+William,can,asking,8973,9015,42,3.78,3.845,0.065,1,0.704,0.708,0.887,1,"failed, no further takeover"
+William,can,asking,9306,9331,25,1.157,1.168,0.011,1,0.493,0.503,0.574,1,"success, no further takeover"
+William,can,asking,9547,9571,24,1.093,1.294,0.201,1,0.413,0.544,0.551,0,"success, no further takeover"
+William,can,asking,10022,10060,38,0.902,1.625,0.723,1,0.248,0.471,1.629,0,"success, no further takeover"
+William,can,asking,10506,10546,40,0.888,1.565,0.677,1,0.245,0.454,1.724,1,"success, no further takeover"
+William,can,asking,10769,10795,26,1.035,1.608,0.572,1,0.298,0.465,1.083,1,"success, no further takeover"
+William,can,asking,11272,11314,42,0.738,1.452,0.714,1,0.181,0.427,1.834,1,"success, no further takeover"
+William,can,asking,11540,11588,48,1.176,1.641,0.466,1,0.339,0.474,2.066,1,"success, no further takeover"
+William,can,asking,12621,12647,26,0.778,1.631,0.853,1,0.266,0.421,1.158,1,"success, no further takeover"
+William,can,asking,14315,14349,34,1.355,1.669,0.314,1,0.396,0.455,1.203,1,another takeover
+William,can,asking,14417,14488,71,2.697,6.76,4.063,1,0.562,0.832,2.862,1,"success, no further takeover"
+William,can,asking,15256,15308,52,1.008,2.783,1.775,1,0.311,0.579,1.971,1,"failed, no further takeover"
+William,can,asking,15612,15661,49,0.346,2.326,1.98,1,0.084,0.518,1.815,1,"success, no further takeover"
+William,can,asking,18157,18199,42,0.865,2.291,1.426,1,0.247,0.411,1.95,1,"success, no further takeover"
+William,can,asking,18414,18431,17,2.978,3.789,0.811,1,0.525,0.586,0.822,1,"success, no further takeover"
+William,can,asking,19554,19585,31,0.263,2.463,2.2,1,0.018,0.454,1.434,1,"success, no further takeover"
+William,can,asking,20570,20602,32,1.516,2.497,0.981,1,0.349,0.476,1.855,1,"success, no further takeover"
+William,can,asking,26667,26724,57,1.394,1.144,-0.25,1,0.391,0.309,2.456,1,"failed, no further takeover"
+William,can,asking,28256,28269,13,8.519,9.416,0.897,1,0.899,0.978,0.624,1,"success, no further takeover"
+William,can,asking,29211,29236,25,0.918,2.651,1.733,1,0.228,0.494,1.201,1,"success, no further takeover"
+David,can,no asking,32,124,92,0.062,0.056,-0.006,1,0.912,0.791,-0.054,0,another takeover
+David,can,no asking,464,661,197,0.064,-0.021,-0.085,1,0.918,0.094,nan,0,"success, no further takeover"
+David,can,no asking,689,795,106,0.069,0.044,-0.025,1,0.957,0.628,-0.05,0,another takeover
+David,can,no asking,800,869,69,0.042,0.034,-0.008,1,0.573,0.45,-0.025,0,another takeover
+David,can,no asking,873,931,58,0.046,0.049,0.004,1,0.657,0.702,-0.012,0,another takeover
+David,can,no asking,934,971,37,0.045,0.043,-0.002,1,0.63,0.598,-0.005,0,another takeover
+David,can,no asking,1080,1202,122,0.054,0.013,-0.042,1,0.752,0.183,-0.078,0,another takeover
+David,can,no asking,1409,1507,98,0.045,0.025,-0.02,1,0.634,0.347,-0.053,0,another takeover
+David,can,no asking,1552,1598,46,0.011,0.014,0.003,1,0.162,0.209,-0.008,0,another takeover
+David,can,no asking,1669,1692,23,-0.005,-0.028,-0.023,1,0.101,0.078,-0.004,0,"success, no further takeover"
+David,can,no asking,2182,2240,58,-1.611,-1.715,-0.104,1,0.58,0.573,0.572,0,"success, no further takeover"
+David,can,no asking,2585,2657,72,-2.293,-1.979,0.314,1,0.442,0.526,0.716,0,another takeover
+David,can,no asking,2661,2717,56,-1.974,-0.99,0.983,1,0.527,0.613,0.561,0,another takeover
+David,can,no asking,2722,2729,7,-0.596,-0.507,0.089,1,0.624,0.627,0.06,0,another takeover
+David,can,no asking,2732,2813,81,-0.202,1.446,1.649,1,0.635,0.673,0.8,0,"failed, no further takeover"
+David,can,no asking,3604,3613,9,-1.427,-2.031,-0.603,1,0.594,0.52,0.078,0,another takeover
+David,can,no asking,3615,3684,69,-2.084,-1.673,0.412,1,0.514,0.575,0.642,0,"failed, no further takeover"
+David,can,no asking,4260,4281,21,-0.825,-0.661,0.164,1,0.419,0.49,0.15,0,another takeover
+David,can,no asking,4282,4342,60,-0.645,1.956,2.601,1,0.499,0.811,0.477,0,"failed, no further takeover"
+David,can,no asking,4582,4615,33,0.28,-0.122,-0.402,1,0.756,0.69,0.235,0,"failed, no further takeover"
+David,can,no asking,5000,5008,8,-0.933,-0.887,0.045,1,0.392,0.402,0.055,0,another takeover
+David,can,no asking,5015,5029,14,-0.789,-0.772,0.017,1,0.434,0.443,0.102,0,another takeover
+David,can,no asking,5446,5455,9,-0.5,-0.455,0.046,1,0.56,0.576,0.062,0,another takeover
+David,can,no asking,5460,5476,16,-0.376,0.089,0.466,1,0.612,0.749,0.118,0,"failed, no further takeover"
+David,can,no asking,5530,5586,56,-1.37,-0.664,0.706,1,0.116,0.489,0.441,0,another takeover
+David,can,no asking,5589,5656,67,-0.698,2.121,2.819,1,0.473,0.821,0.556,0,"success, no further takeover"
+David,can,no asking,5896,5936,40,-1.134,-0.461,0.674,1,0.317,0.57,0.289,0,another takeover
+David,can,no asking,5946,5952,6,-0.363,-0.276,0.087,1,0.613,0.636,0.045,0,another takeover
+David,can,no asking,5989,6042,53,-0.014,0.736,0.75,0,0.73,0.684,0.115,0,another takeover
+David,can,no asking,6159,6183,24,8.406,9.874,1.468,1,0.938,0.998,0.105,0,"failed, no further takeover"
+David,can,no asking,7488,7500,12,-0.389,-0.53,-0.141,1,0.457,0.298,0.069,0,another takeover
+David,can,no asking,7505,7532,27,-0.508,0.158,0.666,1,0.332,0.662,0.106,0,"failed, no further takeover"
+David,can,no asking,7726,7793,67,-0.922,-0.493,0.429,1,0.02,0.35,0.105,0,another takeover
+David,can,no asking,7887,7915,28,-0.787,-0.551,0.236,1,0.056,0.261,0.108,0,"failed, no further takeover"
+David,can,no asking,8133,8191,58,-0.703,-0.362,0.341,1,0.172,0.722,-0.091,0,another takeover
+David,can,no asking,8904,8953,49,-0.65,0.231,0.881,1,0.273,0.744,-0.069,0,"success, no further takeover"
+David,can,no asking,9342,9361,19,-0.82,-0.721,0.099,1,0.076,0.154,-0.026,0,another takeover
+David,can,no asking,9362,9403,41,-0.717,0.759,1.476,1,0.159,0.752,-0.05,0,"failed, no further takeover"
+David,can,no asking,9478,9487,9,-0.368,-0.372,-0.004,1,0.695,0.687,-0.009,0,another takeover
+David,can,no asking,9921,9979,58,-0.802,0.627,1.429,1,0.091,0.747,-0.091,0,"success, no further takeover"
+David,can,no asking,10734,10748,14,-0.605,0.229,0.834,1,0.424,0.736,-0.006,0,"failed, no further takeover"
+David,can,no asking,11409,11436,27,-0.726,-0.517,0.209,1,0.149,0.55,-0.013,0,another takeover
+David,can,no asking,11447,11468,21,-0.128,-0.474,-0.346,1,0.725,0.602,-0.008,0,another takeover
+David,can,no asking,11602,11621,19,8.311,9.013,0.702,1,0.972,0.986,-0.009,0,"failed, no further takeover"
+David,can,no asking,12119,12185,66,-0.774,0.502,1.276,1,0.007,0.633,-0.016,0,"success, no further takeover"
+David,can,no asking,12463,12508,45,-0.731,0.854,1.585,1,0.016,0.658,-0.03,0,another takeover
+David,can,no asking,12570,12663,93,-0.223,5.56,5.783,1,0.586,0.859,0.128,0,"success, no further takeover"
+David,can,no asking,12763,12852,89,-0.381,1.237,1.618,1,0.566,0.672,0.129,0,"failed, no further takeover"
+David,can,no asking,13413,13451,38,-0.629,1.241,1.87,1,0.087,0.672,-0.024,0,"success, no further takeover"
+David,can,no asking,14200,14221,21,-0.9,-0.87,0.03,1,0.083,0.088,-0.005,0,"failed, no further takeover"
+David,can,no asking,14467,14560,93,-0.798,-0.035,0.764,1,0.11,0.603,1.69,0,another takeover
+David,can,no asking,14807,14833,26,-0.586,-0.48,0.106,1,0.277,0.454,-0.013,0,"failed, no further takeover"
+David,can,no asking,15437,15448,11,0.996,-0.357,-1.352,1,0.661,0.584,0.001,0,another takeover
+David,can,no asking,15449,15455,6,-0.258,-0.327,-0.069,1,0.591,0.588,0.003,0,another takeover
+David,can,no asking,15459,15466,7,-0.099,-0.291,-0.193,1,0.598,0.59,0.003,0,another takeover
+David,can,no asking,15486,15494,8,1.413,1.222,-0.19,1,0.681,0.67,0.002,0,another takeover
+David,can,no asking,16955,17016,61,-0.825,-0.498,0.327,1,0.011,0.466,1.252,0,another takeover
+David,can,no asking,17021,17031,10,-0.407,-0.395,0.012,1,0.484,0.487,0.111,0,another takeover
+David,can,no asking,17034,17069,35,-0.424,-0.377,0.046,1,0.482,0.493,0.633,0,another takeover
+David,can,no asking,17074,17179,105,-0.364,2.176,2.54,1,0.496,0.702,2.779,0,"failed, no further takeover"
+David,can,no asking,17363,17404,41,-0.432,1.117,1.549,1,0.482,0.604,0.759,0,"success, no further takeover"
+David,can,no asking,17768,17819,51,-0.649,-0.416,0.233,1,0.188,0.483,0.97,0,another takeover
+David,can,no asking,17851,17863,12,-0.771,0.158,0.929,1,0.018,0.54,0.17,0,another takeover
+David,can,no asking,17868,17879,11,0.165,0.204,0.039,1,0.54,0.544,0.139,0,another takeover
+David,can,no asking,18394,18431,37,-0.798,-0.7,0.098,1,0.103,0.288,0.042,0,another takeover
+David,can,no asking,18432,18440,8,-0.691,-0.706,-0.015,1,0.316,0.262,0.012,0,another takeover
+David,can,no asking,18442,18497,55,-0.711,-0.777,-0.066,1,0.246,0.119,0.138,0,another takeover
+David,can,no asking,18498,18613,115,-0.781,3.231,4.012,1,0.116,0.92,1.165,0,"failed, no further takeover"
+David,can,no asking,19009,19022,13,1.042,-0.542,-1.584,1,0.784,0.569,0.023,0,"failed, no further takeover"
+David,can,no asking,19400,19416,16,3.021,3.146,0.125,1,0.912,0.917,0.027,0,"success, no further takeover"
+David,can,no asking,20418,20434,16,-0.142,0.55,0.692,1,0.587,0.634,0.047,0,"success, no further takeover"
+David,can,no asking,21571,21578,7,-0.286,0.011,0.297,1,0.575,0.596,0.019,0,"success, no further takeover"
+David,can,no asking,22123,22157,34,-0.852,0.344,1.195,1,0.065,0.628,0.101,0,"success, no further takeover"
+David,can,no asking,23012,23066,54,-0.767,0.587,1.354,1,0.217,0.648,0.319,0,"success, no further takeover"
+David,can,no asking,23353,23406,53,-0.883,-0.242,0.641,1,0.041,0.569,0.302,0,"success, no further takeover"
+David,can,no asking,24062,24093,31,-0.245,-0.863,-0.618,1,0.6,0.051,0.015,0,another takeover
+David,can,no asking,24137,24177,40,-0.875,0.674,1.549,1,0.043,0.646,0.046,0,"failed, no further takeover"
+David,can,no asking,24563,24635,72,-0.597,2.758,3.355,1,0.388,0.786,0.114,0,"success, no further takeover"
+David,can,no asking,25109,25205,96,-0.646,2.265,2.911,1,0.293,0.755,0.373,0,"success, no further takeover"
+David,can,no asking,25636,25661,25,0.824,4.921,4.097,1,0.658,0.876,0.014,0,"failed, no further takeover"
+David,can,no asking,27120,27169,49,-1.13,-0.693,0.437,1,0.032,0.329,0.029,0,"success, no further takeover"
+David,can,asking,749,927,178,0.062,0.008,-0.053,1,0.759,0.042,nan,1,"success, no further takeover"
+David,can,asking,945,988,43,0.064,0.021,-0.043,1,0.825,0.089,-0.014,1,another takeover
+David,can,asking,1005,1173,168,0.035,-0.012,-0.047,1,0.236,0.009,nan,0,"success, no further takeover"
+David,can,asking,1191,1231,40,0.051,0.046,-0.005,1,0.474,0.369,-0.009,1,another takeover
+David,can,asking,1249,1275,26,0.051,0.055,0.004,1,0.467,0.549,-0.001,0,another takeover
+David,can,asking,1523,1584,61,0.019,0.03,0.011,1,0.077,0.168,0.049,1,another takeover
+David,can,asking,1808,1814,6,0.037,0.028,-0.009,1,0.259,0.136,0.001,1,another takeover
+David,can,asking,1817,1826,9,0.031,0.041,0.01,1,0.199,0.29,0.001,0,another takeover
+David,can,asking,1838,1845,7,0.051,0.046,-0.005,1,0.46,0.371,0.001,0,another takeover
+David,can,asking,1846,1860,14,0.045,0.045,-0.0,1,0.36,0.357,0.003,0,another takeover
+David,can,asking,1942,2088,146,0.1,2.443,2.343,0,0.981,0.55,10.016,1,"failed, no further takeover"
+David,can,asking,2483,2593,110,-0.723,-1.699,-0.976,1,0.444,0.258,8.193,1,"failed, no further takeover"
+David,can,asking,2788,2809,21,-1.742,-1.787,-0.044,1,0.209,0.078,0.747,0,another takeover
+David,can,asking,2856,2880,24,-1.612,-1.582,0.03,1,0.297,0.316,0.848,0,another takeover
+David,can,asking,2981,2993,12,8.492,6.563,-1.929,1,0.883,0.706,0.366,0,"failed, no further takeover"
+David,can,asking,3113,3171,58,-1.247,-1.709,-0.462,1,0.403,0.247,2.929,0,"failed, no further takeover"
+David,can,asking,3349,3511,162,-1.767,8.493,10.26,1,0.162,0.885,10.566,0,"success, no further takeover"
+David,can,asking,3601,3625,24,-1.728,-1.751,-0.023,1,0.228,0.201,0.848,0,another takeover
+David,can,asking,3717,3781,64,-0.826,-1.581,-0.755,1,0.438,0.317,3.427,1,another takeover
+David,can,asking,3784,3806,22,-1.415,-0.953,0.462,1,0.371,0.43,0.786,0,another takeover
+David,can,asking,3831,3868,37,-1.511,-1.664,-0.154,1,0.346,0.275,1.335,1,another takeover
+David,can,asking,3870,3899,29,-1.609,-0.696,0.914,1,0.298,0.449,1.042,0,"failed, no further takeover"
+David,can,asking,3993,4062,69,-1.759,1.676,3.435,0,0.184,0.462,3.15,0,"success, no further takeover"
+David,can,asking,4324,4366,42,0.594,1.412,0.818,1,0.351,0.434,1.389,1,another takeover
+David,can,asking,4655,4858,203,4.009,8.51,4.5,1,0.651,0.966,9.653,1,"success, no further takeover"
+David,can,asking,4969,4979,10,0.452,0.661,0.209,1,0.282,0.377,0.248,1,another takeover
+David,can,asking,4981,4998,17,0.679,0.43,-0.249,1,0.382,0.272,0.448,0,another takeover
+David,can,asking,4999,5039,40,0.413,1.25,0.836,1,0.26,0.428,1.299,0,"success, no further takeover"
+David,can,asking,5295,5368,73,0.505,1.972,1.467,1,0.312,0.49,3.454,1,another takeover
+David,can,asking,5570,5581,11,0.429,0.489,0.061,1,0.27,0.306,0.272,1,another takeover
+David,can,asking,5582,5616,34,0.51,0.961,0.451,1,0.316,0.421,1.02,0,"success, no further takeover"
+David,can,asking,6096,6118,22,0.603,1.183,0.58,1,0.361,0.503,0.436,1,"failed, no further takeover"
+David,can,asking,6295,6363,68,-0.046,1.129,1.174,1,0.028,0.484,1.701,0,"failed, no further takeover"
+David,can,asking,6403,6483,80,-0.004,1.337,1.34,1,0.087,0.556,2.146,0,"success, no further takeover"
+David,can,asking,6819,6843,24,2.58,2.775,0.195,1,0.759,0.775,0.482,0,"success, no further takeover"
+David,can,asking,7062,7076,14,0.337,0.293,-0.043,1,0.283,0.263,0.261,1,another takeover
+David,can,asking,7081,7125,44,0.197,1.293,1.097,1,0.223,0.539,0.953,0,"success, no further takeover"
+David,can,asking,7361,7392,31,0.066,0.97,0.904,1,0.172,0.444,0.651,1,another takeover
+David,can,asking,7481,7486,5,4.656,4.54,-0.116,1,0.876,0.871,0.076,1,another takeover
+David,can,asking,7575,7602,27,0.013,0.755,0.741,1,0.109,0.401,0.572,1,another takeover
+David,can,asking,7608,7623,15,0.795,1.32,0.525,1,0.41,0.551,0.281,0,another takeover
+David,can,asking,7626,7632,6,1.154,1.234,0.08,1,0.491,0.52,0.092,0,another takeover
+David,can,asking,7701,7722,21,0.806,0.594,-0.212,1,0.416,0.36,0.405,1,another takeover
+David,can,asking,7731,7747,16,0.822,0.875,0.053,1,0.421,0.432,0.296,0,"failed, no further takeover"
+David,can,asking,7850,7920,70,0.66,1.634,0.974,1,0.369,0.613,1.798,0,"success, no further takeover"
+David,can,asking,8202,8261,59,-0.176,2.009,2.185,1,0.228,0.716,0.845,1,"failed, no further takeover"
+David,can,asking,8451,8466,15,8.406,8.268,-0.138,1,0.938,0.923,0.233,0,"success, no further takeover"
+David,can,asking,8664,8684,20,3.68,4.084,0.404,1,0.797,0.807,0.31,0,"success, no further takeover"
+David,can,asking,8828,8843,15,-0.275,-0.274,0.001,1,0.084,0.085,0.233,1,another takeover
+David,can,asking,8845,8860,15,-0.287,-0.12,0.167,1,0.075,0.279,0.233,0,another takeover
+David,can,asking,8915,8929,14,-0.062,0.485,0.547,1,0.322,0.509,0.218,1,another takeover
+David,can,asking,8932,8963,31,0.473,0.084,-0.389,1,0.5,0.371,0.518,0,another takeover
+David,can,asking,8969,9046,77,0.37,0.185,-0.185,1,0.464,0.407,0.946,0,another takeover
+David,can,asking,9186,9202,16,-0.248,-0.248,0.0,1,0.11,0.11,0.246,0,another takeover
+David,can,asking,9356,9442,86,0.466,1.467,1.001,1,0.495,0.695,1.092,1,another takeover
+David,can,asking,9462,9483,21,1.99,1.118,-0.872,1,0.714,0.664,0.331,0,"failed, no further takeover"
+David,can,asking,9577,9602,25,0.591,1.213,0.622,1,0.589,0.674,0.417,1,"failed, no further takeover"
+David,can,asking,9676,9741,65,0.457,1.272,0.815,1,0.489,0.685,0.877,0,"success, no further takeover"
+David,can,asking,9996,10005,9,1.415,2.156,0.741,0,0.692,0.744,0.093,1,"failed, no further takeover"
+David,can,asking,10200,10279,79,0.159,4.765,4.606,1,0.504,0.853,1.782,1,"success, no further takeover"
+David,can,asking,10452,10491,39,0.521,0.315,-0.206,1,0.645,0.581,0.719,1,another takeover
+David,can,asking,10517,10562,45,-0.523,-0.322,0.201,1,0.113,0.36,0.839,1,"failed, no further takeover"
+David,can,asking,11842,11883,41,0.3,0.107,-0.193,1,0.574,0.493,0.766,1,another takeover
+David,can,asking,11893,11922,29,1.381,0.566,-0.815,1,0.725,0.655,0.49,0,"failed, no further takeover"
+David,can,asking,12049,12059,10,0.293,-0.091,-0.384,1,0.43,0.272,0.286,1,another takeover
+David,can,asking,12063,12068,5,-0.148,-0.207,-0.059,1,0.254,0.24,0.128,0,another takeover
+David,can,asking,12171,12188,17,5.179,5.734,0.554,1,0.785,0.802,0.542,0,"success, no further takeover"
+David,can,asking,12890,12925,35,1.996,1.633,-0.363,1,0.556,0.525,1.077,0,"success, no further takeover"
+David,can,asking,14217,14230,13,-0.734,-0.017,0.718,1,0.188,0.528,0.205,1,another takeover
+David,can,asking,14231,14240,9,-0.008,-0.115,-0.107,1,0.531,0.495,0.142,0,another takeover
+David,can,asking,14413,14479,66,-1.006,-0.121,0.885,1,0.043,0.491,2.068,1,another takeover
+David,can,asking,14480,14525,45,-0.128,1.38,1.508,1,0.488,0.631,0.849,0,"failed, no further takeover"
+David,can,asking,16162,16180,18,1.277,1.774,0.497,1,0.574,0.619,0.314,1,"failed, no further takeover"
+David,can,asking,16306,16358,52,-1.445,1.562,3.007,1,0.004,0.599,1.629,1,another takeover
+David,can,asking,16359,16389,30,1.605,2.381,0.775,1,0.603,0.648,0.515,0,"success, no further takeover"
+David,can,asking,16601,16658,57,1.344,2.186,0.842,1,0.577,0.634,1.948,1,"success, no further takeover"
+David,can,asking,16837,16944,107,-0.924,1.699,2.623,1,0.034,0.611,4.039,1,another takeover
+David,can,asking,16969,17103,134,1.33,9.844,8.514,1,0.576,0.996,5.123,1,"success, no further takeover"
+David,can,asking,17731,17743,12,-1.44,0.187,1.627,1,0.004,0.542,0.213,1,another takeover
+David,can,asking,17750,17771,21,1.45,1.523,0.073,1,0.586,0.595,0.364,0,"success, no further takeover"
+David,can,asking,19495,19564,69,-0.918,-0.355,0.563,1,0.077,0.372,3.231,1,"failed, no further takeover"
+David,can,asking,21103,21117,14,-0.875,0.686,1.561,1,0.028,0.474,0.45,1,"success, no further takeover"
+David,can,asking,21622,21655,33,-0.223,-0.151,0.071,1,0.286,0.31,1.186,1,another takeover
+David,can,asking,21681,21700,19,-0.224,0.715,0.939,1,0.286,0.482,0.609,1,another takeover
+David,can,asking,21833,21847,14,8.032,8.033,0.001,1,0.892,0.892,0.45,0,"success, no further takeover"
+David,can,asking,23183,23196,13,-0.714,0.459,1.173,1,0.013,0.384,0.398,1,another takeover
+David,can,asking,23197,23205,8,0.543,0.706,0.163,1,0.398,0.446,0.233,0,"failed, no further takeover"
+David,can,asking,23702,23723,21,0.626,0.813,0.187,1,0.426,0.471,0.703,1,"success, no further takeover"
+David,can,asking,25980,25991,11,7.96,8.858,0.899,1,0.882,0.943,0.366,1,"success, no further takeover"
+Ben,can,no asking,39,127,88,0.057,0.056,-0.001,1,0.6,0.503,nan,0,another takeover
+Ben,can,no asking,155,283,128,0.066,-0.002,-0.069,1,0.973,0.146,nan,0,"success, no further takeover"
+Ben,can,no asking,302,367,65,0.053,0.056,0.004,1,0.335,0.541,nan,0,another takeover
+Ben,can,no asking,385,396,11,0.061,0.05,-0.012,1,0.876,0.27,0.001,0,another takeover
+Ben,can,no asking,399,430,31,0.048,0.048,-0.0,1,0.259,0.259,0.003,0,"failed, no further takeover"
+Ben,can,no asking,439,624,185,0.058,-0.022,-0.081,1,0.73,0.076,nan,0,"success, no further takeover"
+Ben,can,no asking,628,706,78,0.005,0.036,0.031,1,0.2,0.211,nan,0,another takeover
+Ben,can,no asking,712,752,40,0.043,-0.229,-0.272,1,0.232,0.016,nan,0,"failed, no further takeover"
+Ben,can,no asking,764,953,189,0.061,-0.015,-0.076,1,0.876,0.103,nan,0,"success, no further takeover"
+Ben,can,no asking,1060,1240,180,0.05,-0.018,-0.067,1,0.276,0.086,nan,0,another takeover
+Ben,can,no asking,1657,1838,181,0.005,-0.029,-0.034,1,0.2,0.059,nan,0,"success, no further takeover"
+Ben,can,no asking,1842,1927,85,0.054,0.005,-0.048,1,0.368,0.205,nan,0,"failed, no further takeover"
+Ben,can,no asking,1934,2007,73,0.049,-0.25,-0.299,0,0.259,0.349,1.525,0,"failed, no further takeover"
+Ben,can,no asking,2011,2177,166,-2.459,8.714,11.174,1,0.027,0.809,nan,0,"success, no further takeover"
+Ben,can,no asking,2291,2338,47,-2.221,-1.179,1.043,1,0.158,0.318,0.873,0,"failed, no further takeover"
+Ben,can,no asking,2360,2451,91,-2.446,-0.873,1.573,1,0.044,0.331,2.195,0,"failed, no further takeover"
+Ben,can,no asking,2487,2569,82,-2.411,-2.08,0.331,1,0.068,0.176,1.763,0,another takeover
+Ben,can,no asking,2632,2644,12,6.957,7.045,0.089,1,0.555,0.564,0.248,0,another takeover
+Ben,can,no asking,2902,2921,19,7.962,7.96,-0.002,1,0.671,0.671,0.395,0,another takeover
+Ben,can,no asking,2966,2980,14,8.97,8.893,-0.077,1,0.905,0.86,0.291,0,another takeover
+Ben,can,no asking,3011,3036,25,8.864,9.317,0.453,1,0.841,0.956,0.522,0,"success, no further takeover"
+Ben,can,no asking,3173,3183,10,-1.781,-2.061,-0.28,1,0.282,0.178,0.193,0,another takeover
+Ben,can,no asking,3191,3258,67,-1.753,-1.826,-0.073,1,0.283,0.268,1.326,0,another takeover
+Ben,can,no asking,3302,3321,19,-0.703,1.199,1.902,1,0.334,0.398,0.395,0,another takeover
+Ben,can,no asking,3502,3595,93,-2.429,-2.025,0.404,1,0.06,0.188,2.373,0,another takeover
+Ben,can,no asking,3659,3673,14,6.686,6.636,-0.049,1,0.53,0.527,0.291,0,"success, no further takeover"
+Ben,can,no asking,3795,3871,76,-2.348,-2.015,0.333,1,0.103,0.194,1.559,0,another takeover
+Ben,can,no asking,3902,3923,21,0.181,1.32,1.139,1,0.368,0.4,0.435,0,another takeover
+Ben,can,no asking,4258,4342,84,-1.109,1.109,2.219,1,0.134,0.604,1.597,0,another takeover
+Ben,can,no asking,4453,4511,58,6.474,8.963,2.49,1,0.912,0.965,1.255,0,"success, no further takeover"
+Ben,can,no asking,4654,4734,80,-1.189,-0.016,1.173,1,0.065,0.435,1.606,0,"success, no further takeover"
+Ben,can,no asking,4940,5005,65,-1.207,-0.351,0.856,1,0.032,0.366,1.425,0,"failed, no further takeover"
+Ben,can,no asking,5050,5111,61,-1.131,-0.16,0.971,1,0.125,0.406,1.307,0,another takeover
+Ben,can,no asking,5164,5179,15,0.161,0.051,-0.11,1,0.468,0.443,0.244,0,another takeover
+Ben,can,no asking,5183,5219,36,0.093,0.393,0.3,1,0.451,0.501,0.674,0,another takeover
+Ben,can,no asking,5546,5642,96,-1.114,0.752,1.866,1,0.133,0.552,1.55,0,another takeover
+Ben,can,no asking,5684,5715,31,0.973,1.509,0.536,1,0.583,0.63,0.586,0,another takeover
+Ben,can,no asking,5725,5756,31,1.033,2.948,1.916,1,0.593,0.731,0.586,0,another takeover
+Ben,can,no asking,5772,5798,26,3.901,2.743,-1.158,1,0.805,0.709,0.474,0,"failed, no further takeover"
+Ben,can,no asking,5816,5913,97,-1.185,1.506,2.691,1,0.07,0.628,1.538,0,another takeover
+Ben,can,no asking,6016,6063,47,6.661,8.559,1.898,1,0.726,0.931,3.222,0,another takeover
+Ben,can,no asking,6064,6085,21,8.632,9.424,0.792,1,0.938,0.976,1.28,0,another takeover
+Ben,can,no asking,6087,6101,14,9.7,9.63,-0.07,1,0.988,0.985,0.85,0,"success, no further takeover"
+Ben,can,no asking,6121,6178,57,-0.504,0.213,0.717,1,0.099,0.206,3.855,0,another takeover
+Ben,can,no asking,6254,6276,22,5.621,5.039,-0.582,1,0.657,0.614,1.356,0,"failed, no further takeover"
+Ben,can,no asking,6348,6443,95,-0.502,-0.342,0.161,1,0.101,0.13,5.99,0,"success, no further takeover"
+Ben,can,no asking,6584,6651,67,-0.503,0.511,1.013,1,0.101,0.216,4.49,0,"failed, no further takeover"
+Ben,can,no asking,6659,6758,99,-0.531,-0.344,0.187,1,0.055,0.128,6.132,0,"success, no further takeover"
+Ben,can,no asking,6972,7031,59,-0.525,-0.324,0.201,1,0.07,0.148,3.957,0,"success, no further takeover"
+Ben,can,no asking,7212,7265,53,-0.466,-0.335,0.131,1,0.11,0.14,3.589,0,another takeover
+Ben,can,no asking,7312,7362,50,-0.344,0.846,1.19,1,0.127,0.251,3.407,0,another takeover
+Ben,can,no asking,7495,7578,83,-0.534,-0.324,0.21,1,0.048,0.149,5.315,0,"failed, no further takeover"
+Ben,can,no asking,7735,7824,89,-0.54,-0.326,0.213,1,0.027,0.146,5.722,0,"failed, no further takeover"
+Ben,can,no asking,7834,7888,54,-0.531,0.176,0.707,1,0.055,0.205,3.631,0,"failed, no further takeover"
+Ben,can,no asking,8219,8274,55,-0.495,-0.209,0.286,1,0.288,0.335,3.971,0,"failed, no further takeover"
+Ben,can,no asking,8297,8431,134,-0.554,4.314,4.868,1,0.13,0.717,9.565,0,another takeover
+Ben,can,no asking,8432,8439,7,4.35,4.453,0.104,1,0.718,0.728,0.323,0,another takeover
+Ben,can,no asking,8440,8480,40,4.407,5.038,0.631,1,0.72,0.767,2.793,0,another takeover
+Ben,can,no asking,8481,8562,81,5.036,4.458,-0.578,1,0.766,0.73,5.91,0,"failed, no further takeover"
+Ben,can,no asking,8595,8646,51,-0.527,-1.379,-0.852,1,0.2,0.024,3.642,0,"success, no further takeover"
+Ben,can,no asking,9026,9113,87,-0.554,0.247,0.801,1,0.13,0.428,6.32,0,"success, no further takeover"
+Ben,can,no asking,9278,9310,32,-0.534,-0.302,0.232,1,0.167,0.316,2.168,0,another takeover
+Ben,can,no asking,9366,9431,65,-0.564,-0.344,0.22,1,0.117,0.314,4.735,0,"failed, no further takeover"
+Ben,can,no asking,9461,9520,59,-0.554,-1.593,-1.039,1,0.13,0.012,4.248,0,another takeover
+Ben,can,no asking,9525,9539,14,-1.718,-1.729,-0.012,1,0.003,0.002,0.822,0,"success, no further takeover"
+Ben,can,no asking,9669,9715,46,-0.521,-0.841,-0.32,1,0.243,0.078,3.248,0,another takeover
+Ben,can,no asking,9823,9835,12,5.134,5.275,0.141,1,0.771,0.784,0.691,0,another takeover
+Ben,can,no asking,9868,9878,10,8.475,8.764,0.289,1,0.939,0.954,0.526,0,"success, no further takeover"
+Ben,can,no asking,9901,9983,82,-0.532,-1.128,-0.595,1,0.171,0.039,6.03,0,"success, no further takeover"
+Ben,can,no asking,10103,10172,69,-0.733,-0.604,0.129,1,0.056,0.064,3.154,0,"failed, no further takeover"
+Ben,can,no asking,10235,10294,59,-0.783,-0.101,0.682,1,0.032,0.132,2.597,0,another takeover
+Ben,can,no asking,10455,10582,127,-0.816,-0.32,0.496,1,0.005,0.081,6.028,0,"failed, no further takeover"
+Ben,can,no asking,10590,10691,101,-0.789,0.363,1.152,1,0.022,0.202,4.407,0,another takeover
+Ben,can,no asking,10768,10887,119,0.566,8.48,7.914,1,0.221,0.956,5.375,0,"success, no further takeover"
+Ben,can,no asking,10891,10964,73,-0.793,1.797,2.59,1,0.02,0.356,3.421,0,another takeover
+Ben,can,no asking,11020,11129,109,2.656,6.772,4.116,1,0.466,0.828,4.672,0,another takeover
+Ben,can,no asking,11130,11162,32,6.833,7.048,0.215,1,0.83,0.842,1.47,0,another takeover
+Ben,can,no asking,11195,11330,135,-0.772,1.6,2.371,1,0.043,0.328,6.559,0,"success, no further takeover"
+Ben,can,no asking,11479,11582,103,-0.771,0.993,1.764,1,0.045,0.268,4.542,0,"failed, no further takeover"
+Ben,can,no asking,11623,11739,116,-0.783,-1.204,-0.421,1,0.032,0.001,5.187,0,"failed, no further takeover"
+Ben,can,no asking,11740,11845,105,-0.783,-0.688,0.095,1,0.032,0.057,4.577,0,"success, no further takeover"
+Ben,can,no asking,11990,12072,82,-0.806,-0.511,0.294,0,0.012,0.079,2.237,0,another takeover
+Ben,can,no asking,12305,12419,114,-0.774,-0.607,0.166,1,0.037,0.055,2.856,0,"success, no further takeover"
+Ben,can,no asking,12528,12647,119,-0.843,-0.008,0.835,1,0.022,0.128,2.867,0,another takeover
+Ben,can,no asking,12887,12951,64,-0.917,0.811,1.728,1,0.006,0.231,1.941,0,another takeover
+Ben,can,no asking,13127,13148,21,5.003,9.503,4.5,1,0.844,0.989,0.72,0,"failed, no further takeover"
+Ben,can,no asking,13157,13220,63,-0.925,1.028,1.953,1,0.006,0.267,1.899,0,"success, no further takeover"
+Ben,can,no asking,13344,13455,111,-0.831,3.75,4.581,1,0.027,0.626,2.733,0,"failed, no further takeover"
+Ben,can,no asking,13513,13598,85,-0.925,2.527,3.452,1,0.006,0.455,2.226,0,another takeover
+Ben,can,no asking,13645,13761,116,2.017,8.364,6.346,1,0.398,0.972,2.847,0,"failed, no further takeover"
+Ben,can,no asking,13764,13857,93,-0.925,-0.707,0.218,1,0.006,0.043,2.285,0,"success, no further takeover"
+Ben,can,no asking,13952,14050,98,-0.867,-0.118,0.75,0,0.016,0.28,1.879,0,another takeover
+Ben,can,no asking,15467,15547,80,-0.657,0.339,0.995,1,0.005,0.346,1.546,0,another takeover
+Ben,can,no asking,15993,16066,73,-0.657,-0.339,0.318,0,0.005,0.223,2.019,0,another takeover
+Ben,can,no asking,16202,16250,48,3.591,9.459,5.868,1,0.822,0.992,1.22,0,"success, no further takeover"
+Ben,can,no asking,16261,16378,117,-0.481,1.316,1.798,1,0.103,0.646,3.693,0,another takeover
+Ben,can,no asking,16379,16404,25,1.298,1.238,-0.06,1,0.644,0.634,0.468,0,another takeover
+Ben,can,no asking,16738,16799,61,-0.505,1.516,2.02,1,0.069,0.662,1.644,0,"success, no further takeover"
+Ben,can,no asking,16958,17012,54,-0.269,0.55,0.819,1,0.253,0.42,1.436,0,another takeover
+Ben,can,no asking,17247,17303,56,-0.535,1.652,2.187,1,0.041,0.678,1.519,0,another takeover
+Ben,can,no asking,17584,17606,22,0.457,0.681,0.224,1,0.414,0.478,0.402,0,"success, no further takeover"
+Ben,can,no asking,17894,17955,61,-0.587,-0.262,0.325,1,0.026,0.259,1.644,0,"success, no further takeover"
+Ben,can,no asking,18268,18303,35,4.978,7.796,2.818,1,0.838,0.928,1.492,0,"failed, no further takeover"
+Ben,can,no asking,18316,18367,51,-0.46,-0.154,0.306,1,0.215,0.42,2.325,0,another takeover
+Ben,can,no asking,18516,18540,24,8.015,9.931,1.916,1,0.943,1.0,0.944,0,"success, no further takeover"
+Ben,can,no asking,18835,18953,118,-0.535,-0.499,0.036,1,0.119,0.145,3.905,0,"failed, no further takeover"
+Ben,can,no asking,18954,19032,78,-0.455,-0.504,-0.049,1,0.235,0.141,3.269,0,another takeover
+Ben,can,no asking,19164,19190,26,5.642,8.206,2.564,1,0.871,0.955,1.062,0,another takeover
+Ben,can,no asking,20197,20357,160,-0.501,8.237,8.738,1,0.257,0.938,7.297,0,"success, no further takeover"
+Ben,can,no asking,20459,20541,82,-0.457,-0.057,0.4,1,0.307,0.476,4.199,0,"success, no further takeover"
+Ben,can,no asking,21678,21726,48,-0.637,-0.726,-0.089,1,0.051,0.007,2.24,0,another takeover
+Ben,can,no asking,21917,22057,140,-0.288,2.704,2.992,0,0.419,0.573,3.596,0,another takeover
+Ben,can,no asking,22247,22268,21,-0.49,-0.514,-0.024,1,0.234,0.183,0.403,0,another takeover
+Ben,can,no asking,22332,22376,44,-0.587,-0.298,0.289,1,0.048,0.336,1.298,0,"success, no further takeover"
+Ben,can,no asking,22514,22636,122,-0.5,3.369,3.868,1,0.222,0.698,2.174,0,"failed, no further takeover"
+Ben,can,no asking,22763,22810,47,-0.592,-0.253,0.339,1,0.039,0.345,1.395,0,another takeover
+Ben,can,no asking,22920,22933,13,4.523,4.912,0.389,1,0.799,0.828,0.266,0,"success, no further takeover"
+Ben,can,no asking,23165,23314,149,5.434,4.784,-0.651,1,0.874,0.818,4.957,0,another takeover
+Ben,can,no asking,23348,23364,16,4.722,3.546,-1.176,1,0.813,0.717,0.331,0,"failed, no further takeover"
+Ben,can,no asking,23372,23494,122,-0.553,1.881,2.433,1,0.102,0.513,2.174,0,another takeover
+Ben,can,no asking,23495,23509,14,1.821,1.29,-0.53,1,0.508,0.467,0.299,0,"success, no further takeover"
+Ben,can,no asking,23658,23726,68,-0.295,0.94,1.235,1,0.337,0.438,1.907,0,another takeover
+Ben,can,no asking,23890,23947,57,-0.568,1.049,1.617,1,0.076,0.449,1.739,0,another takeover
+Ben,can,no asking,24094,24100,6,8.568,8.739,0.172,1,0.956,0.966,0.062,0,another takeover
+Ben,can,no asking,24150,24202,52,-0.439,1.339,1.778,1,0.033,0.585,1.325,0,another takeover
+Ben,can,no asking,24310,24382,72,-0.395,-0.295,0.1,1,0.2,0.354,2.293,0,"success, no further takeover"
+Ben,can,no asking,24879,24885,6,-0.286,-0.275,0.011,1,0.366,0.377,0.062,0,"success, no further takeover"
+Ben,can,no asking,25152,25202,50,-0.776,0.261,1.036,1,0.003,0.497,1.288,0,"success, no further takeover"
+Ben,can,no asking,25685,25851,166,-0.123,0.485,0.608,1,0.452,0.513,5.379,0,another takeover
+Ben,can,no asking,25861,25918,57,0.703,0.444,-0.259,1,0.53,0.508,1.52,0,"failed, no further takeover"
+Ben,can,no asking,25987,26044,57,-0.41,0.494,0.904,0,0.121,0.418,4.197,0,"success, no further takeover"
+Ben,can,no asking,26190,26252,62,-0.448,-0.111,0.337,1,0.209,0.367,4.536,0,"success, no further takeover"
+Ben,can,no asking,26395,26486,91,-0.411,0.226,0.637,1,0.247,0.4,5.847,0,"success, no further takeover"
+Ben,can,no asking,26958,26983,25,-0.637,-1.214,-0.578,1,0.06,0.052,1.776,0,another takeover
+Ben,can,no asking,26984,27035,51,-1.267,-1.289,-0.022,1,0.049,0.049,3.764,0,another takeover
+Ben,can,no asking,27049,27056,7,-1.523,-1.546,-0.023,1,0.034,0.033,0.422,0,"failed, no further takeover"
+Ben,can,no asking,27060,27159,99,-0.389,-1.67,-1.282,1,0.276,0.018,5.964,0,"failed, no further takeover"
+Ben,can,no asking,27190,27286,96,-0.401,-0.049,0.352,1,0.266,0.371,6.123,0,"success, no further takeover"
+Ben,can,no asking,27434,27561,127,-0.36,-0.249,0.111,1,0.303,0.354,4.157,0,another takeover
+Ben,can,no asking,27606,27627,21,-0.413,-0.414,-0.001,1,0.243,0.243,1.496,0,another takeover
+Ben,can,no asking,27637,27751,114,-0.326,1.77,2.097,1,0.337,0.526,4.173,0,another takeover
+Ben,can,no asking,27759,27766,7,2.304,2.115,-0.189,1,0.583,0.557,0.422,0,"failed, no further takeover"
+Ben,can,no asking,27784,28002,218,-0.46,1.076,1.536,0,0.2,0.609,7.03,0,"failed, no further takeover"
+Ben,can,no asking,28018,28091,73,-0.556,-1.164,-0.608,1,0.353,0.008,2.704,0,another takeover
+Ben,can,no asking,28094,28123,29,-1.303,-0.116,1.187,1,0.001,0.458,0.73,0,another takeover
+Ben,can,no asking,28145,28256,111,-0.192,1.721,1.913,1,0.444,0.64,4.462,0,"failed, no further takeover"
+Ben,can,no asking,28365,28414,49,-0.928,0.518,1.447,1,0.091,0.557,1.234,0,"success, no further takeover"
+Ben,can,no asking,28975,29104,129,-1.598,0.381,1.979,1,0.0,0.526,5.231,0,"failed, no further takeover"
+Ben,can,no asking,29133,29194,61,-0.699,0.341,1.041,1,0.21,0.512,1.81,0,"success, no further takeover"
+Ben,can,no asking,29506,29566,60,0.069,-0.15,-0.219,1,0.477,0.451,1.743,0,"success, no further takeover"
+Ben,can,no asking,29792,29811,19,0.58,0.986,0.406,1,0.569,0.6,0.488,0,"success, no further takeover"
+Ben,can,asking,1,50,49,0.057,0.019,-0.038,1,0.965,0.17,-0.018,0,another takeover
+Ben,can,asking,51,66,15,0.02,0.035,0.015,1,0.17,0.287,-0.005,0,another takeover
+Ben,can,asking,67,86,19,0.035,0.043,0.009,1,0.263,0.684,-0.007,0,another takeover
+Ben,can,asking,87,114,27,0.045,0.047,0.002,1,0.743,0.819,-0.008,0,another takeover
+Ben,can,asking,334,345,11,0.035,0.042,0.007,1,0.275,0.637,-0.004,0,another takeover
+Ben,can,asking,347,522,175,0.042,-0.02,-0.062,1,0.637,0.135,nan,0,another takeover
+Ben,can,asking,571,631,60,0.063,0.031,-0.032,1,1.0,0.211,nan,0,another takeover
+Ben,can,asking,633,640,7,0.035,0.04,0.005,1,0.287,0.561,-0.002,0,another takeover
+Ben,can,asking,642,650,8,0.045,0.039,-0.007,1,0.766,0.485,-0.003,0,another takeover
+Ben,can,asking,651,667,16,0.037,0.042,0.004,1,0.415,0.632,-0.006,0,another takeover
+Ben,can,asking,671,680,9,0.047,0.057,0.01,1,0.83,0.959,-0.003,0,another takeover
+Ben,can,asking,828,912,84,0.063,0.041,-0.022,1,1.0,0.596,nan,0,another takeover
+Ben,can,asking,913,968,55,0.04,0.045,0.005,1,0.538,0.725,nan,0,another takeover
+Ben,can,asking,1117,1218,101,0.055,0.047,-0.008,1,0.918,0.836,nan,0,another takeover
+Ben,can,asking,1416,1422,6,0.039,0.038,-0.001,1,0.526,0.456,-0.002,0,another takeover
+Ben,can,asking,1843,1903,60,0.05,0.051,0.001,1,0.889,0.901,nan,1,another takeover
+Ben,can,asking,1904,1914,10,0.048,0.041,-0.007,1,0.854,0.591,-0.003,0,another takeover
+Ben,can,asking,1918,1946,28,0.051,0.047,-0.004,1,0.895,0.848,-0.008,0,another takeover
+Ben,can,asking,1996,2011,15,0.027,2.427,2.401,0,0.181,0.513,0.387,0,another takeover
+Ben,can,asking,2031,2065,34,3.935,5.709,1.774,1,0.563,0.619,1.194,0,"failed, no further takeover"
+Ben,can,asking,2099,2148,49,-2.195,-1.898,0.297,1,0.246,0.397,1.726,0,another takeover
+Ben,can,asking,2150,2166,16,-1.847,-1.951,-0.104,1,0.418,0.336,0.411,0,another takeover
+Ben,can,asking,2178,2192,14,-1.967,-1.895,0.072,1,0.321,0.399,0.354,0,another takeover
+Ben,can,asking,2198,2208,10,-1.94,-1.752,0.188,1,0.351,0.429,0.229,0,another takeover
+Ben,can,asking,2224,2349,125,-1.91,8.44,10.35,1,0.384,0.78,nan,0,"success, no further takeover"
+Ben,can,asking,2371,2477,106,-2.366,-0.522,1.844,1,0.082,0.483,0.328,0,another takeover
+Ben,can,asking,2634,2721,87,-2.384,-1.978,0.406,1,0.062,0.312,0.409,0,another takeover
+Ben,can,asking,2722,2812,90,-2.0,7.752,9.752,1,0.295,0.731,0.386,0,"failed, no further takeover"
+Ben,can,asking,2890,3084,194,-2.391,8.783,11.174,1,0.052,0.823,nan,0,"success, no further takeover"
+Ben,can,asking,3098,3215,117,-2.416,-1.547,0.868,1,0.013,0.463,nan,0,"failed, no further takeover"
+Ben,can,asking,3232,3303,71,-2.246,-1.922,0.325,1,0.231,0.377,0.493,0,another takeover
+Ben,can,asking,3304,3404,100,-1.899,7.301,9.199,1,0.396,0.698,0.292,0,"failed, no further takeover"
+Ben,can,asking,3469,3652,183,-2.308,8.926,11.234,1,0.183,0.838,nan,0,"success, no further takeover"
+Ben,can,asking,3671,3876,205,-2.345,10.137,12.482,1,0.11,0.873,nan,0,"success, no further takeover"
+Ben,can,asking,3989,3994,5,-1.985,-1.994,-0.009,1,0.306,0.299,0.075,1,another takeover
+Ben,can,asking,4084,4145,61,4.478,6.536,2.058,1,0.841,0.925,1.783,0,"success, no further takeover"
+Ben,can,asking,4255,4266,11,0.498,0.789,0.29,1,0.201,0.234,0.272,1,another takeover
+Ben,can,asking,4269,4304,35,0.882,0.018,-0.864,1,0.26,0.158,0.98,0,another takeover
+Ben,can,asking,4387,4421,34,2.444,3.795,1.351,1,0.634,0.789,0.948,1,another takeover
+Ben,can,asking,4446,4488,42,4.137,5.86,1.722,1,0.815,0.889,1.149,0,"success, no further takeover"
+Ben,can,asking,4597,4605,8,1.274,1.343,0.069,1,0.389,0.425,0.193,0,"failed, no further takeover"
+Ben,can,asking,4736,4866,130,4.5,4.366,-0.134,1,0.842,0.833,4.636,1,"failed, no further takeover"
+Ben,can,asking,4881,4970,89,-1.549,0.85,2.399,1,0.045,0.252,3.493,0,another takeover
+Ben,can,asking,5086,5136,50,2.298,6.958,4.66,1,0.598,0.951,1.356,1,"success, no further takeover"
+Ben,can,asking,5161,5272,111,-1.533,1.378,2.911,1,0.05,0.438,4.334,0,another takeover
+Ben,can,asking,5397,5435,38,6.013,6.484,0.471,1,0.905,0.923,1.048,1,"success, no further takeover"
+Ben,can,asking,5510,5569,59,-1.306,1.001,2.307,1,0.105,0.292,1.697,1,another takeover
+Ben,can,asking,5728,5770,42,6.297,7.85,1.553,1,0.919,0.985,1.149,0,"success, no further takeover"
+Ben,can,asking,5802,5820,18,-1.347,-0.449,0.898,1,0.104,0.139,0.47,0,another takeover
+Ben,can,asking,5948,6001,53,1.911,1.128,-0.782,0,0.511,0.755,0.228,1,"failed, no further takeover"
+Ben,can,asking,6159,6177,18,0.362,0.629,0.267,1,0.596,0.699,0.088,1,another takeover
+Ben,can,asking,6180,6196,16,0.553,1.05,0.496,1,0.689,0.742,0.079,0,"failed, no further takeover"
+Ben,can,asking,6260,6285,25,0.103,0.132,0.029,1,0.354,0.386,0.114,1,another takeover
+Ben,can,asking,6288,6309,21,0.129,-0.999,-1.128,1,0.384,0.024,0.105,0,another takeover
+Ben,can,asking,6313,6336,23,-0.991,-0.935,0.055,1,0.025,0.033,0.111,0,another takeover
+Ben,can,asking,6380,6479,99,-0.854,8.452,9.306,1,0.061,0.978,0.359,1,"success, no further takeover"
+Ben,can,asking,6916,7061,145,0.016,4.145,4.128,1,0.145,0.843,0.274,1,another takeover
+Ben,can,asking,7112,7134,22,9.681,9.725,0.044,1,0.998,1.0,0.104,0,another takeover
+Ben,can,asking,7281,7311,30,0.51,-0.1,-0.61,1,0.68,0.067,0.131,0,another takeover
+Ben,can,asking,7320,7415,95,-0.575,0.246,0.821,1,0.063,0.485,0.344,0,"failed, no further takeover"
+Ben,can,asking,7476,7501,25,0.159,0.236,0.077,1,0.415,0.479,0.114,1,another takeover
+Ben,can,asking,7502,7563,61,0.23,0.101,-0.129,1,0.476,0.351,0.259,0,another takeover
+Ben,can,asking,7658,7675,17,2.894,2.869,-0.025,1,0.822,0.821,0.082,0,another takeover
+Ben,can,asking,7715,7734,19,6.74,6.146,-0.594,1,0.92,0.89,0.095,0,another takeover
+Ben,can,asking,7808,7910,102,0.06,0.119,0.06,1,0.274,0.375,0.348,0,"success, no further takeover"
+Ben,can,asking,8075,8154,79,-0.312,-0.42,-0.108,1,0.269,0.086,4.544,0,"success, no further takeover"
+Ben,can,asking,8299,8389,90,-0.296,-0.4,-0.104,1,0.369,0.101,5.432,0,"success, no further takeover"
+Ben,can,asking,8581,8611,30,-0.31,-0.382,-0.072,1,0.279,0.131,1.044,1,another takeover
+Ben,can,asking,8650,8663,13,-0.427,-0.411,0.016,1,0.079,0.092,0.189,1,"failed, no further takeover"
+Ben,can,asking,8764,8797,33,-0.296,-0.275,0.021,1,0.369,0.431,1.235,1,another takeover
+Ben,can,asking,8851,8891,40,-0.271,-0.433,-0.161,1,0.443,0.072,1.767,1,another takeover
+Ben,can,asking,8903,8952,49,-0.321,-0.903,-0.582,1,0.251,0.007,2.408,0,another takeover
+Ben,can,asking,8959,8967,8,-0.501,-0.604,-0.104,1,0.037,0.024,0.096,0,"failed, no further takeover"
+Ben,can,asking,9032,9081,49,-0.367,-0.486,-0.119,1,0.154,0.044,2.408,1,another takeover
+Ben,can,asking,9097,9118,21,-0.517,-0.416,0.101,1,0.032,0.088,0.525,0,another takeover
+Ben,can,asking,9301,9363,62,-0.327,-0.397,-0.07,1,0.236,0.107,3.481,0,"success, no further takeover"
+Ben,can,asking,9548,9641,93,-0.591,-0.424,0.167,1,0.024,0.084,5.533,1,another takeover
+Ben,can,asking,9783,9795,12,6.486,8.898,2.413,1,0.934,0.988,0.16,1,another takeover
+Ben,can,asking,9821,9869,48,-0.372,-0.398,-0.026,1,0.146,0.103,2.31,0,"success, no further takeover"
+Ben,can,asking,10057,10102,45,-0.561,-0.846,-0.286,1,0.191,0.033,2.864,1,"failed, no further takeover"
+Ben,can,asking,10153,10219,66,-0.423,-0.666,-0.244,1,0.549,0.089,5.21,1,another takeover
+Ben,can,asking,10278,10348,70,-0.84,1.218,2.058,1,0.033,0.704,5.577,0,another takeover
+Ben,can,asking,10392,10424,32,4.407,6.148,1.741,1,0.793,0.838,0.344,0,another takeover
+Ben,can,asking,10514,10548,34,-0.481,-0.537,-0.056,1,0.295,0.215,0.847,1,another takeover
+Ben,can,asking,10597,10627,30,-0.608,-0.719,-0.111,1,0.124,0.067,0.248,1,"failed, no further takeover"
+Ben,can,asking,10689,10748,59,-0.477,-0.722,-0.244,1,0.3,0.066,4.482,1,another takeover
+Ben,can,asking,10752,10760,8,-0.559,-0.551,0.008,1,0.192,0.199,0.006,0,"failed, no further takeover"
+Ben,can,asking,10835,10899,64,-0.434,-0.607,-0.172,1,0.439,0.125,4.996,1,another takeover
+Ben,can,asking,10900,10909,9,-0.595,-0.548,0.046,1,0.139,0.205,0.007,0,"failed, no further takeover"
+Ben,can,asking,10970,11044,74,-0.414,-0.641,-0.227,1,0.605,0.097,5.708,1,another takeover
+Ben,can,asking,11118,11124,6,-0.445,-0.447,-0.002,1,0.378,0.369,0.004,0,another takeover
+Ben,can,asking,11161,11198,37,-0.504,-0.54,-0.036,1,0.253,0.213,1.496,1,another takeover
+Ben,can,asking,11199,11248,49,-0.539,-0.602,-0.063,1,0.214,0.129,3.421,0,another takeover
+Ben,can,asking,11405,11422,17,8.465,9.587,1.122,1,0.973,0.987,0.021,1,another takeover
+Ben,can,asking,11431,11469,38,9.696,9.867,0.171,1,0.992,0.998,1.77,0,"success, no further takeover"
+Ben,can,asking,11509,11550,41,-0.56,-0.57,-0.01,1,0.191,0.176,2.203,1,another takeover
+Ben,can,asking,11558,11602,44,-0.598,1.098,1.696,1,0.133,0.703,2.569,0,"failed, no further takeover"
+Ben,can,asking,11648,11731,83,-0.4,-0.576,-0.176,1,0.632,0.164,6.258,1,another takeover
+Ben,can,asking,11780,11881,101,-0.321,3.105,3.426,1,0.677,0.743,7.52,1,"success, no further takeover"
+Ben,can,asking,11967,12060,93,-0.394,-0.044,0.35,0,0.648,0.284,5.131,0,"success, no further takeover"
+Ben,can,asking,12259,12333,74,-0.457,-0.042,0.415,1,0.043,0.285,3.99,1,"success, no further takeover"
+Ben,can,asking,12510,12615,105,-0.429,-0.128,0.301,1,0.135,0.28,5.694,0,another takeover
+Ben,can,asking,12822,12883,61,-0.429,-0.027,0.402,1,0.135,0.287,3.244,1,"success, no further takeover"
+Ben,can,asking,13050,13096,46,-0.452,0.175,0.627,1,0.051,0.311,2.322,1,"success, no further takeover"
+Ben,can,asking,13295,13366,71,-0.446,0.109,0.555,1,0.067,0.299,3.853,1,"success, no further takeover"
+Ben,can,asking,13589,13658,69,-0.433,-0.015,0.418,1,0.107,0.289,3.735,1,"success, no further takeover"
+Ben,can,asking,13865,13897,32,-0.514,-0.626,-0.112,1,0.014,0.002,1.476,1,"failed, no further takeover"
+Ben,can,asking,13979,14000,21,-0.452,-0.532,-0.08,0,0.05,0.015,0.633,1,another takeover
+Ben,can,asking,14021,14073,52,-0.496,0.1,0.596,1,0.032,0.268,2.075,0,another takeover
+Ben,can,asking,14295,14316,21,-0.441,-0.424,0.017,1,0.159,0.22,0.633,0,another takeover
+Ben,can,asking,14363,14400,37,-0.459,-0.574,-0.115,1,0.091,0.008,1.303,1,another takeover
+Ben,can,asking,14404,14488,84,-0.573,-0.065,0.508,1,0.008,0.237,3.965,0,"success, no further takeover"
+Ben,can,asking,14683,14719,36,-0.468,-0.597,-0.128,1,0.069,0.004,1.252,1,another takeover
+Ben,can,asking,14721,14765,44,-0.541,0.186,0.727,1,0.013,0.294,1.658,0,another takeover
+Ben,can,asking,14840,14855,15,2.257,2.403,0.147,1,0.666,0.68,0.426,0,"success, no further takeover"
+Ben,can,asking,14946,14967,21,-0.525,-0.53,-0.005,1,0.018,0.018,0.633,0,another takeover
+Ben,can,asking,14977,15005,28,-0.613,-0.628,-0.015,1,0.002,0.002,0.936,0,another takeover
+Ben,can,asking,15008,15064,56,-0.612,-0.038,0.574,1,0.002,0.238,2.326,0,another takeover
+Ben,can,asking,15274,15377,103,-0.489,0.135,0.624,1,0.043,0.279,5.127,1,another takeover
+Ben,can,asking,15548,15623,75,-0.443,-0.14,0.303,1,0.154,0.23,3.584,0,another takeover
+Ben,can,asking,15852,15928,76,-0.512,0.188,0.7,1,0.024,0.296,3.635,1,another takeover
+Ben,can,asking,16053,16085,32,5.252,9.079,3.827,1,0.891,0.983,1.415,0,"success, no further takeover"
+Ben,can,asking,16134,16212,78,-0.619,-0.088,0.531,1,0.062,0.38,4.227,1,"success, no further takeover"
+Ben,can,asking,16375,16396,21,-0.592,-0.561,0.032,1,0.116,0.18,0.836,0,another takeover
+Ben,can,asking,16437,16508,71,-0.618,-0.372,0.246,1,0.063,0.363,3.76,1,another takeover
+Ben,can,asking,16561,16572,11,-0.425,-0.39,0.036,1,0.356,0.362,0.324,1,another takeover
+Ben,can,asking,16578,16607,29,-0.436,-0.006,0.43,1,0.355,0.399,1.262,0,another takeover
+Ben,can,asking,16769,16859,90,-0.533,-0.013,0.52,1,0.267,0.398,5.05,0,another takeover
+Ben,can,asking,17029,17042,13,5.145,5.86,0.715,1,0.88,0.918,0.417,0,"success, no further takeover"
+Ben,can,asking,17089,17110,21,-0.603,-0.579,0.024,1,0.097,0.141,0.836,0,another takeover
+Ben,can,asking,17164,17227,63,-0.807,0.433,1.24,1,0.0,0.461,3.213,1,another takeover
+Ben,can,asking,17309,17336,27,1.358,1.338,-0.021,1,0.579,0.577,1.156,1,"failed, no further takeover"
+Ben,can,asking,17386,17453,67,-0.606,-0.059,0.548,1,0.085,0.389,3.457,1,"success, no further takeover"
+Ben,can,asking,17686,17758,72,-0.619,0.287,0.906,1,0.062,0.438,3.85,1,"success, no further takeover"
+Ben,can,asking,17914,17963,49,-0.671,-0.668,0.003,1,0.01,0.012,2.39,1,"failed, no further takeover"
+Ben,can,asking,18007,18055,48,-0.702,-0.045,0.657,1,0.152,0.413,2.767,1,another takeover
+Ben,can,asking,18088,18115,27,-1.026,-0.769,0.257,1,0.001,0.092,1.317,1,"failed, no further takeover"
+Ben,can,asking,18149,18170,21,-0.651,-0.633,0.018,1,0.267,0.317,0.895,0,another takeover
+Ben,can,asking,18218,18272,54,-0.91,-0.527,0.384,1,0.026,0.341,3.257,1,another takeover
+Ben,can,asking,18287,18308,21,-0.69,-0.639,0.051,1,0.164,0.302,0.895,1,another takeover
+Ben,can,asking,18378,18503,125,0.68,7.239,6.559,1,0.488,0.881,7.344,1,"failed, no further takeover"
+Ben,can,asking,18572,18657,85,-0.638,-0.039,0.599,1,0.304,0.416,5.445,1,"success, no further takeover"
+Ben,can,asking,18803,18872,69,-0.733,0.238,0.971,1,0.112,0.444,4.291,1,"success, no further takeover"
+Ben,can,asking,19044,19098,54,-0.766,0.311,1.077,1,0.095,0.453,3.257,1,another takeover
+Ben,can,asking,19271,19319,48,-0.822,0.474,1.296,1,0.067,0.465,2.767,1,"success, no further takeover"
+Ben,can,asking,19515,19571,56,-0.842,-0.732,0.11,1,0.059,0.114,3.42,1,another takeover
+Ben,can,asking,19626,19642,16,-0.358,-0.744,-0.386,1,0.367,0.105,0.599,0,another takeover
+Ben,can,asking,19693,19772,79,0.151,0.362,0.211,1,0.438,0.457,4.9,0,"failed, no further takeover"
+Ben,can,asking,19933,19975,42,-0.837,0.127,0.964,1,0.059,0.435,2.384,1,"success, no further takeover"
+Ben,can,asking,20292,20376,84,-0.79,0.583,1.373,1,0.229,0.536,3.365,0,"success, no further takeover"
+Ben,can,asking,20526,20590,64,-0.809,-0.001,0.808,1,0.192,0.478,2.748,1,another takeover
+Ben,can,asking,20640,20673,33,-0.598,-0.106,0.492,1,0.343,0.453,1.338,1,"success, no further takeover"
+Ben,can,asking,21112,21132,20,-0.881,-0.675,0.206,1,0.131,0.336,0.534,1,"success, no further takeover"
+Ben,can,asking,21364,21387,23,-1.006,-0.726,0.28,1,0.043,0.328,0.681,1,another takeover
+Ben,can,asking,21532,21584,52,2.992,6.391,3.399,1,0.735,0.898,2.463,1,"success, no further takeover"
+Ben,can,asking,21704,21739,35,-1.095,-1.072,0.022,1,0.025,0.03,1.447,1,"failed, no further takeover"
+Ben,can,asking,21871,21903,32,-0.896,-0.57,0.326,1,0.11,0.346,1.279,1,"failed, no further takeover"
+Ben,can,asking,22007,22055,48,-1.393,0.682,2.075,1,0.002,0.549,2.246,1,"failed, no further takeover"
+Ben,can,asking,22074,22157,83,-0.943,0.659,1.603,1,0.073,0.547,3.924,0,"success, no further takeover"
+Ben,can,asking,22341,22377,36,-0.975,-1.219,-0.244,1,0.056,0.02,1.517,1,another takeover
+Ben,can,asking,22504,22522,18,-0.385,-0.62,-0.235,1,0.364,0.306,0.578,1,another takeover
+Ben,can,asking,22703,22730,27,-0.9,-0.83,0.07,1,0.139,0.273,1.036,1,"success, no further takeover"
+Ben,can,asking,22995,23012,17,-1.071,-1.252,-0.181,1,0.044,0.012,0.53,1,"success, no further takeover"
+Ben,can,asking,23269,23310,41,-0.88,-0.85,0.03,1,0.188,0.258,1.852,0,another takeover
+Ben,can,asking,23363,23403,40,-0.932,-0.257,0.675,1,0.088,0.396,1.777,1,"success, no further takeover"
+Ben,can,asking,23602,23623,21,-0.912,-0.887,0.025,1,0.11,0.166,0.726,0,another takeover
+Ben,can,asking,23671,23706,35,-0.98,0.009,0.989,1,0.055,0.448,1.482,1,another takeover
+Ben,can,asking,23912,23967,55,-0.95,0.241,1.191,1,0.067,0.496,2.561,1,"failed, no further takeover"
+Ben,can,asking,24047,24068,21,-0.892,-0.871,0.021,1,0.141,0.172,0.202,0,another takeover
+Ben,can,asking,24165,24224,59,-0.312,0.549,0.861,1,0.499,0.687,1.205,1,"failed, no further takeover"
+Ben,can,asking,24320,24370,50,-0.813,-1.388,-0.576,1,0.322,0.005,0.952,1,another takeover
+Ben,can,asking,24456,24478,22,-1.035,-0.525,0.51,1,0.067,0.45,0.209,1,another takeover
+Ben,can,asking,24479,24495,16,-0.402,0.204,0.606,1,0.479,0.604,0.137,0,another takeover
+Ben,can,asking,24496,24505,9,0.257,0.174,-0.082,1,0.623,0.596,0.061,0,another takeover
+Ben,can,asking,24508,24514,6,0.157,0.12,-0.037,1,0.591,0.58,0.037,0,another takeover
+Ben,can,asking,24565,24586,21,0.015,0.353,0.338,1,0.562,0.652,0.202,1,"failed, no further takeover"
+Ben,can,asking,24679,24737,58,-0.944,-0.938,0.006,1,0.101,0.106,1.167,1,another takeover
+Ben,can,asking,24789,24801,12,-0.366,-0.203,0.162,1,0.487,0.516,0.089,1,another takeover
+Ben,can,asking,24804,24838,34,-0.098,0.766,0.864,1,0.547,0.714,0.516,0,another takeover
+Ben,can,asking,24914,24949,35,2.339,5.404,3.065,1,0.836,0.911,0.55,1,"failed, no further takeover"
+Ben,can,asking,25073,25124,51,-0.849,-1.282,-0.434,1,0.232,0.013,0.993,1,another takeover
+Ben,can,asking,25125,25147,22,-1.252,-0.21,1.042,1,0.017,0.512,0.209,0,another takeover
+Ben,can,asking,25201,25222,21,0.292,0.793,0.501,1,0.634,0.717,0.202,1,"success, no further takeover"
+Ben,can,asking,25486,25519,33,1.4,-0.58,-1.98,1,0.767,0.441,0.484,1,"failed, no further takeover"
+Ben,can,asking,25543,25575,32,-1.088,-1.077,0.011,1,0.049,0.052,0.48,0,"success, no further takeover"
+Ben,can,asking,25861,25882,21,-1.0,-0.996,0.004,1,0.082,0.084,0.202,1,another takeover
+Ben,can,asking,25918,25985,67,-1.17,0.212,1.382,1,0.04,0.606,1.437,1,"success, no further takeover"
+Ben,can,asking,26407,26428,21,0.103,-0.057,-0.16,1,0.357,0.32,0.7,1,another takeover
+Ben,can,asking,26517,26584,67,5.447,8.355,2.909,1,0.853,0.961,2.799,0,"failed, no further takeover"
+Ben,can,asking,26690,26730,40,-0.689,-0.034,0.655,1,0.23,0.325,1.514,1,another takeover
+Ben,can,asking,26814,26890,76,2.174,8.007,5.834,1,0.647,0.949,3.342,1,"success, no further takeover"
+Ben,can,asking,26931,26952,21,-0.95,-0.897,0.053,1,0.036,0.059,0.7,0,another takeover
+Ben,can,asking,27029,27040,11,-0.719,0.454,1.173,1,0.22,0.424,0.33,1,another takeover
+Ben,can,asking,27320,27325,5,0.129,-0.103,-0.231,1,0.362,0.309,0.127,0,another takeover
+Ben,can,asking,27383,27390,7,0.808,-0.439,-1.247,1,0.48,0.277,0.2,1,another takeover
+Ben,can,asking,27393,27414,21,0.346,0.276,-0.07,1,0.399,0.382,0.7,0,"success, no further takeover"
+Ben,can,asking,27567,27605,38,-0.933,0.249,1.182,1,0.041,0.376,1.418,1,"failed, no further takeover"
+Ben,can,asking,28080,28104,24,-1.306,-1.84,-0.534,1,0.097,0.028,1.129,1,"success, no further takeover"
+Ben,can,asking,28382,28429,47,-0.843,-1.146,-0.303,1,0.297,0.111,2.421,1,another takeover
+Ben,can,asking,28457,28473,16,-1.808,-2.017,-0.21,1,0.033,0.008,0.599,1,another takeover
+Ben,can,asking,28474,28528,54,-2.066,-0.915,1.151,1,0.001,0.205,2.872,0,"success, no further takeover"
+Ben,can,asking,28723,28760,37,-1.113,0.038,1.151,1,0.118,0.409,1.95,1,another takeover
+Ben,can,asking,28827,28834,7,0.608,0.711,0.103,1,0.552,0.582,0.225,1,another takeover
+Ben,can,asking,28840,28845,5,0.656,0.66,0.004,1,0.568,0.57,0.16,0,"success, no further takeover"
+Ben,can,asking,28997,29052,55,-0.961,-1.68,-0.719,1,0.18,0.07,2.971,1,another takeover
+Ben,can,asking,29103,29117,14,-1.683,-1.478,0.205,1,0.07,0.082,0.492,0,another takeover
+Ben,can,asking,29307,29385,78,-1.682,0.066,1.748,1,0.07,0.413,4.936,1,another takeover
+Ben,can,asking,29450,29471,21,0.432,0.833,0.401,1,0.498,0.602,0.889,1,"success, no further takeover"
+Ben,can,asking,29599,29642,43,-0.798,-0.68,0.117,1,0.318,0.337,2.205,1,another takeover
+Ben,can,asking,29715,29742,27,2.297,3.266,0.969,1,0.708,0.759,1.364,0,"success, no further takeover"
+Ben,can,asking,29921,29930,9,-0.432,-0.027,0.405,1,0.35,0.393,0.305,1,session ended
+Ben,lift,asking,47,97,50,-0.021,-0.123,-0.101,1,0.627,0.038,-0.03,0,another takeover
+Ben,lift,asking,440,491,51,-0.022,-0.056,-0.034,1,0.611,0.248,-0.031,0,"success, no further takeover"
+Ben,lift,asking,510,544,34,-0.021,0.001,0.023,1,0.627,1.0,-0.019,0,"success, no further takeover"
+Ben,lift,asking,620,660,40,-0.057,-0.151,-0.094,1,0.234,0.009,-0.024,1,another takeover
+Ben,lift,asking,664,670,6,-0.151,-0.143,0.008,1,0.007,0.024,-0.002,0,"success, no further takeover"
+Ben,lift,asking,843,916,73,-0.059,-0.059,-0.0,1,0.216,0.216,-0.041,1,"success, no further takeover"
+Ben,lift,asking,989,1021,32,-0.019,-0.056,-0.038,1,0.764,0.243,-0.018,1,"success, no further takeover"
+Ben,lift,asking,1067,1085,18,-0.031,-0.075,-0.044,1,0.507,0.124,-0.009,1,"success, no further takeover"
+Ben,lift,asking,1131,1187,56,-0.023,-0.054,-0.032,1,0.601,0.268,-0.034,1,"success, no further takeover"
+Ben,lift,asking,1267,1311,44,-0.035,-0.068,-0.033,1,0.464,0.147,-0.026,0,"success, no further takeover"
+Ben,lift,asking,1432,1461,29,-0.128,-0.125,0.003,1,0.026,0.03,-0.015,1,another takeover
+Ben,lift,asking,1474,1531,57,-0.103,-0.092,0.011,1,0.069,0.093,-0.035,1,another takeover
+Ben,lift,asking,1559,1565,6,-0.068,-0.093,-0.026,1,0.147,0.09,-0.002,1,another takeover
+Ben,lift,asking,1570,1593,23,-0.1,-0.097,0.003,1,0.082,0.087,-0.012,0,another takeover
+Ben,lift,asking,1595,1614,19,-0.098,-0.098,-0.0,1,0.086,0.086,-0.01,0,another takeover
+Ben,lift,asking,1618,1658,40,-0.097,-0.263,-0.166,1,0.088,0.001,-0.024,0,"failed, no further takeover"
+Ben,lift,asking,1777,1823,46,-0.061,-0.05,0.011,1,0.18,0.319,-0.028,1,"success, no further takeover"
+Ben,lift,asking,1884,1902,18,-0.049,-0.054,-0.005,1,0.338,0.281,-0.009,1,another takeover
+Ben,lift,asking,1906,1914,8,-0.032,-0.056,-0.024,1,0.488,0.242,-0.003,0,"success, no further takeover"
+Ben,lift,asking,1987,2000,13,-0.053,8.185,8.237,0,0.297,0.826,1.536,1,"success, no further takeover"
+Ben,lift,asking,2197,2252,55,2.599,10.149,7.551,1,0.124,0.999,5.629,1,"success, no further takeover"
+Ben,lift,asking,2319,2351,32,4.86,7.626,2.766,1,0.404,0.795,3.96,1,"success, no further takeover"
+Ben,lift,asking,2385,2394,9,1.53,1.462,-0.069,1,0.034,0.01,1.037,0,another takeover
+Ben,lift,asking,2450,2462,12,7.227,8.815,1.588,1,0.772,0.857,1.421,1,"success, no further takeover"
+Ben,lift,asking,2467,2489,22,1.53,4.0,2.469,1,0.034,0.282,2.724,0,another takeover
+Ben,lift,asking,2524,2574,50,5.839,7.817,1.978,1,0.614,0.808,5.517,1,"failed, no further takeover"
+Ben,lift,asking,3251,3263,12,1.53,3.745,2.214,1,0.034,0.245,1.421,0,another takeover
+Ben,lift,asking,3824,3829,5,1.817,2.1,0.283,1,0.062,0.083,0.566,0,"success, no further takeover"
+Ben,lift,asking,4181,4235,54,6.726,9.687,2.96,1,0.685,0.895,6.086,1,"success, no further takeover"
+Ben,lift,asking,4765,4811,46,5.286,9.605,4.32,1,0.498,0.882,5.384,1,"success, no further takeover"
+Ben,lift,asking,4904,4981,77,2.114,5.404,3.29,1,0.0,0.518,6.866,1,"failed, no further takeover"
+Ben,lift,asking,5216,5264,48,2.303,8.184,5.881,1,0.001,0.764,5.532,1,"success, no further takeover"
+Ben,lift,asking,5509,5543,34,4.565,9.769,5.204,1,0.376,0.914,3.96,1,"success, no further takeover"
+Ben,lift,asking,5737,5777,40,2.67,8.201,5.531,1,0.026,0.769,4.812,1,"success, no further takeover"
+Ben,lift,asking,5855,5867,12,7.994,7.84,-0.154,1,0.754,0.75,1.18,1,"success, no further takeover"
+Ben,lift,asking,5915,5935,20,5.009,9.661,4.652,1,0.448,0.89,2.07,0,"success, no further takeover"
+Ben,lift,asking,6550,6580,30,-0.023,5.807,5.83,1,0.0,0.639,2.081,1,another takeover
+Ben,lift,asking,6603,6626,23,4.851,9.558,4.707,1,0.377,0.975,1.508,1,"success, no further takeover"
+Ben,lift,asking,6695,6711,16,7.738,9.363,1.625,1,0.841,0.934,0.961,1,"success, no further takeover"
+Ben,lift,asking,6773,6788,15,5.855,6.081,0.226,1,0.649,0.685,0.901,1,another takeover
+Ben,lift,asking,6808,6847,39,4.903,5.232,0.329,1,0.394,0.523,2.799,1,another takeover
+Ben,lift,asking,6868,6912,44,5.059,4.196,-0.863,1,0.457,0.169,2.999,0,"failed, no further takeover"
+Ben,lift,asking,7103,7156,53,6.188,4.816,-1.372,1,0.695,0.367,3.372,1,"success, no further takeover"
+Ben,lift,asking,7271,7284,13,6.375,6.73,0.355,1,0.716,0.769,0.765,1,another takeover
+Ben,lift,asking,7292,7313,21,6.624,9.338,2.714,1,0.757,0.929,1.351,0,"success, no further takeover"
+Ben,lift,asking,7377,7459,82,4.067,4.614,0.548,1,0.143,0.303,-1.748,1,another takeover
+Ben,lift,asking,7479,7538,59,4.606,4.464,-0.142,1,0.297,0.247,3.896,1,another takeover
+Ben,lift,asking,7847,7893,46,5.556,5.086,-0.47,1,0.6,0.469,3.004,1,another takeover
+Ben,lift,asking,8001,8046,45,10.084,9.827,-0.257,1,1.0,0.992,3.962,0,"success, no further takeover"
+Ben,lift,asking,8114,8129,15,6.883,9.467,2.584,1,0.591,0.928,1.246,1,"success, no further takeover"
+Ben,lift,asking,8155,8161,6,4.218,3.93,-0.288,1,0.068,0.014,0.452,0,another takeover
+Ben,lift,asking,8164,8201,37,4.201,9.442,5.242,1,0.065,0.923,3.423,0,"success, no further takeover"
+Ben,lift,asking,8668,8678,10,4.093,3.894,-0.2,1,0.048,0.013,0.779,0,"success, no further takeover"
+Ben,lift,asking,8861,8933,72,8.552,9.204,0.652,1,0.795,0.863,5.14,1,"success, no further takeover"
+Ben,lift,asking,9181,9186,5,4.093,4.51,0.417,1,0.048,0.118,0.376,0,another takeover
+Ben,lift,asking,9231,9240,9,8.912,8.043,-0.869,1,0.829,0.737,0.7,0,another takeover
+Ben,lift,asking,9258,9270,12,8.351,5.968,-2.383,1,0.764,0.444,0.961,0,another takeover
+Ben,lift,asking,9384,9390,6,8.388,8.487,0.1,1,0.773,0.787,0.452,0,another takeover
+Ben,lift,asking,9395,9409,14,9.281,6.992,-2.289,1,0.882,0.603,1.15,0,another takeover
+Ben,lift,asking,9685,9693,8,7.601,8.366,0.764,1,0.67,0.768,0.618,0,"success, no further takeover"
+Ben,lift,no asking,65,136,71,-0.02,-0.063,-0.043,1,0.595,0.122,-0.04,0,"success, no further takeover"
+Ben,lift,no asking,160,170,10,-0.016,-0.013,0.003,1,0.761,0.878,-0.001,0,another takeover
+Ben,lift,no asking,342,424,82,-0.022,-0.12,-0.098,1,0.529,0.01,-0.042,0,"failed, no further takeover"
+Ben,lift,no asking,1242,1314,72,-0.065,-0.071,-0.006,1,0.112,0.09,-0.041,0,"success, no further takeover"
+Ben,lift,no asking,1348,1395,47,0.001,-0.033,-0.034,1,1.0,0.399,-0.023,0,"success, no further takeover"
+Ben,lift,no asking,1429,1470,41,-0.005,-0.066,-0.061,1,0.979,0.109,-0.017,0,another takeover
+Ben,lift,no asking,1482,1487,5,-0.064,-0.082,-0.018,1,0.116,0.059,-0.001,0,"success, no further takeover"
+Ben,lift,no asking,1540,1637,97,-0.02,-0.057,-0.037,1,0.615,0.222,-0.051,0,"success, no further takeover"
+Ben,lift,no asking,1720,1776,56,-0.018,-0.058,-0.04,1,0.69,0.181,-0.029,0,another takeover
+Ben,lift,no asking,1779,1800,21,-0.059,-0.051,0.008,1,0.159,0.289,-0.008,0,"success, no further takeover"
+Ben,lift,no asking,1848,1887,39,-0.023,-0.056,-0.033,1,0.498,0.232,-0.016,0,"success, no further takeover"
+Ben,lift,no asking,1990,2045,55,-0.043,8.907,8.95,0,0.351,0.857,6.976,0,"success, no further takeover"
+Ben,lift,no asking,2093,2133,40,8.022,8.42,0.397,1,0.809,0.826,6.552,0,"success, no further takeover"
+Ben,lift,no asking,2324,2360,36,0.386,4.164,3.778,1,0.124,0.397,6.469,0,"success, no further takeover"
+Ben,lift,no asking,2408,2451,43,0.083,9.529,9.446,1,0.073,0.901,6.58,0,another takeover
+Ben,lift,no asking,2773,2796,23,8.055,6.96,-1.095,1,0.81,0.666,3.659,0,"success, no further takeover"
+Ben,lift,no asking,2841,2853,12,4.569,1.465,-3.103,1,0.423,0.244,1.661,0,another takeover
+Ben,lift,no asking,2879,2888,9,6.461,7.284,0.823,1,0.614,0.712,1.135,0,"success, no further takeover"
+Ben,lift,no asking,2922,2931,9,4.791,2.916,-1.874,1,0.448,0.328,1.135,0,another takeover
+Ben,lift,no asking,2932,2940,8,2.982,2.866,-0.116,1,0.332,0.324,0.949,0,another takeover
+Ben,lift,no asking,2960,2967,7,6.597,6.887,0.29,1,0.629,0.654,0.845,0,another takeover
+Ben,lift,no asking,3052,3057,5,1.703,1.875,0.172,1,0.261,0.274,0.531,0,another takeover
+Ben,lift,no asking,3076,3096,20,5.298,4.995,-0.304,1,0.486,0.461,3.002,0,"success, no further takeover"
+Ben,lift,no asking,3204,3222,18,5.726,4.2,-1.525,1,0.526,0.399,2.73,0,"success, no further takeover"
+Ben,lift,no asking,3343,3367,24,5.583,4.61,-0.973,1,0.514,0.428,3.906,0,"success, no further takeover"
+Ben,lift,no asking,3421,3458,37,2.033,8.871,6.838,1,0.279,0.854,6.55,0,another takeover
+Ben,lift,no asking,3491,3544,53,9.744,9.819,0.075,1,0.947,0.967,7.081,0,"success, no further takeover"
+Ben,lift,no asking,3591,3657,66,5.966,9.34,3.374,1,0.55,0.886,7.428,0,"success, no further takeover"
+Ben,lift,no asking,3669,3690,21,0.309,0.241,-0.069,1,0.113,0.101,3.167,0,another takeover
+Ben,lift,no asking,3695,3734,39,1.706,9.593,7.887,1,0.263,0.915,6.574,0,"success, no further takeover"
+Ben,lift,no asking,3780,3819,39,7.228,4.631,-2.598,1,0.698,0.432,6.574,0,"success, no further takeover"
+Ben,lift,no asking,3877,3908,31,8.068,9.462,1.395,1,0.812,0.893,5.498,0,"success, no further takeover"
+Ben,lift,no asking,4028,4047,19,5.466,9.262,3.795,1,0.368,0.881,1.388,0,"success, no further takeover"
+Ben,lift,no asking,4091,4102,11,6.362,7.203,0.841,1,0.537,0.662,0.769,0,another takeover
+Ben,lift,no asking,4104,4136,32,7.185,9.43,2.245,1,0.66,0.969,2.119,0,"success, no further takeover"
+Ben,lift,no asking,4158,4191,33,6.112,9.102,2.99,1,0.496,0.827,2.168,0,"success, no further takeover"
+Ben,lift,no asking,4261,4283,22,7.335,9.352,2.017,1,0.668,0.943,1.629,0,"success, no further takeover"
+Ben,lift,no asking,4346,4382,36,6.931,9.306,2.376,1,0.639,0.904,2.54,0,"success, no further takeover"
+Ben,lift,no asking,4462,4492,30,7.256,9.136,1.88,1,0.666,0.836,2.078,0,"success, no further takeover"
+Ben,lift,no asking,4495,4544,49,2.769,7.549,4.78,1,0.108,0.685,3.119,0,"success, no further takeover"
+Ben,lift,no asking,4625,4657,32,7.469,9.418,1.949,1,0.678,0.966,2.119,0,"success, no further takeover"
+Ben,lift,no asking,4690,4706,16,5.532,9.368,3.836,1,0.385,0.951,1.143,0,"success, no further takeover"
+Ben,lift,no asking,4751,4766,15,7.687,7.538,-0.149,1,0.693,0.684,1.076,0,another takeover
+Ben,lift,no asking,4833,4854,21,6.76,9.134,2.374,1,0.593,0.835,1.543,0,"success, no further takeover"
+Ben,lift,no asking,4912,4934,22,6.517,5.118,-1.399,1,0.557,0.312,1.629,0,another takeover
+Ben,lift,no asking,4949,4954,5,7.596,7.702,0.106,1,0.69,0.694,0.291,0,"success, no further takeover"
+Ben,lift,no asking,4983,4989,6,2.769,3.769,1.0,1,0.108,0.173,0.367,0,another takeover
+Ben,lift,no asking,5010,5074,64,5.096,9.131,4.035,1,0.308,0.834,nan,0,"success, no further takeover"
+Ben,lift,no asking,5108,5123,15,6.534,9.368,2.834,1,0.561,0.952,1.076,0,"success, no further takeover"
+Ben,lift,no asking,5158,5171,13,6.437,6.848,0.411,1,0.542,0.615,0.935,0,"success, no further takeover"
+Ben,lift,no asking,5198,5225,27,6.011,9.144,3.133,1,0.481,0.84,1.772,0,another takeover
+Ben,lift,no asking,5233,5275,42,8.934,9.354,0.42,1,0.802,0.945,2.642,0,another takeover
+Ben,lift,no asking,5318,5329,11,8.622,7.58,-1.042,1,0.779,0.689,0.769,0,another takeover
+Ben,lift,no asking,5524,5545,21,7.481,9.447,1.966,1,0.678,0.971,1.543,0,another takeover
+Ben,lift,no asking,5686,5718,32,3.439,7.609,4.17,1,0.153,0.693,2.119,0,"success, no further takeover"
+Ben,lift,no asking,5785,5817,32,6.808,7.534,0.727,1,0.604,0.683,2.119,0,"success, no further takeover"
+Ben,lift,no asking,5873,5905,32,7.967,10.041,2.075,1,0.715,0.996,2.119,0,"success, no further takeover"
+Ben,lift,no asking,5944,5971,27,5.76,9.64,3.88,1,0.434,0.986,1.772,0,"success, no further takeover"
+Ben,lift,no asking,6014,6042,28,8.423,8.664,0.241,1,0.795,0.813,3.124,0,"success, no further takeover"
+Ben,lift,no asking,6073,6080,7,2.298,2.809,0.51,1,0.036,0.12,0.668,0,another takeover
+Ben,lift,no asking,6100,6125,25,3.972,7.397,3.425,1,0.347,0.726,2.724,0,another takeover
+Ben,lift,no asking,6238,6244,6,9.419,9.787,0.367,1,0.904,0.954,0.574,0,"success, no further takeover"
+Ben,lift,no asking,6699,6726,27,8.208,8.83,0.623,1,0.774,0.833,2.98,0,"success, no further takeover"
+Ben,lift,no asking,7717,7747,30,3.549,2.316,-1.233,1,0.276,0.037,3.383,0,another takeover
+Ben,lift,no asking,7757,7799,42,1.791,8.253,6.462,1,0.008,0.782,5.115,0,"success, no further takeover"
+Ben,lift,no asking,7837,7857,20,3.871,9.569,5.698,1,0.33,0.92,2.099,0,"success, no further takeover"
+Ben,lift,no asking,7872,7941,69,3.078,8.874,5.795,1,0.182,0.838,4.663,0,another takeover
+Ben,lift,no asking,7945,7953,8,7.835,5.998,-1.837,1,0.745,0.624,0.767,0,another takeover
+Ben,lift,no asking,7954,7980,26,6.361,4.993,-1.368,1,0.66,0.5,2.838,0,another takeover
+Ben,lift,no asking,8032,8057,25,1.986,2.62,0.634,1,0.0,0.012,2.139,0,another takeover
+Ben,lift,no asking,8059,8108,49,2.667,3.697,1.03,1,0.013,0.072,4.4,0,another takeover
+Ben,lift,no asking,8167,8190,23,5.544,9.422,3.879,1,0.399,0.892,1.884,0,"success, no further takeover"
+Ben,lift,no asking,8259,8313,54,9.145,9.914,0.769,1,0.76,0.987,4.521,0,another takeover
+Ben,lift,no asking,8314,8392,78,10.106,10.029,-0.077,1,1.0,0.991,4.819,0,"success, no further takeover"
+Ben,lift,no asking,8411,8434,23,5.334,4.814,-0.521,1,0.362,0.251,1.884,0,another takeover
+Ben,lift,no asking,8437,8473,36,5.206,8.723,3.518,1,0.339,0.724,3.462,0,another takeover
+Ben,lift,no asking,8477,8483,6,7.981,7.833,-0.148,1,0.678,0.663,0.418,0,another takeover
+Ben,lift,no asking,8487,8498,11,7.445,6.353,-1.092,1,0.649,0.542,0.781,0,another takeover
+Ben,lift,no asking,8501,8517,16,5.984,8.504,2.52,1,0.482,0.711,1.177,0,another takeover
+Ben,lift,no asking,8522,8565,43,8.782,8.103,-0.679,1,0.727,0.689,4.082,0,another takeover
+Ben,lift,no asking,8566,8628,62,8.076,7.375,-0.701,1,0.686,0.644,4.74,0,another takeover
+Ben,lift,no asking,8630,8659,29,6.651,4.264,-2.387,1,0.589,0.107,2.629,0,another takeover
+Ben,lift,no asking,8664,8728,64,4.752,5.533,0.781,1,0.231,0.397,4.761,0,another takeover
+Ben,lift,no asking,8753,8946,193,5.431,9.058,3.627,1,0.38,0.744,nan,0,another takeover
+Ben,lift,no asking,8992,9052,60,4.283,5.809,1.526,1,0.109,0.449,4.685,0,another takeover
+Ben,lift,no asking,9059,9116,57,6.593,9.463,2.87,1,0.579,0.911,4.571,0,another takeover
+Ben,lift,no asking,9118,9167,49,9.516,9.489,-0.027,1,0.925,0.921,4.4,0,"success, no further takeover"
+Ben,lift,no asking,9179,9231,52,5.001,5.929,0.928,1,0.293,0.47,4.456,0,another takeover
+Ben,lift,no asking,9346,9356,10,4.485,4.629,0.144,1,0.166,0.194,0.707,0,"success, no further takeover"
+Ben,lift,RLIF,19,47,28,-0.019,-0.038,-0.019,1,0.395,0.094,0.009,0,another takeover
+Ben,lift,RLIF,298,361,63,-0.017,-0.128,-0.112,1,0.641,0.004,0.017,0,another takeover
+Ben,lift,RLIF,434,527,93,-0.058,-0.091,-0.033,1,0.027,0.027,nan,0,another takeover
+Ben,lift,RLIF,965,1015,50,-0.001,-0.052,-0.051,1,1.0,0.074,0.019,0,another takeover
+Ben,lift,RLIF,1168,1229,61,-0.017,-0.119,-0.102,1,0.645,0.02,0.018,0,another takeover
+Ben,lift,RLIF,1471,1548,77,-0.024,-0.039,-0.015,1,0.246,0.09,0.013,0,another takeover
+Ben,lift,RLIF,2014,2062,48,-1.198,-0.027,1.17,1,0.053,0.855,0.51,0,"success, no further takeover"
+Ben,lift,RLIF,2077,2108,31,-1.197,-0.05,1.148,1,0.053,0.748,0.178,0,another takeover
+Ben,lift,RLIF,2122,2149,27,-1.026,-0.003,1.023,1,0.208,0.94,0.112,0,"success, no further takeover"
+Ben,lift,RLIF,2177,2207,30,-0.131,-0.027,0.104,1,0.642,0.861,0.157,0,"success, no further takeover"
+Ben,lift,RLIF,2227,2259,32,-0.407,-0.038,0.369,1,0.44,0.812,0.221,0,another takeover
+Ben,lift,RLIF,2282,2310,28,-0.725,-0.062,0.662,1,0.31,0.72,0.135,0,another takeover
+Ben,lift,RLIF,2329,2350,21,-0.229,-0.004,0.225,1,0.519,0.938,0.043,0,"success, no further takeover"
+Ben,lift,RLIF,2377,2409,32,-0.088,-0.096,-0.008,1,0.691,0.681,0.221,0,another takeover
+Ben,lift,RLIF,2459,2492,33,-0.15,-0.183,-0.033,1,0.602,0.573,0.255,0,"success, no further takeover"
+Ben,lift,RLIF,2504,2533,29,-0.287,-0.087,0.201,1,0.485,0.692,0.143,0,another takeover
+Ben,lift,RLIF,2547,2584,37,-0.055,-0.032,0.023,1,0.736,0.833,0.349,0,"success, no further takeover"
+Ben,lift,RLIF,2601,2633,32,-0.313,-0.083,0.23,1,0.465,0.699,0.221,0,another takeover
+Ben,lift,RLIF,2649,2675,26,-0.435,-0.035,0.4,1,0.431,0.824,0.084,0,another takeover
+Ben,lift,RLIF,2692,2697,5,-0.135,-0.172,-0.036,1,0.634,0.585,0.002,0,another takeover
+Ben,lift,RLIF,2698,2759,61,-0.169,-0.3,-0.131,1,0.59,0.469,0.608,0,another takeover
+Ben,lift,RLIF,2773,2802,29,-0.415,-0.27,0.146,1,0.438,0.5,0.143,0,"success, no further takeover"
+Ben,lift,RLIF,2813,2853,40,-1.175,-0.025,1.15,1,0.075,0.869,0.412,0,"success, no further takeover"
+Ben,lift,RLIF,2867,2911,44,-1.085,-0.045,1.04,1,0.16,0.767,0.473,0,"success, no further takeover"
+Ben,lift,RLIF,2932,2965,33,-1.137,-0.046,1.091,1,0.11,0.759,0.255,0,"success, no further takeover"
+Ben,lift,RLIF,3078,3100,22,-0.632,-0.047,0.585,1,0.361,0.755,0.06,0,"success, no further takeover"
+Ben,lift,RLIF,3138,3193,55,-1.259,-0.029,1.23,1,0.02,0.844,0.559,0,"success, no further takeover"
+Ben,lift,RLIF,3405,3426,21,-0.233,-0.087,0.146,1,0.515,0.693,0.043,0,"success, no further takeover"
+Ben,lift,RLIF,3454,3478,24,-0.737,-0.014,0.723,1,0.308,0.92,0.073,0,"success, no further takeover"
+Ben,lift,RLIF,3530,3561,31,-1.059,-0.028,1.031,1,0.188,0.848,0.178,0,"success, no further takeover"
+Ben,lift,RLIF,3676,3706,30,-0.274,-0.167,0.107,1,0.497,0.591,0.157,0,"success, no further takeover"
+Ben,lift,RLIF,3719,3814,95,-0.856,0.045,0.9,1,0.274,0.997,0.439,0,"success, no further takeover"
+Ben,lift,RLIF,3829,3871,42,-0.719,-0.138,0.581,1,0.311,0.627,0.439,0,another takeover
+Ben,lift,RLIF,3895,3918,23,-0.217,0.02,0.237,1,0.528,0.978,0.069,0,another takeover
+Ben,lift,RLIF,3919,3931,12,0.014,0.015,0.001,1,0.974,0.975,0.006,0,another takeover
+Ben,lift,RLIF,3935,3972,37,0.002,0.018,0.016,1,0.953,0.976,0.349,0,another takeover
+Ben,lift,RLIF,4481,4495,14,-0.051,-0.333,-0.282,1,0.93,0.329,0.065,0,another takeover
+Ben,lift,RLIF,4500,4509,9,-0.544,-0.271,0.273,1,0.252,0.48,0.034,0,another takeover
+Ben,lift,RLIF,4592,4606,14,-1.695,-1.282,0.413,1,0.049,0.123,0.065,0,another takeover
+Ben,lift,RLIF,4618,4643,25,-0.87,-0.205,0.664,1,0.211,0.636,0.104,0,another takeover
+Ben,lift,RLIF,4786,4815,29,-0.816,-0.324,0.492,1,0.217,0.354,0.11,0,another takeover
+Ben,lift,RLIF,4823,4829,6,-0.288,-0.159,0.129,1,0.442,0.711,0.032,0,another takeover
+Ben,lift,RLIF,4840,4849,9,-0.224,-0.37,-0.146,1,0.588,0.288,0.034,0,another takeover
+Ben,lift,RLIF,4852,4859,7,-0.294,-0.206,0.087,1,0.428,0.634,0.031,0,another takeover
+Ben,lift,RLIF,4881,4904,23,-0.196,-0.066,0.129,1,0.652,0.89,0.092,0,another takeover
+Ben,lift,RLIF,4907,4914,7,-0.072,-0.073,-0.001,1,0.875,0.872,0.031,0,another takeover
+Ben,lift,RLIF,4917,4924,7,-0.083,-0.081,0.002,1,0.847,0.856,0.031,0,another takeover
+Ben,lift,RLIF,4928,4960,32,-0.098,-0.054,0.044,1,0.828,0.921,0.125,0,another takeover
+Ben,lift,RLIF,4984,4995,11,-0.136,-0.126,0.01,1,0.734,0.763,0.046,0,another takeover
+Ben,lift,RLIF,5192,5249,57,-0.124,-0.06,0.064,1,0.78,0.901,0.574,0,"success, no further takeover"
+Ben,lift,RLIF,5554,5624,70,-0.336,-0.078,0.258,1,0.325,0.859,1.076,0,"success, no further takeover"
+Ben,lift,RLIF,5665,5721,56,-0.279,-0.007,0.273,1,0.459,0.994,0.502,0,"success, no further takeover"
+Ben,lift,RLIF,5737,5754,17,-0.843,-0.974,-0.131,1,0.212,0.196,0.06,0,another takeover
+Ben,lift,RLIF,5755,5778,23,-0.937,-0.169,0.768,1,0.199,0.693,0.092,0,"success, no further takeover"
+Ben,lift,RLIF,5795,5830,35,-0.763,-0.331,0.432,1,0.224,0.338,0.138,0,"success, no further takeover"
+Ben,lift,RLIF,5863,5870,7,-1.821,-1.749,0.073,1,0.016,0.037,0.031,0,another takeover
+Ben,lift,RLIF,5883,5896,13,-1.05,-1.266,-0.216,1,0.177,0.132,0.06,0,another takeover
+Ben,lift,RLIF,5897,5923,26,-1.256,-0.247,1.008,1,0.136,0.529,0.105,0,"success, no further takeover"
+Ben,lift,RLIF,5956,5969,13,-0.575,-0.594,-0.018,1,0.245,0.245,0.06,0,"success, no further takeover"
+Ben,lift,RLIF,6003,6017,14,-0.578,-0.419,0.159,1,0.0,0.249,0.106,0,"success, no further takeover"
+Ben,lift,RLIF,6066,6077,11,-0.366,-0.335,0.032,1,0.302,0.338,0.081,0,another takeover
+Ben,lift,RLIF,6126,6142,16,-0.197,-0.202,-0.005,1,0.601,0.59,0.122,0,another takeover
+Ben,lift,RLIF,6147,6154,7,-0.207,-0.171,0.036,1,0.564,0.673,0.053,0,"success, no further takeover"
+Ben,lift,RLIF,6191,6206,15,-0.44,-0.367,0.073,1,0.219,0.301,0.115,0,another takeover
+Ben,lift,RLIF,6215,6227,12,-0.277,-0.185,0.093,1,0.394,0.639,0.089,0,another takeover
+Ben,lift,RLIF,6234,6241,7,-0.114,-0.13,-0.016,1,0.8,0.759,0.053,0,"success, no further takeover"
+Ben,lift,RLIF,6276,6291,15,-0.393,-0.357,0.036,1,0.28,0.314,0.115,0,another takeover
+Ben,lift,RLIF,6300,6311,11,-0.292,-0.207,0.086,1,0.375,0.565,0.081,0,another takeover
+Ben,lift,RLIF,6319,6326,7,-0.098,-0.089,0.01,1,0.831,0.844,0.053,0,"success, no further takeover"
+Ben,lift,RLIF,6365,6377,12,-0.35,-0.314,0.036,1,0.32,0.355,0.089,0,"success, no further takeover"
+Ben,lift,RLIF,6489,6499,10,-0.323,-0.359,-0.036,1,0.346,0.311,0.073,0,"success, no further takeover"
+Ben,lift,RLIF,6540,6548,8,-0.391,-0.4,-0.009,1,0.283,0.272,0.06,0,"success, no further takeover"
+Ben,lift,RLIF,6595,6605,10,-0.477,-0.497,-0.02,1,0.173,0.132,0.073,0,"success, no further takeover"
+Ben,lift,RLIF,6645,6659,14,-0.507,-0.565,-0.058,1,0.109,0.004,0.106,0,another takeover
+Ben,lift,RLIF,6683,6694,11,-0.226,-0.183,0.044,1,0.512,0.647,0.081,0,"success, no further takeover"
+Ben,lift,RLIF,6826,6837,11,-0.144,-0.123,0.021,1,0.738,0.773,0.081,0,"success, no further takeover"
+Ben,lift,RLIF,6916,6942,26,-0.339,-0.267,0.073,1,0.333,0.417,0.204,0,another takeover
+Ben,lift,RLIF,6951,6959,8,-0.09,-0.046,0.043,1,0.841,0.915,0.06,0,"success, no further takeover"
+Ben,lift,RLIF,7138,7174,36,-0.212,-0.255,-0.043,1,0.547,0.438,0.209,0,"success, no further takeover"
+Ben,lift,RLIF,7198,7206,8,-0.225,-0.216,0.009,1,0.515,0.535,0.06,0,"success, no further takeover"
+Ben,lift,RLIF,7323,7331,8,-0.235,-0.401,-0.167,1,0.492,0.271,0.06,0,another takeover
+Ben,lift,RLIF,7338,7366,28,-0.219,-0.281,-0.063,1,0.529,0.389,0.22,0,another takeover
+Ben,lift,RLIF,7367,7409,42,-0.28,-0.196,0.084,1,0.389,0.606,0.153,0,another takeover
+Ben,lift,RLIF,7410,7431,21,-0.186,-0.088,0.098,1,0.637,0.845,0.157,0,another takeover
+Ben,lift,RLIF,7437,7498,61,-0.195,-0.036,0.159,1,0.606,0.933,-0.124,0,"success, no further takeover"
+Ben,lift,RLIF,7558,7605,47,-0.262,-0.077,0.185,1,0.426,0.867,-0.001,0,"success, no further takeover"
+Ben,lift,RLIF,7624,7647,23,-0.344,-0.036,0.308,1,0.325,0.934,0.171,0,"success, no further takeover"
+Ben,lift,RLIF,7669,7691,22,-0.258,-0.116,0.142,1,0.432,0.794,0.165,0,another takeover
+Ben,lift,RLIF,7754,7794,40,-0.235,-0.103,0.131,1,0.492,0.823,0.203,0,another takeover
+Ben,lift,RLIF,7816,7847,31,-0.107,-0.143,-0.036,1,0.813,0.742,0.225,0,another takeover
+Ben,lift,RLIF,7852,7875,23,-0.142,-0.318,-0.176,1,0.745,0.352,0.171,0,another takeover
+Ben,lift,RLIF,7878,7899,21,-0.219,-0.223,-0.004,1,0.528,0.519,0.157,0,another takeover
+Ben,lift,RLIF,7938,7951,13,-0.186,-0.418,-0.231,1,0.636,0.251,0.098,0,another takeover
+Ben,lift,RLIF,8007,8051,44,-0.446,-0.198,0.248,1,0.338,0.593,0.141,0,"success, no further takeover"
+Ben,lift,RLIF,8090,8102,12,-0.204,-0.12,0.084,1,0.586,0.795,0.159,0,another takeover
+Ben,lift,RLIF,8116,8128,12,-0.249,-0.119,0.131,1,0.532,0.797,0.159,0,another takeover
+Ben,lift,RLIF,8146,8158,12,-0.188,-0.14,0.048,1,0.614,0.744,0.159,0,another takeover
+Ben,lift,RLIF,8166,8173,7,-0.164,-0.142,0.022,1,0.674,0.731,0.091,0,another takeover
+Ben,lift,RLIF,8182,8190,8,-0.174,-0.157,0.018,1,0.646,0.696,0.106,0,another takeover
+Ben,lift,RLIF,8193,8214,21,-0.152,-0.067,0.085,1,0.706,0.869,0.154,0,"success, no further takeover"
+Ben,lift,RLIF,8241,8248,7,-0.128,-0.166,-0.037,1,0.775,0.672,0.091,0,another takeover
+Ben,lift,RLIF,8249,8269,20,-0.162,-0.13,0.031,1,0.679,0.774,0.17,0,another takeover
+Ben,lift,RLIF,8275,8281,6,-0.239,-0.248,-0.009,1,0.549,0.534,0.075,0,another takeover
+Ben,lift,RLIF,8353,8382,29,-0.126,-0.208,-0.083,1,0.78,0.58,0.152,0,"success, no further takeover"
+Ben,lift,RLIF,8458,8542,84,-0.373,-0.305,0.068,1,0.383,0.462,nan,0,another takeover
+Ben,lift,RLIF,8571,8609,38,-0.211,-0.237,-0.026,1,0.576,0.553,0.166,0,"success, no further takeover"
+Ben,lift,RLIF,8641,8653,12,-0.079,-0.063,0.016,1,0.853,0.879,0.159,0,"success, no further takeover"
+Ben,lift,RLIF,8681,8693,12,-0.174,-0.366,-0.192,1,0.647,0.389,0.159,0,another takeover
+Ben,lift,RLIF,8694,8704,10,-0.342,-0.3,0.042,1,0.399,0.474,0.131,0,another takeover
+Ben,lift,RLIF,8705,8762,57,-0.305,-0.041,0.264,1,0.461,0.899,0.32,0,"success, no further takeover"
+Ben,lift,RLIF,8802,8851,49,-0.204,-0.034,0.17,1,0.586,0.911,0.22,0,another takeover
+Ben,lift,RLIF,8854,8872,18,-0.018,-0.298,-0.28,1,0.929,0.478,0.201,0,"success, no further takeover"
+Ben,lift,RLIF,8898,8920,22,-0.311,-0.071,0.24,1,0.448,0.862,0.138,0,"success, no further takeover"
+Ben,lift,RLIF,8968,8980,12,-0.115,-0.074,0.041,1,0.805,0.858,0.159,0,"success, no further takeover"
+Ben,lift,RLIF,9020,9030,10,-0.243,-0.338,-0.095,1,0.54,0.406,0.131,0,another takeover
+Ben,lift,RLIF,9042,9049,7,-0.162,-0.192,-0.031,1,0.679,0.604,0.091,0,another takeover
+Ben,lift,RLIF,9097,9149,52,-0.587,0.041,0.627,1,0.263,0.995,0.301,0,"success, no further takeover"
+Ben,lift,RLIF,9181,9189,8,-0.482,-0.617,-0.135,1,0.317,0.239,0.106,0,another takeover
+Ben,lift,RLIF,9190,9229,39,-0.584,-0.161,0.422,1,0.264,0.68,0.159,0,"success, no further takeover"
+Ben,lift,RLIF,9313,9348,35,-0.272,-0.015,0.257,1,0.509,0.936,0.166,0,"success, no further takeover"
+Ben,lift,RLIF,9368,9395,27,-0.575,-0.048,0.527,1,0.271,0.892,0.151,0,"success, no further takeover"
+Ben,lift,RLIF,9449,9471,22,-0.402,0.004,0.406,1,0.37,0.972,0.138,0,"success, no further takeover"
+Ben,lift,RLIF,9495,9517,22,-0.449,-0.107,0.342,1,0.337,0.819,0.138,0,"success, no further takeover"
+Ben,lift,RLIF,9633,9644,11,-0.155,-0.12,0.035,1,0.699,0.793,0.144,0,"success, no further takeover"
+Ben,lift,RLIF,9683,9691,8,-0.276,-0.285,-0.01,1,0.507,0.5,0.106,0,"success, no further takeover"
+Ben,lift,RLIF,9766,9778,12,-0.139,-0.112,0.027,1,0.747,0.815,0.159,0,"success, no further takeover"
+Ben,lift,RLIF,9913,9922,9,-0.195,-0.202,-0.007,1,0.601,0.589,0.119,0,"success, no further takeover"
+Ben,lift,RLIF,9958,9967,9,-0.19,-0.147,0.043,1,0.608,0.713,0.119,0,"success, no further takeover"
+William,lift,RLIF,256,369,113,-0.025,-0.044,-0.019,1,0.594,0.237,nan,0,another takeover
+William,lift,RLIF,370,388,18,-0.042,-0.055,-0.013,1,0.277,0.152,-0.012,0,"success, no further takeover"
+William,lift,RLIF,391,399,8,-0.016,-0.015,0.002,1,0.899,0.953,-0.008,0,another takeover
+William,lift,RLIF,426,517,91,-0.054,-0.05,0.003,1,0.157,0.184,nan,0,another takeover
+William,lift,RLIF,555,644,89,-0.028,-0.044,-0.016,1,0.53,0.245,nan,0,another takeover
+William,lift,RLIF,655,710,55,-0.033,-0.058,-0.025,1,0.434,0.124,0.0,0,"success, no further takeover"
+William,lift,RLIF,713,722,9,-0.016,-0.014,0.003,1,0.899,0.964,-0.009,0,another takeover
+William,lift,RLIF,1066,1157,91,-0.053,-0.056,-0.003,1,0.171,0.142,nan,0,"success, no further takeover"
+William,lift,RLIF,1160,1169,9,-0.016,-0.014,0.003,1,0.899,0.964,-0.009,0,another takeover
+William,lift,RLIF,1316,1393,77,-0.041,-0.058,-0.017,1,0.299,0.121,nan,0,"success, no further takeover"
+William,lift,RLIF,1568,1622,54,-0.103,-0.081,0.022,1,0.003,0.028,-0.001,0,"success, no further takeover"
+William,lift,RLIF,1665,1710,45,-0.069,-0.061,0.008,1,0.049,0.093,-0.004,0,"success, no further takeover"
+William,lift,RLIF,1731,1764,33,-0.055,-0.057,-0.001,1,0.142,0.134,-0.003,0,"success, no further takeover"
+William,lift,RLIF,1792,1858,66,-0.059,-0.055,0.004,1,0.109,0.148,nan,0,"success, no further takeover"
+William,lift,RLIF,1991,2047,56,-0.089,-0.024,0.066,0,0.015,0.931,0.348,0,"success, no further takeover"
+William,lift,RLIF,2082,2154,72,-0.36,-0.025,0.335,1,0.217,0.926,nan,0,"success, no further takeover"
+William,lift,RLIF,2200,2283,83,-0.477,-0.148,0.329,1,0.096,0.642,nan,0,"success, no further takeover"
+William,lift,RLIF,2324,2383,59,-0.467,-0.027,0.44,1,0.107,0.914,0.317,0,"success, no further takeover"
+William,lift,RLIF,2429,2487,58,-0.41,-0.032,0.378,1,0.154,0.884,0.317,0,"success, no further takeover"
+William,lift,RLIF,2537,2574,37,-0.245,-0.278,-0.033,1,0.413,0.35,0.219,0,another takeover
+William,lift,RLIF,2589,2632,43,-0.422,0.002,0.424,1,0.143,0.96,0.286,0,another takeover
+William,lift,RLIF,2660,2729,69,-0.895,-0.125,0.77,1,0.0,0.72,0.413,0,another takeover
+William,lift,RLIF,2825,2883,58,-0.155,-0.027,0.128,1,0.618,0.913,0.317,0,another takeover
+William,lift,RLIF,2953,2982,29,-0.149,-0.015,0.134,1,0.637,0.946,0.177,0,"success, no further takeover"
+William,lift,RLIF,3060,3118,58,-0.109,-0.031,0.078,1,0.788,0.89,0.317,0,"success, no further takeover"
+William,lift,RLIF,3176,3228,52,-0.122,-0.025,0.096,1,0.734,0.923,0.355,0,"success, no further takeover"
+William,lift,RLIF,3265,3326,61,-0.171,-0.029,0.142,1,0.586,0.906,0.317,0,"success, no further takeover"
+William,lift,RLIF,3383,3432,49,-0.155,-0.026,0.128,1,0.618,0.92,0.353,0,"success, no further takeover"
+William,lift,RLIF,3496,3535,39,-0.011,-0.008,0.003,1,0.947,0.954,0.243,0,another takeover
+William,lift,RLIF,3734,3767,33,-0.097,-0.024,0.072,1,0.806,0.929,0.196,0,"success, no further takeover"
+William,lift,RLIF,3777,3786,9,-0.521,-0.579,-0.058,1,0.06,0.011,0.033,0,another takeover
+William,lift,RLIF,3829,3879,50,-0.299,-0.031,0.269,1,0.308,0.889,0.364,0,"success, no further takeover"
+William,lift,RLIF,3933,3993,60,-0.272,0.036,0.308,1,0.364,0.989,0.317,0,another takeover
+William,lift,RLIF,4044,4081,37,-0.23,-0.067,0.163,1,0.621,0.988,0.024,0,"success, no further takeover"
+William,lift,RLIF,4154,4196,42,-0.198,-0.07,0.128,1,0.676,0.982,0.036,0,"success, no further takeover"
+William,lift,RLIF,5066,5105,39,-0.264,-0.071,0.193,1,0.557,0.98,0.031,0,another takeover
+William,lift,RLIF,5124,5165,41,-0.09,-0.049,0.041,1,0.959,0.996,0.033,0,"success, no further takeover"
+William,lift,RLIF,5255,5313,58,-0.714,-0.065,0.65,1,0.11,0.993,0.061,0,"success, no further takeover"
+William,lift,RLIF,5939,5994,55,-0.35,-0.059,0.291,1,0.348,0.996,0.054,0,another takeover
+William,lift,RLIF,6713,6755,42,-0.038,-0.01,0.028,1,0.932,0.96,0.362,0,another takeover
+William,lift,RLIF,6948,6968,20,-0.671,-0.044,0.628,1,0.619,0.926,0.082,0,another takeover
+William,lift,RLIF,7267,7318,51,-0.178,-0.077,0.101,1,0.822,0.884,0.457,0,another takeover
+William,lift,RLIF,7763,7806,43,-0.883,-0.044,0.839,1,0.274,0.925,0.368,0,another takeover
+William,lift,RLIF,8685,8708,23,-0.486,-0.53,-0.044,1,0.691,0.656,0.1,0,another takeover
+William,lift,RLIF,8971,8996,25,-0.982,-0.614,0.369,1,0.0,0.502,0.109,0,"failed, no further takeover"
+William,lift,RLIF,9274,9306,32,-0.179,0.012,0.191,1,0.9,0.962,0.152,0,another takeover
+William,lift,RLIF,9432,9453,21,0.062,0.071,0.008,1,0.996,1.0,0.087,0,another takeover
+William,lift,no asking,114,169,55,-0.023,-0.057,-0.034,1,0.718,0.111,-0.031,0,another takeover
+William,lift,no asking,383,433,50,-0.045,-0.06,-0.015,1,0.283,0.089,-0.028,0,another takeover
+William,lift,no asking,451,478,27,-0.056,-0.053,0.003,1,0.125,0.166,-0.013,0,"success, no further takeover"
+William,lift,no asking,494,502,8,-0.02,-0.018,0.003,1,0.792,0.926,-0.004,0,another takeover
+William,lift,no asking,541,571,30,-0.033,-0.041,-0.007,1,0.45,0.352,-0.015,0,"success, no further takeover"
+William,lift,no asking,644,653,9,-0.016,-0.014,0.003,1,0.958,0.976,-0.004,0,another takeover
+William,lift,no asking,870,923,53,-0.041,-0.055,-0.015,1,0.349,0.132,-0.03,0,another takeover
+William,lift,no asking,1513,1552,39,-0.068,-0.046,0.022,1,0.065,0.261,-0.021,0,"success, no further takeover"
+William,lift,no asking,1735,1796,61,-0.031,-0.057,-0.026,1,0.487,0.106,-0.035,0,"success, no further takeover"
+William,lift,no asking,1863,1902,39,-0.043,0.006,0.049,1,0.306,0.998,-0.021,0,"success, no further takeover"
+William,lift,no asking,1973,2009,36,-0.014,9.87,9.884,0,0.978,0.978,3.288,0,"success, no further takeover"
+William,lift,no asking,2130,2142,12,6.598,6.153,-0.445,1,0.842,0.799,1.09,0,another takeover
+William,lift,no asking,2143,2166,23,6.196,7.323,1.126,1,0.805,0.88,1.952,0,another takeover
+William,lift,no asking,2410,2423,13,6.661,5.873,-0.788,1,0.846,0.731,1.156,0,another takeover
+William,lift,no asking,2424,2452,28,5.841,7.411,1.57,1,0.719,0.887,2.316,0,"success, no further takeover"
+William,lift,no asking,2535,2564,29,5.846,5.738,-0.108,1,0.72,0.697,2.407,0,"success, no further takeover"
+William,lift,asking,326,357,31,-0.151,-0.139,0.013,1,0.008,0.009,-0.019,1,"success, no further takeover"
+William,lift,asking,417,472,55,-0.078,-0.052,0.026,1,0.035,0.239,-0.024,1,"success, no further takeover"
+William,lift,asking,511,545,34,-0.035,-0.057,-0.022,1,0.516,0.142,-0.02,1,"success, no further takeover"
+William,lift,asking,597,635,38,-0.025,-0.063,-0.038,1,0.718,0.064,-0.022,1,another takeover
+William,lift,asking,800,809,9,-0.083,-0.011,0.073,1,0.03,0.998,-0.005,1,another takeover
+William,lift,asking,810,840,30,-0.02,-0.028,-0.008,1,0.907,0.646,-0.018,0,"success, no further takeover"
+William,lift,asking,886,946,60,-0.03,-0.055,-0.025,1,0.593,0.175,-0.026,1,"success, no further takeover"
+William,lift,asking,958,965,7,-0.016,-0.015,0.001,1,0.978,0.986,-0.004,0,another takeover
+William,lift,asking,1023,1069,46,-0.044,-0.057,-0.013,1,0.376,0.143,-0.023,1,another takeover
+William,lift,asking,1130,1158,28,-0.078,-0.061,0.017,1,0.035,0.086,-0.017,1,"success, no further takeover"
+William,lift,asking,1257,1283,26,-0.053,-0.057,-0.004,1,0.231,0.141,-0.016,0,"success, no further takeover"
+William,lift,asking,1376,1408,32,-0.045,-0.06,-0.015,1,0.358,0.089,-0.019,0,"success, no further takeover"
+William,lift,asking,1507,1530,23,-0.055,-0.058,-0.003,1,0.176,0.11,-0.014,1,"success, no further takeover"
+William,lift,asking,2082,2089,7,5.294,5.291,-0.003,1,0.123,0.121,0.115,0,another takeover
+William,lift,asking,2125,2151,26,4.22,9.14,4.92,1,0.006,0.91,0.533,1,"success, no further takeover"
+William,lift,asking,2179,2236,57,5.289,9.185,3.897,1,0.12,0.931,3.192,1,"success, no further takeover"
+William,lift,asking,2328,2368,40,2.963,9.051,6.088,1,0.003,0.865,1.93,1,"success, no further takeover"
+William,lift,asking,2490,2521,31,5.136,6.662,1.526,1,0.085,0.711,0.829,1,"success, no further takeover"
+William,lift,asking,2648,2669,21,5.856,8.369,2.513,1,0.577,0.786,0.386,1,"success, no further takeover"
+William,lift,asking,2726,2770,44,7.372,9.032,1.66,1,0.755,0.861,2.717,1,another takeover
+William,lift,asking,2787,2834,47,6.983,9.109,2.126,1,0.739,0.896,3.034,1,"success, no further takeover"
+William,lift,asking,2974,3029,55,9.492,9.864,0.372,1,0.974,0.999,3.212,1,"success, no further takeover"
+William,lift,asking,3377,3408,31,6.495,9.071,2.577,1,0.705,0.879,0.829,1,"success, no further takeover"
+William,lift,asking,3649,3665,16,9.091,9.055,-0.036,1,0.887,0.869,0.284,1,another takeover
+William,lift,asking,3666,3687,21,8.939,9.742,0.803,1,0.826,0.995,0.386,0,"success, no further takeover"
+William,lift,asking,3707,3717,10,4.78,5.04,0.26,1,0.02,0.064,0.167,0,"success, no further takeover"
+William,lift,asking,4088,4120,32,1.77,9.334,7.563,1,0.0,0.805,4.263,1,"success, no further takeover"
+William,lift,asking,4178,4198,20,2.93,4.543,1.613,1,0.173,0.448,2.19,1,"success, no further takeover"
+William,lift,asking,4757,4784,27,6.269,9.462,3.193,1,0.682,0.847,3.265,1,"success, no further takeover"
+William,lift,asking,6642,6676,34,2.708,5.187,2.479,1,0.009,0.22,3.163,1,"success, no further takeover"
