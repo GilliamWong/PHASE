@@ -783,10 +783,17 @@ class RLPDAgent(nn.Module):
         return agent
 
     @torch.no_grad()
-    def act(self, observation: np.ndarray, deterministic: bool = False) -> np.ndarray:
-        """Action for one observation: sampled for training, the mean for eval."""
+    def act(self, observation: np.ndarray, deterministic: bool = False, intended_gripper: bool = False) -> np.ndarray:
+        """Action for one observation: sampled for training, the mean for eval.
+        intended_gripper: the last entry (the gripper) is not sampled but the
+        side the mean is on, +1 (close) or -1 (open), as a keyboard sends it."""
         obs = torch.as_tensor(observation, dtype=torch.float32, device=self.device)[None]
-        action = self.actor.mode(obs) if deterministic else self.actor.sample(obs)[0]
+        if deterministic:
+            action = self.actor.mode(obs)
+        else:
+            action = self.actor.sample(obs)[0]
+            if intended_gripper:
+                action[..., -1] = torch.where(self.actor.mode(obs)[..., -1] >= 0, 1.0, -1.0)
         return action[0].cpu().numpy()
 
     def update(

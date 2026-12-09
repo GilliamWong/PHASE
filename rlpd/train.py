@@ -87,6 +87,12 @@ class TrainConfig:
     # outputs as noise (mean size 0.46 in a live Can session) while a
     # keyboard's carry exact zeros, which tells the critic whose step it is.
     rotation_actions: bool = True
+    # --gripper_intended: while training, the robot's gripper command is the
+    # side its policy's mean is on (+1 close, -1 open), not a noisy sample;
+    # the arm still explores. In live Can sessions noise alone flipped the
+    # gripper open and dropped the can in 29 of 135 drops. The first
+    # random-action steps send +-1 too. Stored actions are those sent.
+    gripper_intended: bool = False
     # The step at which a supervisor (live or simulated) gives up on an
     # episode gets minus this as its reward: their verdict that the state was
     # not worth rescuing, which the critic otherwise never hears (success
@@ -955,8 +961,10 @@ def main():
                 intervention_cloneable.append(cloneable)
         elif i < config.start_training:
             action = env.action_space.sample()
+            if config.gripper_intended:
+                action[-1] = 1.0 if action[-1] >= 0 else -1.0
         else:
-            action = agent.act(observation)
+            action = agent.act(observation, intended_gripper=config.gripper_intended)
 
         # Launched before env.step, which runs on the CPU while the GPU
         # updates (the update is asynchronous; the next agent.act waits for

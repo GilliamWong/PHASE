@@ -735,3 +735,18 @@ def test_bc_per_cloned_row_keeps_cloning_strength_when_robot_rows_fill_the_batch
     # With every row cloned the two forms agree.
     np.testing.assert_allclose(bc_term(True, 16), bc_term(False, 16), rtol=1e-5)
     assert bc_term(True, 0) == 0
+
+
+def test_intended_gripper_sends_the_mean_side_and_keeps_the_arm_exploring():
+    # Catches the gripper still being sampled (noise flips it), being sent as
+    # a fraction rather than +-1, taking the wrong side, or the arm no longer
+    # being sampled.
+    torch.manual_seed(0)
+    agent = RLPDAgent(5, 4, AgentConfig(hidden_dims=(32, 32), num_qs=4), torch.device("cpu"))
+    observation = np.random.default_rng(0).normal(size=5).astype(np.float32)
+    mean_side = 1.0 if agent.act(observation, deterministic=True)[-1] >= 0 else -1.0
+    actions = np.stack([agent.act(observation, intended_gripper=True) for _ in range(50)])
+    assert (actions[:, -1] == mean_side).all()
+    assert actions[:, :3].std(axis=0).min() > 0.05
+    sampled = np.stack([agent.act(observation) for _ in range(50)])
+    assert len(np.unique(sampled[:, -1])) > 10  # without the option the gripper is sampled

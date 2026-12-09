@@ -205,6 +205,9 @@ thinking; the steps are recorded as their actions.
   human action, the robot's own actions from unaided successes are cloned
   where it has recently failed nearby. `--intervention_ratio=r`: that
   fraction of every batch comes from the steps around interventions.
+- `--gripper_intended`: while training, the robot sends its intended gripper
+  command (+1 close or -1 open, the side its policy's mean is on) instead of a
+  noisy sample; the arm still explores.
 - `--no-rotation_actions` (with `--no-rotation`): the policy's action is four
   numbers (position, gripper) instead of seven; keyboard, corrector and demo
   actions are cut to the same four. Without it the robot's unused rotation
