@@ -1,0 +1,20 @@
+<section id="counts" data-transition="fade">
+<h2>Help where it counts</h2>
+<div class="row" style="gap:64px; align-items:flex-start;">
+<div class="panel fade-in" style="width:525px;">
+<img src="/_blob/886382e3f5edd4fcfa88b631b339953b" alt="Bar chart of takeovers that started while the robot was doing fine, Can: William 38 to 33 percent, David 49 to 33, Ben 38 to 31" style="width:525px; height:380px; object-fit:contain;">
+<p class="caption">Can: less help while the robot was fine (41% → 32%)</p>
+</div>
+<div class="panel fade-in d1" style="width:426px;">
+<img src="/_blob/987f1c30ddf0c299ba2076265d1f850b" alt="Bar chart of distance to the nearest state the robot visited recently, Can: no asking, robot steps 3.1 cm and takeover starts 4.0 cm; asking, robot steps 2.4 cm and takeover starts 3.6 cm" style="width:426px; height:380px; object-fit:contain;">
+<p class="caption">Can: help starts in less familiar states</p>
+</div>
+<div class="panel fade-in d2" style="width:500px;">
+<img src="/_blob/9ab593144b71f025afc92b88ad418e7f" alt="Bar chart of takeovers per episode on Lift, no asking against asking: William 0.25 to 0.26, David 1.02 to 0.39, Ben 1.11 to 0.75; robot alone at 10k steps 100 to 100, 93 to 100, 83 to 97 percent" style="width:500px; height:380px; object-fit:contain;">
+<p class="caption">Lift: fewer takeovers, same or better robot</p>
+</div>
+</div>
+<p class="statement fade-in d3" style="margin-top:auto;">Ask only when stuck, then simply clone.</p>
+<p class="small fade-in d3" style="margin-top:16px;">Next: learn when and how to ask each person</p>
+<aside>Why does it work? On Can, people stopped helping where the robot was already fine by its own estimate: 41 percent of takeovers to 32 percent, lower for all three people. Those are exactly the places where cloning a suboptimal human action can only hurt. Takeovers also start in states farther from anything the robot has recently done itself, the unfamiliar states people are good at rescuing. On Lift, the task is simple enough that good and bad states are hard to tell apart, so the share of takeovers while the robot was fine barely changed (56 to 53 percent). There the gain came from people helping less often, David from 1.02 to 0.39 takeovers per episode and Ben from 1.11 to 0.75, while the robot alone was as good or better at 10k steps. Takeaway: treat the person as someone to ask, not a fixed source of data. A very simple rule already focuses their help where it counts. The open question is how to decide when and how to ask each person.</aside>
+</section>

@@ -1,0 +1,14 @@
+<section id="others" class="has-foot" data-transition="fade">
+<h2>Against other methods</h2>
+<div class="row">
+<div class="panel fade-in" style="width:960px;">
+<img src="/_blob/115f883815d5cc7481c9bdfda2e9a194" alt="Bar chart of human steps per success on Lift, mean of three people: no asking 26.8, asking 13.5, RLIF 55.8, Reward-DAgger-style 34.2; dots show each person" style="width:960px; height:615px; object-fit:contain;">
+</div>
+<div class="panel fade-in d1" style="width:600px;">
+<img src="/_blob/6aaf715a102e65749fc83500ac2c4bbc" alt="Bar chart for Ben on Lift, human steps per success: no asking 41, random asking 31, asking when stuck 20" style="width:600px; height:571px; object-fit:contain;">
+<p class="caption">Ben, Lift: same number of requests, at random times</p>
+</div>
+</div>
+<p class="foot">Lift · 3 people · 10k steps · *RLIF with shared settings (−1 penalty) · *Reward-DAgger-style uses a demo-trained progress model; on Can it reached 6% success</p>
+<aside>On Lift, all three people ran all four methods. Asking was the cheapest per success (13.5 human steps on average), against 26.8 with no asking, 34.2 for our Reward-DAgger-style version and 55.8 for RLIF. Two honest caveats. RLIF ran with the settings every method shared, and its −1 signal is small next to our success reward of 10, which made its actions noisier over training; a fixed version is being checked. Reward-DAgger needs an image-and-language progress model we can’t run, so we trained a small one on the demos; on Can it collapsed, because it asks late and learns nothing from failures. The right chart is the key control: Ben got the same number of requests at the same times as in his asking session, but not tied to the robot being stuck. That cost 31 human steps per success against 20, even though it was his fifth Lift session, so when the robot asks matters, not just that it asks.</aside>
+</section>

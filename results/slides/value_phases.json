@@ -1,0 +1,82 @@
+{
+ "per_session": [
+  {
+   "person": "william",
+   "mode": "no asking",
+   "handbacks": 54,
+   "before": 0.3815627210514199,
+   "during": 0.44526657461632757,
+   "after": 0.5877180567064532,
+   "novelty_takeover_cm": 4.736239433288574,
+   "novelty_robot_cm": 2.193195343017578
+  },
+  {
+   "person": "david",
+   "mode": "no asking",
+   "handbacks": 81,
+   "before": 0.41790281329923273,
+   "during": 0.5019355707409029,
+   "after": 0.6205338809034908,
+   "novelty_takeover_cm": 3.0753173828125,
+   "novelty_robot_cm": 2.8101983070373535
+  },
+  {
+   "person": "ben",
+   "mode": "no asking",
+   "handbacks": 134,
+   "before": 0.22491673646842966,
+   "during": 0.31175187579821195,
+   "after": 0.47350835713530093,
+   "novelty_takeover_cm": 4.065042495727539,
+   "novelty_robot_cm": 4.245845794677734
+  },
+  {
+   "person": "william",
+   "mode": "asking",
+   "handbacks": 48,
+   "before": 0.3902870780683124,
+   "during": 0.39714219004997964,
+   "after": 0.4922913205980067,
+   "novelty_takeover_cm": 3.4952874183654785,
+   "novelty_robot_cm": 1.9544250965118408
+  },
+  {
+   "person": "david",
+   "mode": "asking",
+   "handbacks": 89,
+   "before": 0.3476635514018692,
+   "during": 0.39555644604732965,
+   "after": 0.4742990654205608,
+   "novelty_takeover_cm": 3.8112549781799316,
+   "novelty_robot_cm": 2.3337650299072266
+  },
+  {
+   "person": "ben",
+   "mode": "asking",
+   "handbacks": 209,
+   "before": 0.23079601990049753,
+   "during": 0.2868015414258189,
+   "after": 0.41215976331360943,
+   "novelty_takeover_cm": 3.6772284507751465,
+   "novelty_robot_cm": 3.115706205368042
+  }
+ ],
+ "pooled_median": {
+  "no asking": {
+   "before": 0.3240091901206203,
+   "during": 0.41677196372825925,
+   "after": 0.5719130434782609,
+   "nov_takeover": 3.9926743507385254,
+   "nov_robot": 3.1046955585479736,
+   "n": 269
+  },
+  "asking": {
+   "before": 0.3058324704657875,
+   "during": 0.3502533238224051,
+   "after": 0.4487883806626128,
+   "nov_takeover": 3.6497795581817627,
+   "nov_robot": 2.373853921890259,
+   "n": 346
+  }
+ }
+}

@@ -1,0 +1,19 @@
+<section id="method" data-transition="fade">
+<h2>Ask when stuck</h2>
+<div class="row">
+<div class="col" style="width:740px; gap:40px;">
+<div class="rule fade-in">
+<p style="font-weight:700;">Ask when the robot’s own Q stops improving</p>
+<p class="muted" style="margin-top:12px;">No new best for 30 steps, or 0.5 below its best</p>
+</div>
+<p class="fade-in d1">The person takes over, or ignores the request</p>
+<p class="fade-in d2">Every human step is cloned, plus RL (RLPD)</p>
+<p class="fade-in d3 accent" style="font-weight:700;">No extra model. No extra loss.</p>
+</div>
+<div class="panel" style="width:860px;">
+<img src="/_blob/d0a1191bb90df1431a53bc8126df46e3" alt="Replay of a Can episode in the person's view: the robot's path in grey, the request in green, the person's control in blue, then the robot finishes" style="width:860px; height:561px; object-fit:contain;">
+<p class="caption">Request (green), person (blue), robot finishes (grey)</p>
+</div>
+</div>
+<aside>The rule uses only the critic the robot already has: Q of its own mean action. If that value sets no new best for 30 steps, or sits 0.5 below its best for 3 steps, a “Help me” box appears for at least one second. The person can take over or ignore it, and can still step in on their own. Everything the person does is cloned with plain behaviour cloning on top of RLPD. The GIF is a real request from William’s Can session: the request appears, he takes over briefly, hands back, and the robot finishes.</aside>
+</section>

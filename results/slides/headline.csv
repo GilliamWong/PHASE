@@ -1,0 +1,22 @@
+person,task,method,seed,run,episodes,successes,human_steps,successes_per_1k_human_steps,human_steps_per_success,success_last_third,episodes_helped,human_steps_to_80pct
+william,Can,no asking,42,live_norot_fixed_can_bcall_v2_can_mh_s42_20261208-163112,121,97,4445,21.82,45.8,0.87,0.471,3366
+william,Can,asking,42,live_norot_fixed_can_stuck_v2_can_mh_s42_20261208-170527,138,124,2311,53.66,18.6,0.907,0.326,1198
+william,Can,Reward-DAgger-style,133,live_norot_fixed_can_rewarddagger_v2_can_mh_s133_20261209-015300,110,47,3801,12.37,80.9,0.385,0.309,
+william,Can,Reward-DAgger-style,42,live_norot_fixed_can_rewarddagger_v2_can_mh_s42_20261209-010831,140,9,3253,2.77,361.4,0.073,0.329,
+william,Lift,no asking,42,live_norot_fixed_lift_bcall_v2_lift_ph_s42_20261208-231704,133,133,1078,123.38,8.1,1.0,0.188,822
+william,Lift,asking,42,live_norot_fixed_lift_stuck_v2_lift_ph_s42_20261208-232622,143,143,1110,128.83,7.8,1.0,0.217,586
+william,Lift,RLIF,42,live_norot_fixed_lift_rlif_v2_lift_ph_s42_20261208-230108,89,83,4810,17.26,58.0,0.912,0.944,1589
+william,Lift,Reward-DAgger-style,42,live_norot_fixed_lift_rewarddagger_v2_lift_ph_s42_20261208-224953,48,42,1386,30.3,33.0,0.957,0.458,999
+david,Can,no asking,42,live_norot_fixed_can_bcall_v2_can_mh_s42_20261208-192827,109,55,5881,9.35,106.9,0.595,0.55,
+david,Can,asking,42,live_norot_fixed_can_stuck_v2_can_mh_s42_20261208-185310,119,86,5595,15.37,65.1,0.795,0.487,5285
+david,Lift,no asking,42,live_norot_fixed_lift_bcall_v2_lift_ph_s42_20261208-235856,96,89,2823,31.53,31.7,0.957,0.479,1456
+david,Lift,asking,42,live_norot_fixed_lift_stuck_v2_lift_ph_s42_20261209-002732,142,140,1790,78.21,12.8,1.0,0.261,1050
+david,Lift,RLIF,42,live_norot_fixed_lift_rlif_v2_lift_ph_s42_20261209-000853,105,93,5393,17.24,58.0,0.909,0.705,1297
+david,Lift,Reward-DAgger-style,42,live_norot_fixed_lift_rewarddagger_v2_lift_ph_s42_20261209-001836,54,43,1141,37.69,26.5,0.789,0.389,397
+ben,Can,no asking,42,live_norot_fixed_can_bcall_v2_can_mh_s42_20261208-204406,133,85,14770,5.75,173.8,0.744,0.902,11373
+ben,Can,asking,42,live_norot_fixed_can_stuck_v2_can_mh_s42_20261208-201157,115,81,11717,6.91,144.7,0.703,0.974,8153
+ben,Lift,no asking,42,live_norot_fixed_lift_bcall_v2_lift_ph_s42_20261208-213439,117,113,4600,24.57,40.7,1.0,0.701,1050
+ben,Lift,asking,42,live_norot_fixed_lift_stuck_v2_lift_ph_s42_20261208-212356,126,121,2403,50.35,19.9,0.974,0.516,888
+ben,Lift,random asking,42,live_norot_fixed_lift_randomask_v2_lift_ph_s42_20261208-234312,119,118,3599,32.79,30.5,1.0,0.672,1194
+ben,Lift,RLIF,42,live_norot_fixed_lift_rlif_v2_lift_ph_s42_20261208-221724,112,107,5496,19.47,51.4,1.0,0.857,1441
+ben,Lift,Reward-DAgger-style,42,live_norot_fixed_lift_rewarddagger_v2_lift_ph_s42_20261208-222730,42,36,1552,23.2,43.1,0.882,0.476,1093
