@@ -1,0 +1,21 @@
+ts\step_0002000.pt: 0 of 10 succeeded
+ts\step_0004000.pt: 0 of 10 succeeded
+ts\step_0006000.pt: 4 of 10 succeeded
+ts\step_0008000.pt: 3 of 10 succeeded
+ts\step_0010000.pt: 8 of 10 succeeded
+ts\step_0012000.pt: 5 of 10 succeeded
+ts\step_0014000.pt: 8 of 10 succeeded
+ts\step_0016000.pt: 8 of 10 succeeded
+ts\step_0018000.pt: 6 of 10 succeeded
+ts\step_0020000.pt: 9 of 10 succeeded
+ts\step_0022000.pt: 10 of 10 succeeded
+ts\step_0024000.pt: 7 of 10 succeeded
+ts\step_0026000.pt: 10 of 10 succeeded
+ts\step_0028000.pt: 10 of 10 succeeded
+ts\step_0030000.pt: 10 of 10 succeeded
+150 rollouts, 98 succeeded; progress model on successes: rank correlation of progress with time, median 0.95
+selected (short, tau_short, drop_min, long, tau_long) = (50, -0.9, 0.0, 175, 0.1): BA 0.95 (TPR 0.98, TNR 0.92), mean trigger time on failures 0.55 of the horizon; best BA 0.97
+the paper's setting (75, -0.9, 0.05, 225, 0.0): BA 0.91 (TPR 0.83, TNR 0.99), mean trigger time 0.76
+5-fold cross-validated BA of the selection: 0.95 (folds 1.00, 0.97, 0.94, 0.82, 1.00)
+asking rule (stall 30, drop 0.5) on the robot's own critic: BA 0.73 (TPR 1.00, TNR 0.47)
+asking rule (stall 20, drop 1.0) on the robot's own critic: BA 0.70 (TPR 1.00, TNR 0.40)

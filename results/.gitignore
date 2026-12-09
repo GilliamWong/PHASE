@@ -1,3 +1,6 @@
 # Each session keeps only its last checkpoint in git (24 MB); the others stay on the machine that ran it.
 */sessions/*/checkpoints/*
 !*/sessions/*/checkpoints/step_0030000.pt
+*/lift_sessions/*/checkpoints/*
+# Lift sessions are 10,000 steps (one was closed at 10,029: its checkpoint step_0010029.pt is its last).
+!*/lift_sessions/*/checkpoints/step_00100*.pt

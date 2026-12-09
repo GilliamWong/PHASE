@@ -51,7 +51,12 @@ for run in sorted(glob.glob(os.path.join(runs_dir, pattern)), key=lambda r: r[-1
                                     ("own successes", config.get("recall_weight", 0)), ("repeat boost", config.get("ask_repeat_boost", 0)),
                                     ("constant cloning", config.get("bc_per_cloned_row")), ("4-number action", config.get("rotation_actions") is False),
                                     ("intended gripper", config.get("gripper_intended"))) if on]
-    arm = ("asking" if config.get("ask_stall") or config.get("ask_drop") else "no asking") + (" + " + ", ".join(extras) if extras else "")
+    if config.get("rlif_penalty"):
+        arm = "RLIF"
+    elif config.get("progress_gate"):
+        arm = "Reward-DAgger-style"
+    else:
+        arm = ("asking" if config.get("ask_stall") or config.get("ask_drop") else "no asking") + (" + " + ", ".join(extras) if extras else "")
     pace = np.diff(s) / np.maximum(np.diff(wall), 1e-6)
     tags = acc.Tags()["scalars"]
     takeovers = "-"
