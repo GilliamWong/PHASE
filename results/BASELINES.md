@@ -73,21 +73,21 @@ policies (10 from each 2,000-step checkpoint) with no person, 98 successful and 
 
 | Request rule on the same 150 rollouts | Balanced accuracy | Failures flagged | Successes left alone | When it fires on failures |
 |---|---|---|---|---|
-| Reward-DAgger-style, calibrated (50, -0.9, 0.0, 175, 0.1) | 0.95 (0.95 cross-validated) | 98% | 92% | 55% of the way through the episode |
-| Reward-DAgger-style, the paper's settings (75, -0.9, 0.05, 225, 0.0) | 0.91 | 83% | 99% | 76% |
+| Reward-DAgger-style, calibrated (50, -0.9, 0.0, 175, 0.1) | 0.95 (0.95 cross-validated) | 98% | 92% | after 55% of the 400-step time limit |
+| Reward-DAgger-style, the paper's settings (75, -0.9, 0.05, 225, 0.0) | 0.91 | 83% | 99% | after 76% |
 | Our asking rule (stall 30, drop 0.5) | 0.73 | 100% | 47% | earlier |
 
 The stand-in is not a weak substitute: on these rollouts it separates failures from successes better than our own
-rule, which also fires during many episodes the robot then completes. It fires later, though, about halfway through
-a failing episode.
+rule, which also fires during many episodes the robot then completes. It fires later, though: on failing rollouts, after about half of
+the 400-step time limit.
 
 Lift (`baselines/gate_calibration_lift.txt`): 150 rollouts of Ben's no-asking Lift policies (30 from each of its five
 checkpoints), 121 successful and 29 failed; the progress model's median rank correlation with time on successes 0.98.
 
 | Request rule on the same 150 Lift rollouts | Balanced accuracy | Failures flagged | Successes left alone | When it fires on failures |
 |---|---|---|---|---|
-| Reward-DAgger-style, calibrated (50, -0.9, 0.0, 225, 0.3) | 0.98 (0.91 cross-validated) | 100% | 95% | 51% of the way through |
-| Reward-DAgger-style, the paper's settings | 0.90 | 83% | 97% | 66% |
+| Reward-DAgger-style, calibrated (50, -0.9, 0.0, 225, 0.3) | 0.98 (0.91 cross-validated) | 100% | 95% | after 51% of the time limit |
+| Reward-DAgger-style, the paper's settings | 0.90 | 83% | 97% | after 66% |
 | Our asking rule (stall 30, drop 0.5) | 0.78 | 100% | 56% | earlier |
 
 With only 29 failures the Lift calibration is less certain (cross-validated folds range from 0.71 to 1.00).

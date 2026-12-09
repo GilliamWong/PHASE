@@ -1,0 +1,124 @@
+put-down point (median rest of successful cans, all sessions): x 0.176, y 0.351, z 0.864 m
+can start: [0.1679999977350235, -0.35199999809265137, 0.8600000143051147] m; hand start [-0.027000000700354576, -0.08900000154972076, 1.0219999551773071] m
+
+== William, no asking (ran first)
+  human steps 4445, takeovers 66, median takeover length 52 steps, episodes 122: success 97, ended with T 24, time limit 0, 1 unfinished
+  kind: takeovers | human steps in them
+    stalled                        28 |   2086
+    regression                     25 |   1532
+    can dropped                     2 |     10
+    can knocked or tipped           3 |    257
+    hand moving away               20 |   1690
+    carry not progressing           2 |    184
+    early in the episode            1 |    192
+    resumed after handing back      1 |    150
+    none detected                  15 |    617
+  phase at the takeover: reaching 48, grasping 7, carrying 10, placing 1
+  takeovers with the hand still within 4 cm of its start: 0 (0 human steps); episodes with a takeover in their first second: 1 of 122
+  episodes in which the can lay over: 4 (the person in control within 10 steps before it fell: 1); human steps with the can lying over: 57
+  episodes touched by the person per 10k steps: 86% / 44% / 17%; human steps per 10k: 2984 / 928 / 533
+
+== William, asking (ran second)
+  human steps 2311, takeovers 51, median takeover length 36 steps, episodes 139: success 124, ended with T 14, time limit 0, 1 unfinished
+  kind: takeovers | human steps in them
+    stalled                        25 |    905
+    regression                     16 |    624
+    can dropped                     0 |      0
+    can knocked or tipped           4 |    166
+    hand moving away               14 |    842
+    carry not progressing           2 |    102
+    early in the episode            2 |    220
+    resumed after handing back      1 |     43
+    none detected                  10 |    432
+  phase at the takeover: reaching 39, grasping 5, carrying 5, placing 2
+  takeovers with the hand still within 4 cm of its start: 0 (0 human steps); episodes with a takeover in their first second: 1 of 139
+  episodes in which the can lay over: 8 (the person in control within 10 steps before it fell: 1); human steps with the can lying over: 152
+  episodes touched by the person per 10k steps: 79% / 23% / 7%; human steps per 10k: 1668 / 516 / 127
+  request showing at the takeover: 44 of 51 (86%), human steps in them 1932 of 2311; a request started within 40 steps before: 45
+  requests 90: takeover 46 (51%), ended with T 10 (11%), left alone 34 (38%) (within 40 steps)
+  request phases: reaching 58, grasping 20, carrying 7, placing 5
+
+== David, no asking (ran second)
+  human steps 5881, takeovers 102, median takeover length 41 steps, episodes 110: success 55, ended with T 42, time limit 12, 1 unfinished
+  kind: takeovers | human steps in them
+    stalled                        44 |   1908
+    regression                     16 |    647
+    can dropped                     1 |     81
+    can knocked or tipped           5 |    238
+    hand moving away               12 |    858
+    carry not progressing           3 |    260
+    early in the episode           11 |   1720
+    resumed after handing back     31 |   1786
+    none detected                  15 |    588
+  phase at the takeover: reaching 75, grasping 13, carrying 7, placing 7
+  takeovers with the hand still within 4 cm of its start: 6 (977 human steps); episodes with a takeover in their first second: 7 of 110
+  episodes in which the can lay over: 26 (the person in control within 10 steps before it fell: 5); human steps with the can lying over: 305
+  episodes touched by the person per 10k steps: 78% / 49% / 38%; human steps per 10k: 3694 / 1510 / 677
+
+== David, asking (ran first)
+  human steps 5595, takeovers 103, median takeover length 31 steps, episodes 120: success 86, ended with T 29, time limit 4, 1 unfinished
+  kind: takeovers | human steps in them
+    stalled                        30 |   1422
+    regression                     33 |   1349
+    can dropped                     3 |     86
+    can knocked or tipped          19 |    849
+    hand moving away               14 |    882
+    carry not progressing           1 |     88
+    early in the episode           14 |   1608
+    resumed after handing back     26 |    740
+    none detected                  16 |    799
+  phase at the takeover: reaching 70, grasping 20, carrying 11, placing 2
+  takeovers with the hand still within 4 cm of its start: 4 (489 human steps); episodes with a takeover in their first second: 11 of 120
+  episodes in which the can lay over: 23 (the person in control within 10 steps before it fell: 4); human steps with the can lying over: 536
+  episodes touched by the person per 10k steps: 95% / 42% / 14%; human steps per 10k: 4060 / 1328 / 207
+  request showing at the takeover: 52 of 103 (50%), human steps in them 2942 of 5595; a request started within 40 steps before: 61
+  requests 132: takeover 53 (40%), ended with T 17 (13%), left alone 62 (47%) (within 40 steps)
+  request phases: reaching 74, grasping 33, carrying 24, placing 1
+
+== Ben, no asking (ran second)
+  human steps 14770, takeovers 182, median takeover length 65 steps, episodes 134: success 85, ended with T 47, time limit 1, 1 unfinished
+  kind: takeovers | human steps in them
+    stalled                        17 |   1046
+    regression                     18 |   1055
+    can dropped                     1 |    117
+    can knocked or tipped          32 |   2014
+    hand moving away               16 |    948
+    carry not progressing           6 |    478
+    early in the episode           78 |   7117
+    resumed after handing back     29 |   2103
+    none detected                  34 |   2878
+  phase at the takeover: reaching 110, grasping 28, carrying 27, placing 17
+  takeovers with the hand still within 4 cm of its start: 45 (4394 human steps); episodes with a takeover in their first second: 68 of 134
+  episodes in which the can lay over: 82 (the person in control within 10 steps before it fell: 57); human steps with the can lying over: 2000
+  episodes touched by the person per 10k steps: 90% / 91% / 87%; human steps per 10k: 5487 / 5644 / 3639
+
+== Ben, asking (ran first)
+  human steps 11726, takeovers 237, median takeover length 37 steps, episodes 116: success 81, ended with T 31, time limit 3, 1 unfinished
+  kind: takeovers | human steps in them
+    stalled                        80 |   3537
+    regression                     40 |   1408
+    can dropped                     1 |     22
+    can knocked or tipped           5 |    214
+    hand moving away               15 |    626
+    carry not progressing           7 |    359
+    early in the episode           54 |   4009
+    resumed after handing back     54 |   2760
+    none detected                  33 |   1232
+  phase at the takeover: reaching 148, grasping 40, carrying 28, placing 21
+  takeovers with the hand still within 4 cm of its start: 15 (1540 human steps); episodes with a takeover in their first second: 25 of 116
+  episodes in which the can lay over: 14 (the person in control within 10 steps before it fell: 9); human steps with the can lying over: 189
+  episodes touched by the person per 10k steps: 100% / 100% / 92%; human steps per 10k: 5876 / 3651 / 2199
+  request showing at the takeover: 118 of 237 (50%), human steps in them 5073 of 11726; a request started within 40 steps before: 135
+  requests 151: takeover 126 (83%), ended with T 9 (6%), left alone 16 (11%) (within 40 steps)
+  request phases: reaching 92, grasping 24, carrying 10, placing 25
+
+== pooled over the three people: kind | takeovers no asking -> asking | human steps no asking -> asking
+  stalled                        89 ->  135 |   5040 ->   5864
+  regression                     59 ->   89 |   3234 ->   3381
+  can dropped                     4 ->    4 |    208 ->    108
+  can knocked or tipped          40 ->   28 |   2509 ->   1229
+  hand moving away               48 ->   43 |   3496 ->   2350
+  carry not progressing          11 ->   10 |    922 ->    549
+  early in the episode           90 ->   70 |   9029 ->   5837
+  resumed after handing back     61 ->   81 |   4039 ->   3543
+  none detected                  64 ->   59 |   4083 ->   2463

@@ -1,0 +1,39 @@
+== William, asking: 90 requests, 3.3 per 1,000 robot steps
+  requests 0-10k: takeover 28, success after a later takeover 1, ended with T 4, episode failed later 4, success, nobody touched 5, session ended 0
+  requests 10-20k: takeover 14, success after a later takeover 0, ended with T 2, episode failed later 1, success, nobody touched 9, session ended 0
+  requests 20-30k: takeover 4, success after a later takeover 2, ended with T 4, episode failed later 2, success, nobody touched 9, session ended 1
+  requests all: takeover 46, success after a later takeover 3, ended with T 10, episode failed later 7, success, nobody touched 23, session ended 1
+  takeovers with a request (replayed, no asking): 0-10k 25/35, 10-20k 17/22, 20-30k 2/9, all 44/66
+    replayed requests in the no-asking session: 110, 4.3 per 1,000 robot steps
+  takeovers with a request (logged, asking): 0-10k 30/34, 10-20k 13/13, 20-30k 4/4, all 47/51
+  failed episodes with a request (replayed, no asking): 0-10k 13/15, 10-20k 2/3, 20-30k 4/6, all 19/24
+    first request before the end of a flagged failed episode (no asking): median 8.7 s, 25-75% 0.5-12.4 s
+  failed episodes with a request (logged, asking): 0-10k 6/6, 10-20k 3/3, 20-30k 5/5, all 14/14
+    first request before the end of a flagged failed episode (asking): median 3.4 s, 25-75% 2.2-6.3 s
+  takeovers after a request: lead from the request's start, median 13 steps, 25-75% 8-18 (n=47)
+== David, asking: 132 requests, 5.4 per 1,000 robot steps
+  requests 0-10k: takeover 29, success after a later takeover 3, ended with T 2, episode failed later 2, success, nobody touched 0, session ended 0
+  requests 10-20k: takeover 18, success after a later takeover 3, ended with T 6, episode failed later 4, success, nobody touched 19, session ended 0
+  requests 20-30k: takeover 6, success after a later takeover 1, ended with T 9, episode failed later 6, success, nobody touched 24, session ended 0
+  requests all: takeover 53, success after a later takeover 7, ended with T 17, episode failed later 12, success, nobody touched 43, session ended 0
+  takeovers with a request (replayed, no asking): 0-10k 20/53, 10-20k 24/35, 20-30k 13/14, all 57/102
+    replayed requests in the no-asking session: 175, 7.3 per 1,000 robot steps
+  takeovers with a request (logged, asking): 0-10k 44/69, 10-20k 21/25, 20-30k 8/9, all 73/103
+  failed episodes with a request (replayed, no asking): 0-10k 19/20, 10-20k 20/20, 20-30k 13/14, all 52/54
+    first request before the end of a flagged failed episode (no asking): median 10.8 s, 25-75% 5.7-15.6 s
+  failed episodes with a request (logged, asking): 0-10k 13/15, 10-20k 8/9, 20-30k 9/9, all 30/33
+    first request before the end of a flagged failed episode (asking): median 6.5 s, 25-75% 1.7-11.5 s
+  takeovers after a request: lead from the request's start, median 19 steps, 25-75% 13-35 (n=73)
+== Ben, asking: 151 requests, 8.3 per 1,000 robot steps
+  requests 0-10k: takeover 23, success after a later takeover 1, ended with T 3, episode failed later 0, success, nobody touched 1, session ended 0
+  requests 10-20k: takeover 52, success after a later takeover 0, ended with T 1, episode failed later 0, success, nobody touched 2, session ended 0
+  requests 20-30k: takeover 51, success after a later takeover 3, ended with T 5, episode failed later 0, success, nobody touched 9, session ended 0
+  requests all: takeover 126, success after a later takeover 4, ended with T 9, episode failed later 0, success, nobody touched 12, session ended 0
+  takeovers with a request (replayed, no asking): 0-10k 7/79, 10-20k 11/51, 20-30k 16/52, all 34/182
+    replayed requests in the no-asking session: 90, 5.9 per 1,000 robot steps
+  takeovers with a request (logged, asking): 0-10k 30/91, 10-20k 56/79, 20-30k 58/67, all 144/237
+  failed episodes with a request (replayed, no asking): 0-10k 10/24, 10-20k 7/15, 20-30k 3/9, all 20/48
+    first request before the end of a flagged failed episode (no asking): median 4.2 s, 25-75% 0.7-8.8 s
+  failed episodes with a request (logged, asking): 0-10k 9/11, 10-20k 12/12, 20-30k 11/11, all 32/34
+    first request before the end of a flagged failed episode (asking): median 6.0 s, 25-75% 3.6-9.8 s
+  takeovers after a request: lead from the request's start, median 13 steps, 25-75% 8-20 (n=144)
