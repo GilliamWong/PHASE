@@ -1,0 +1,9 @@
+# The saved policy rolled out with no person, in the session's environment (fixed start, no rotation), sampled arm actions and the
+# intended gripper command as in training; results/william_run_results/analysis/scripts/final_eval.py, 2026-12-08.
+step,episodes,successes,success_rate,mean_time_to_success_s,median_time_to_success_s
+20000,30,24,0.8000,13.0,12.8
+22000,30,18,0.6000,12.3,12.2
+24000,30,28,0.9333,12.0,11.2
+26000,30,24,0.8000,13.7,13.8
+28000,30,28,0.9333,11.0,10.4
+30000,30,27,0.9000,12.1,12.3
