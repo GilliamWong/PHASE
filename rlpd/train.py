@@ -29,6 +29,7 @@ from torch.utils.tensorboard import SummaryWriter
 
 from rlpd.agent import AgentConfig, RLPDAgent, capture_cuda_graph
 from rlpd.data import Batch, RowIndex, TransitionBuffer, discounted_returns, load_demo_buffer, sample_mixed
+from rlpd.progress import SpearmanGate, fit_progress_model
 from rlpd.env import (
     DEFAULT_HORIZON, POSITION_AND_GRIPPER, RobomimicEnv, download_dataset, read_env_args, seed_env, without_rotation,
 )
@@ -107,6 +108,28 @@ class TrainConfig:
     # also zeroes the demos' rewards, as in the paper); success still ends the
     # episode. Use with --bc_weight=0: RLIF does not clone. 0 is off.
     rlif_penalty: float = 0.0
+    # Reward-DAgger (Li, Korkmaz and Biyik, arXiv 2610.04054, 2026), adapted
+    # to low-dimensional states (rlpd/progress.py): --progress_gate asks for
+    # help when a progress model's estimate stops rising, by the paper's
+    # two-window rank-correlation rule with these settings (the paper's
+    # selected ones by default; calibrate with
+    # calibrate_progress_gate.py). The progress model stands in for the
+    # paper's Robometer-4B: trained once on the demos before any step, frozen.
+    progress_gate: bool = False
+    progress_gate_short: int = 75
+    progress_gate_tau_short: float = -0.9
+    progress_gate_drop: float = 0.05
+    progress_gate_long: int = 225
+    progress_gate_tau_long: float = 0.0
+    # Reward-DAgger: once a person has taken over, the robot does not act
+    # again in that episode. When they let go, the arm holds still (zero
+    # motion, the gripper as it was); those steps are stored as the robot's,
+    # not cloned. Requests stop for the rest of the episode.
+    takeover_to_end: bool = False
+    # With cloning on the intervention buffer (no --phase): this fraction of
+    # the cloning batch is demo steps (Reward-DAgger: 30% demos, 70% expert
+    # corrections). 0: the cloning batch is the intervention buffer alone.
+    bc_demo_fraction: float = 0.0
     # An episode a supervisor (live or simulated) ends is stored as a real
     # failed ending: the robot's last own step of it becomes a termination
     # with nothing after it, so the critic values that action at 0 where a
@@ -412,13 +435,20 @@ def main():
     if config.ask_stall < 0 or config.ask_drop < 0 or config.ask_penalty < 0 or config.ask_hold < 0:
         raise ValueError("--ask_stall, --ask_drop, --ask_penalty and --ask_hold must not be negative")
     asks_when_stuck = config.ask_stall > 0 or config.ask_drop > 0
-    asks = config.ask_threshold > 0 or asks_when_stuck
+    asks = config.ask_threshold > 0 or asks_when_stuck or config.progress_gate
     if config.ask_predictor and not (asks_when_stuck and phase_config.phase and config.ask_horizon >= 1):
         raise ValueError("--ask_predictor needs --ask_stall or --ask_drop, --phase, and --ask_horizon >= 1")
     if config.ask_predictor and config.ask_silent_every < 1:
         raise ValueError("--ask_silent_every must be at least 1 (1: the predictor never has a say)")
     if not config.rotation_actions and human_config.live_level:
         raise ValueError("--live_level writes rotation entries: it needs them (no --no-rotation_actions)")
+    if not 0 <= config.bc_demo_fraction < 1:
+        raise ValueError("--bc_demo_fraction must be in [0, 1)")
+    if config.bc_demo_fraction > 0 and (phase_config.phase or agent_config.bc_weight <= 0):
+        raise ValueError("--bc_demo_fraction mixes demos into the intervention buffer's cloning batch: it needs "
+                         "--bc_weight > 0 and no --phase")
+    if config.takeover_to_end and not config.progress_gate:
+        raise ValueError("--takeover_to_end is part of Reward-DAgger's protocol: use it with --progress_gate")
     if config.rlif_penalty < 0:
         raise ValueError("--rlif_penalty must be >= 0")
     if config.rlif_penalty > 0 and (config.success_reward != 0 or config.give_up_penalty > 0):
@@ -591,6 +621,7 @@ def main():
         human = LiveHuman(
             env.unwrapped, TkScreen(), human_config.live_level, human_config.live_idle_handback,
             distance=gauge_distance, gauge=tuple(human_config.live_gauge) or (1.0, 3.0),
+            robot_gated=human_config.live_robot_gated,
         )
         human.reset()
         # Ctrl-C ends the run like closing the window does: saved, at the next step.
@@ -605,7 +636,8 @@ def main():
         raise ValueError("--intervention_ratio needs --phase (it tracks takeovers)")
     # The online rows around interventions, for --intervention_ratio.
     focus = RowIndex(config.max_steps + 1, device) if focus_per_minibatch > 0 else None
-    use_demos = demos_per_minibatch > 0 or config.pretrain_steps > 0 or phase_config.phase
+    use_demos = (demos_per_minibatch > 0 or config.pretrain_steps > 0 or phase_config.phase or config.progress_gate
+                 or config.bc_demo_fraction > 0)
     demo_action_entries = None if config.rotation_actions else POSITION_AND_GRIPPER
     if config.demos_as_interventions and not use_demos:
         raise ValueError("--demos_as_interventions needs demos in the batches (--offline_ratio > 0)")
@@ -717,6 +749,8 @@ def main():
                 demo_batch.observations, demo_batch.actions, demo_batch.next_observations, new_demo.cumsum(0)
             )))
 
+    bc_demo_rows = int(round(config.batch_size * config.bc_demo_fraction))
+
     def sample_batches(num_demos: int, num_online: int, num_minibatches: int):
         """Minibatches for the critic; the batch for the BC term (None
         without BC): Q-OIL's intervention transitions, for PHASE the last
@@ -730,7 +764,14 @@ def main():
         if idm_data is not None:
             bc_batch = idm_data.goals.split(idm_data.goals.sample_rows((config.batch_size,)))
         elif interventions is not None:
-            bc_batch = interventions.split(interventions.sample_rows((config.batch_size,)))
+            rows = interventions.sample_rows((config.batch_size - bc_demo_rows,))
+            if bc_demo_rows:
+                # Demo steps marked as cloned human steps, cut to the intervention buffer's layout.
+                demo_rows = demos.sample_rows((bc_demo_rows,))[:, : rows.shape[1]].clone()
+                demo_rows[:, interventions.obs_dim + interventions.action_dim + 2] = 1.0  # intervention
+                demo_rows[:, 2 * interventions.obs_dim + interventions.action_dim + 3] = 1.0  # bc
+                rows = torch.cat([demo_rows, rows])
+            bc_batch = interventions.split(rows)
         elif phase is not None or weighs_by_advantage:
             bc_batch = Batch(*(field[-1] for field in batch))
         human_batch = None
@@ -772,6 +813,16 @@ def main():
     low_steps = episode_asked_steps = episode_requests = episodes_ended = 0  # for the robot's requests for help
     own_progress = StallTest(config.ask_stall, config.ask_drop, config.ask_patience)
     own_value = critic_value(agent) if asks_when_stuck else None
+    progress_model = progress_gate = None
+    if config.progress_gate:
+        demo_batch = demos.split(demos.rows[: len(demos)])
+        progress_model = fit_progress_model(config.dataset.split("/")[0], demo_batch.observations,
+                                            demo_batch.next_observations, demo_batch.masks, seed=config.seed)
+        progress_gate = SpearmanGate(config.progress_gate_short, config.progress_gate_tau_short, config.progress_gate_drop,
+                                     config.progress_gate_long, config.progress_gate_tau_long)
+    # With --takeover_to_end: whether a person has taken this episode over, the steps the arm then held still
+    # while they let go, and the last gripper command (which a held step keeps).
+    episode_handed_over, episode_held_steps, last_gripper = False, 0, -1.0
     was_asking, was_human, last_robot_row = False, True, None  # was_human: the stall test starts afresh
     episode_takeovers = episode_uninvited = 0  # takeovers begun this episode, and those the robot had not asked for
     ask_hold_left = 0  # steps the current request still stays up (--ask_hold)
@@ -905,7 +956,7 @@ def main():
             break
         last_step = step
         asked = None
-        if asks:
+        if asks and not episode_handed_over:
             asked = False
             if config.ask_threshold > 0:
                 state = torch.as_tensor(observation, dtype=torch.float32, device=device)[None]
@@ -929,6 +980,12 @@ def main():
                         episode_vetoed += 1
                         want = False
                 asked = want or asked
+            if progress_gate is not None:
+                with torch.no_grad():
+                    task_progress = float(progress_model(torch.as_tensor(observation, dtype=torch.float32, device=device)[None])[0])
+                if was_human:
+                    progress_gate.reset()  # a new episode, or control has just come back
+                asked = progress_gate.step(task_progress) or asked
             if asked and not was_asking:
                 ask_hold_left = config.ask_hold
             asked = (asked or ask_hold_left > 0) and not probing
@@ -948,8 +1005,12 @@ def main():
                     if track_returns:
                         episode_rewards[-1] -= config.ask_penalty
             was_asking = asked
+        if episode_handed_over:
+            asked = True  # the robot has handed this episode over: the person may act at any step
         human_action = human.act(observation, asked=asked) if human is not None else None
         intervened = human_action is not None
+        if intervened and config.takeover_to_end:
+            episode_handed_over = True
         if asks:
             ask_log.append((i, stuck, bool(asked), trouble_score, intervened))
         if intervened and not human_had_control:
@@ -977,6 +1038,11 @@ def main():
                     own_action = agent.act(observation, deterministic=True)
                     cloneable = reference_q(observation, action) > reference_q(observation, own_action)
                 intervention_cloneable.append(cloneable)
+        elif episode_handed_over:
+            # The person let go after taking the episode over: the arm holds still, the gripper as it was.
+            action = np.zeros(action_dim, dtype=np.float32)
+            action[-1] = last_gripper
+            episode_held_steps += 1
         elif i < config.start_training:
             action = env.action_space.sample()
             if config.gripper_intended:
@@ -1009,6 +1075,7 @@ def main():
             if predictor is not None:
                 predictor.update()
 
+        last_gripper = float(action[-1])
         next_observation, reward, terminated, truncated, info = env.step(action)
         moved_penalty = 0.0
         if intervened and info["gave_up"] and config.give_up_penalty > 0:
@@ -1127,6 +1194,8 @@ def main():
                         uninvited_takeovers=float(episode_uninvited),
                         # With --ask_repeat_boost: this episode's requests that raised an earlier takeover's weight.
                         boosted_takeovers=float(episode_boosted),
+                        # With --takeover_to_end: steps the arm held still after the person took the episode over.
+                        handover_held_steps=float(episode_held_steps),
                         asked_fraction=episode_asked_steps / episode["l"],
                         asked_unanswered=float(episode_asked_steps > 0 and episode_intervention_steps == 0),
                     )
@@ -1148,6 +1217,7 @@ def main():
             low_steps = episode_asked_steps = episode_requests = 0
             was_asking, was_human, last_robot_row, blame_row = False, True, None, None
             episode_takeovers = episode_uninvited = episode_warned = episode_vetoed = episode_boosted = 0
+            episode_handed_over, episode_held_steps, last_gripper = False, 0, -1.0
             human_had_control = False
             ask_hold_left = 0
             episodes_ended += 1

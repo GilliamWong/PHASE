@@ -322,3 +322,17 @@ def test_keyboard_action_has_position_and_gripper_only_for_a_four_number_env():
     assert action.shape == (4,)
     np.testing.assert_allclose(action, [0, SLOW, SLOW, 1.0])
     assert key_action(set(), np.array([1.0, 0, 0]), np.array([0, 1.0, 0]), False, 4)[-1] == -1.0
+
+
+def test_robot_gated_person_takes_over_only_while_the_robot_asks():
+    # Catches keys taking over while the robot has not asked (Reward-DAgger is
+    # robot-gated), keys not taking over while it asks, or giving up being
+    # blocked without a request.
+    script = [(("d",), ("d",)), (("d",), ()), (("d",), ()), ((), ("t",))]
+    human = _human(script, robot_gated=True)
+    asked = [False, False, True, False]
+    controlled = [human.act(np.zeros(3), asked=a) is not None for a in asked]
+    assert controlled == [False, False, True, True]  # once in control, the person keeps it
+    gave_up = _human([((), ("t",))], robot_gated=True)
+    gave_up.act(np.zeros(3), asked=False)
+    assert gave_up._env.abandoned

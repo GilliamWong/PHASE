@@ -39,6 +39,9 @@ class HumanConfig:
     # movement key (nor pressed the gripper key) for this many steps, 20 per
     # second; 0: only when they press E or Enter.
     live_idle_handback: int = 4
+    # gate="live": the person can take over only while the robot asks for
+    # help (robot-gated, as in Reward-DAgger); giving up (T) works at any time.
+    live_robot_gated: bool = False
     # gate="live": show the robot's distance from D_good (in spacings between
     # different demos' states) as a gauge, with these two marks: within the
     # first the robot is back among the good states (let go), beyond the

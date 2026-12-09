@@ -148,7 +148,8 @@ class LiveHuman:
 
     def __init__(self, env, screen: Screen, level: bool = False, idle_handback_steps: int = 4,
                  frame_size: int = 384, sleep=time.sleep, clock=time.perf_counter,
-                 distance: Optional[Callable[[np.ndarray], float]] = None, gauge: Tuple[float, float] = (1.0, 3.0)):
+                 distance: Optional[Callable[[np.ndarray], float]] = None, gauge: Tuple[float, float] = (1.0, 3.0),
+                 robot_gated: bool = False):
         """env is the RobomimicEnv being trained on (built with
         render_mode="rgb_array"), already reset. idle_handback_steps: 0 hands
         back at Enter only. distance, if given, maps an observation to the
@@ -161,6 +162,7 @@ class LiveHuman:
         self._asked = False
         self._screen = screen
         self._level = level
+        self._robot_gated = robot_gated  # takeovers only while the robot asks (act's asked)
         self._idle_handback_steps = idle_handback_steps
         self._idle_steps = 0
         self._framed_sim = None  # the simulation whose main camera has been moved
@@ -221,7 +223,7 @@ class LiveHuman:
             self._given_up += 1
         if HAND_BACK_KEYS.intersection(pressed):
             self._controlling = False
-        elif not self._controlling and (held & MOVE_KEYS or "space" in pressed):
+        elif not self._controlling and (held & MOVE_KEYS or "space" in pressed) and (self._asked or not self._robot_gated):
             self._controlling = True
             self._takeovers += 1
             self._gripper_closed = self._env.gripper_closing
@@ -252,7 +254,9 @@ class LiveHuman:
         self._frame_main_view()
         main = self._env.render_camera(MAIN_CAMERA, size)
         wrist = np.rot90(self._env.render_camera(WRIST_CAMERA, size), -self._wrist_turns)
-        if not self._controlling:
+        if not self._controlling and self._robot_gated and not self._asked:
+            who = "robot (you can take over when it asks for help)"
+        elif not self._controlling:
             who = "robot (move keys or Space take over)"
         elif self._idle_handback_steps:
             left = (self._idle_handback_steps - self._idle_steps) / CONTROL_HZ
