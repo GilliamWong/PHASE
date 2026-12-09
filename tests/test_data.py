@@ -296,3 +296,17 @@ def test_focus_share_before_any_listed_row_is_drawn_from_the_whole_buffer():
     batch = sample_mixed(None, online, 0, 4, 3, empty, 60)
 
     assert len(torch.unique(batch.observations[:, 4:, 0])) > 20
+
+
+def test_demo_actions_can_be_cut_to_position_and_gripper(tmp_path):
+    # Catches the demo buffer keeping 7-number actions (it is concatenated with
+    # a 4-number online buffer) or keeping the wrong entries.
+    path = tmp_path / "demos.hdf5"
+    with h5py.File(path, "w") as f:
+        _write_demo(f.create_group("data/demo_0"), [0, 0, 1], np.random.default_rng(0))
+    full = load_demo_buffer(str(path), 10.0, torch.device("cpu"))
+    cut = load_demo_buffer(str(path), 10.0, torch.device("cpu"), action_entries=(0, 1, 2, 6))
+    full_actions = full.split(full.rows[: len(full)]).actions
+    cut_actions = cut.split(cut.rows[: len(cut)]).actions
+    assert cut_actions.shape == (len(full), 4)
+    torch.testing.assert_close(cut_actions, full_actions[:, [0, 1, 2, 6]])

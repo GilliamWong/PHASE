@@ -1,6 +1,6 @@
 """Transition storage on the training device, and Robomimic demo loading."""
 
-from typing import NamedTuple, Optional
+from typing import NamedTuple, Optional, Sequence
 
 import h5py
 import numpy as np
@@ -298,13 +298,15 @@ def load_demo_buffer(
     filter_key: Optional[str] = None,
     with_returns: bool = False,
     with_takeovers: bool = False,
+    action_entries: Optional[Sequence[int]] = None,
 ) -> TransitionBuffer:
     """Robomimic demos as a TransitionBuffer of (s, a, r, s') transitions in
     RobomimicEnv's MDP: the first num_demos in the file's numeric order, or
     all of them when None. filter_key restricts them to one of the file's
     masks first (e.g. "better_operator_1" in the multi-human datasets). as_interventions flags them as interventions,
     which Q-OIL's BC term clones; extra_capacity leaves room for that many
-    more transitions.
+    more transitions. action_entries keeps only those entries of each action
+    (e.g. env.POSITION_AND_GRIPPER for an env without rotation actions).
 
     RobomimicEnv ends an episode at the first success, so each demo is cut
     there: that step becomes terminal with reward success_reward, and the
@@ -350,6 +352,8 @@ def load_demo_buffer(
     # Keeps demo actions strictly inside the tanh policy's support; the
     # gripper action is always exactly -1 or 1 in these demos.
     t["actions"] = np.clip(t["actions"], -1 + eps, 1 - eps)
+    if action_entries is not None:
+        t["actions"] = t["actions"][:, list(action_entries)]
     obs_dim, action_dim = t["observations"].shape[1], t["actions"].shape[1]
     # with_returns and with_takeovers only match the online buffer's row
     # width (the two are concatenated into minibatches); demo rows are never

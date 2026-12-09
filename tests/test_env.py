@@ -151,3 +151,28 @@ def test_rendering_survives_an_old_simulation_being_freed():
     assert env.render_camera("agentview", 32).mean() > 50
     gc.collect()
     assert env.render_camera("agentview", 32).mean() > 50
+
+
+def test_without_rotation_actions_the_env_takes_position_and_gripper_only():
+    # Catches the four numbers landing in the wrong entries (the gripper read
+    # as a rotation, say), a 7-number action slipping through, or the
+    # orientation no longer being held.
+    from rlpd.env import POSITION_AND_GRIPPER, without_rotation
+
+    env = RobomimicEnv(read_env_args(cached_dataset("lift/ph")), rotation=False, rotation_actions=False)
+    assert env.action_space.shape == (4,)
+    observation, _ = env.reset(seed=0)
+    start = env.gripper_direction
+    rise_and_close = np.array([0, 0, 1, 1], dtype=np.float32)
+    for _ in range(30):
+        moved, *_ = env.step(rise_and_close)
+    eef_height = 10 + 2
+    assert moved[eef_height] > observation[eef_height] + 0.05
+    assert env.gripper_closing
+    assert np.degrees(np.arccos(np.clip(start @ env.gripper_direction, -1, 1))) < 3
+    with pytest.raises(ValueError):
+        env.step(np.zeros(7))
+    np.testing.assert_array_equal(without_rotation(np.arange(7.0)), [0, 1, 2, 6])
+    assert POSITION_AND_GRIPPER == (0, 1, 2, 6)
+    with pytest.raises(ValueError):
+        RobomimicEnv(read_env_args(cached_dataset("lift/ph")), rotation=True, rotation_actions=False)

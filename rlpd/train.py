@@ -29,7 +29,9 @@ from torch.utils.tensorboard import SummaryWriter
 
 from rlpd.agent import AgentConfig, RLPDAgent, capture_cuda_graph
 from rlpd.data import Batch, RowIndex, TransitionBuffer, discounted_returns, load_demo_buffer, sample_mixed
-from rlpd.env import DEFAULT_HORIZON, RobomimicEnv, download_dataset, read_env_args, seed_env
+from rlpd.env import (
+    DEFAULT_HORIZON, POSITION_AND_GRIPPER, RobomimicEnv, download_dataset, read_env_args, seed_env, without_rotation,
+)
 from rlpd.human import HumanConfig, StallTest, SyntheticHuman, critic_q, critic_value
 from rlpd.live import LiveHuman, TkScreen
 from rlpd.operator import load_corrector
@@ -78,6 +80,13 @@ class TrainConfig:
     # same object placement (the one --seed draws), as in Q-OIL's runs,
     # instead of a new random placement each episode.
     fixed_start: bool = False
+    # With --no-rotation: False leaves the rotation entries out of the
+    # policy's action (4 numbers: position, gripper; see RobomimicEnv). Human
+    # and corrector actions are cut to the same four numbers, and so are the
+    # demos'. Otherwise the robot's stored actions carry its unused rotation
+    # outputs as noise (mean size 0.46 in a live Can session) while a
+    # keyboard's carry exact zeros, which tells the critic whose step it is.
+    rotation_actions: bool = True
     # The step at which a supervisor (live or simulated) gives up on an
     # episode gets minus this as its reward: their verdict that the state was
     # not worth rescuing, which the critic otherwise never hears (success
@@ -235,6 +244,7 @@ def make_env(
             rotation=config.rotation,
             fixed_start_seed=config.seed if config.fixed_start else None,
             give_up_penalty=config.give_up_penalty,
+            rotation_actions=config.rotation_actions,
         ),
         buffer_length=1,
     )
@@ -569,6 +579,7 @@ def main():
     # The online rows around interventions, for --intervention_ratio.
     focus = RowIndex(config.max_steps + 1, device) if focus_per_minibatch > 0 else None
     use_demos = demos_per_minibatch > 0 or config.pretrain_steps > 0 or phase_config.phase
+    demo_action_entries = None if config.rotation_actions else POSITION_AND_GRIPPER
     if config.demos_as_interventions and not use_demos:
         raise ValueError("--demos_as_interventions needs demos in the batches (--offline_ratio > 0)")
     demos = None
@@ -576,7 +587,7 @@ def main():
         demos = load_demo_buffer(
             dataset_path, config.success_reward, device, config.num_demos,
             as_interventions=config.demos_as_interventions, with_returns=track_returns,
-            with_takeovers=track_takeovers,
+            with_takeovers=track_takeovers, action_entries=demo_action_entries,
         )
     phase = None
     if phase_config.phase:
@@ -654,7 +665,7 @@ def main():
         if config.demos_as_interventions:
             interventions = load_demo_buffer(
                 dataset_path, config.success_reward, device, config.num_demos,
-                as_interventions=True, extra_capacity=config.max_steps + 1,
+                as_interventions=True, extra_capacity=config.max_steps + 1, action_entries=demo_action_entries,
             )
         else:
             interventions = TransitionBuffer(obs_dim, action_dim, config.max_steps + 1, device)
@@ -923,7 +934,8 @@ def main():
         if intervened:
             ask_hold_left = 0  # answered
         if intervened:
-            action = human_action
+            # A keyboard's or corrector's 7-number action, cut to the env's four when it has no rotation entries.
+            action = human_action if config.rotation_actions or len(human_action) == action_dim else without_rotation(human_action)
             if oracle:
                 cloneable = (
                     not phase_config.oracle_correctors or human.active_corrector in phase_config.oracle_correctors

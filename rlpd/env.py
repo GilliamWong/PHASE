@@ -62,6 +62,16 @@ def _use_as_global_numpy_rng(rng: np.random.RandomState):
         np.random.set_state(saved)
 
 
+# The entries of the 7-number pose action that remain with rotation_actions=False.
+POSITION_AND_GRIPPER = (0, 1, 2, 6)
+
+
+def without_rotation(action: np.ndarray) -> np.ndarray:
+    """A 7-number pose action (from a keyboard or a corrector trained with
+    rotation) as the four numbers a rotation_actions=False env takes."""
+    return np.asarray(action)[list(POSITION_AND_GRIPPER)]
+
+
 class RobomimicEnv(gym.Env):
     """A Robomimic task with a sparse success reward.
 
@@ -75,6 +85,13 @@ class RobomimicEnv(gym.Env):
     back to the orientation the episode started with. (Zero rotation commands
     would not hold it: the controller then follows the arm's own drift, up to
     57 degrees in 400 steps of random motion.)
+
+    rotation_actions=False (needs rotation=False) leaves the rotation entries
+    out of the action altogether: the action is the four numbers at
+    POSITION_AND_GRIPPER (position, gripper), and step() fills the rest in.
+    Otherwise the policy still outputs rotation entries that do nothing; its
+    stored actions then carry them as noise while a keyboard's carry exact
+    zeros, so a critic can tell whose step it is from them.
 
     With fixed_start_seed every episode starts from the same placement (the
     one that seed draws), as in Q-OIL's runs, instead of a new random one;
@@ -99,7 +116,11 @@ class RobomimicEnv(gym.Env):
         rotation: bool = True,
         fixed_start_seed: Optional[int] = None,
         give_up_penalty: float = 0.0,
+        rotation_actions: bool = True,
     ):
+        if rotation and not rotation_actions:
+            raise ValueError("rotation_actions=False needs rotation=False")
+        self._rotation_actions = rotation_actions
         if give_up_penalty < 0:
             raise ValueError("give_up_penalty must be non-negative")
         self._give_up_penalty = give_up_penalty
@@ -126,6 +147,9 @@ class RobomimicEnv(gym.Env):
         self.action_space = gym.spaces.Box(low.astype(np.float32), high.astype(np.float32))
         if not rotation and self.action_space.shape != (7,):
             raise ValueError("rotation=False needs the 7-number pose action (position, rotation, gripper)")
+        if not rotation_actions:
+            kept = list(POSITION_AND_GRIPPER)
+            self.action_space = gym.spaces.Box(low[kept].astype(np.float32), high[kept].astype(np.float32))
 
         self._placement_rng = np.random.RandomState()
         self._num_steps = 0
@@ -179,6 +203,13 @@ class RobomimicEnv(gym.Env):
         return flatten_observation(self._get_obs_dict(raw_obs)), {}
 
     def step(self, action):
+        if not self._rotation_actions:
+            if np.shape(action) != (len(POSITION_AND_GRIPPER),):
+                raise ValueError(f"this env takes {len(POSITION_AND_GRIPPER)}-number actions (position, gripper); "
+                                 "pass a 7-number one through without_rotation()")
+            full = np.zeros(7)
+            full[list(POSITION_AND_GRIPPER)] = action
+            action = full
         if not self._rotation:
             # The world-frame rotation (axis times angle) back to the start,
             # which is what the controller's rotation entries command.

@@ -205,6 +205,10 @@ thinking; the steps are recorded as their actions.
   human action, the robot's own actions from unaided successes are cloned
   where it has recently failed nearby. `--intervention_ratio=r`: that
   fraction of every batch comes from the steps around interventions.
+- `--no-rotation_actions` (with `--no-rotation`): the policy's action is four
+  numbers (position, gripper) instead of seven; keyboard, corrector and demo
+  actions are cut to the same four. Without it the robot's unused rotation
+  outputs are stored as noise next to the keyboard's exact zeros.
 - `--bc_per_cloned_row`: the cloning term is averaged over the cloned rows, so
   its strength stays at `--bc_weight` instead of fading as robot steps
   accumulate (with `--phase` it otherwise scales with the human share of the batch).
