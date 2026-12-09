@@ -282,3 +282,17 @@ def test_mixed_batches_without_demos_draw_the_focus_share_from_the_listed_rows_o
     assert (batch.observations >= 0).all()  # no demo row
     assert (batch.interventions[:, 6:] == 1).all()  # the focus share is human steps
     assert (batch.interventions[:, :6] == 0).any()  # the rest is drawn from everything
+
+
+def test_focus_share_before_any_listed_row_is_drawn_from_the_whole_buffer():
+    # Catches the focus share being row 0 repeated until the first takeover
+    # (half of every batch, with --offline_ratio=0 --intervention_ratio=0.5).
+    device = torch.device("cpu")
+    online = TransitionBuffer(2, 1, 40, device)
+    for step in range(40):
+        online.add(np.full(2, float(step)), np.zeros(1), 0.0, 1.0, np.full(2, float(step)))
+    empty = RowIndex(40, device)
+
+    batch = sample_mixed(None, online, 0, 4, 3, empty, 60)
+
+    assert len(torch.unique(batch.observations[:, 4:, 0])) > 20

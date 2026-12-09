@@ -229,13 +229,18 @@ class RowIndex:
         self._num_added = end
         self._size.fill_(end)
 
-    def sample(self, shape, recent: int = 0) -> torch.Tensor:
+    def sample(self, shape, recent: int = 0, fallback_size: Optional[torch.Tensor] = None) -> torch.Tensor:
         """Uniformly samples listed indices with replacement, from the last
         `recent` of them (0: from all). While nothing is listed it returns
-        index 0."""
+        index 0, or with fallback_size (a 0-dim tensor, e.g. the buffer's
+        filled size) uniform indices below it, so that a batch drawn before
+        the first listed row is not one row repeated."""
         span = self._size.clamp(max=recent) if recent > 0 else self._size
-        back = (torch.rand(shape, dtype=torch.float64, device=self._indices.device) * span).long()
-        return self._indices[(self._size.long() - 1 - back).clamp(min=0)]
+        draw = torch.rand(shape, dtype=torch.float64, device=self._indices.device)
+        listed = self._indices[(self._size.long() - 1 - (draw * span).long()).clamp(min=0)]
+        if fallback_size is None:
+            return listed
+        return torch.where(self._size > 0, listed, (draw * fallback_size).long())
 
 
 def discounted_returns(rewards, masks, discount: float) -> np.ndarray:
@@ -274,7 +279,7 @@ def sample_mixed(
     if online_per_minibatch > 0:
         parts.append(online.sample_rows((num_minibatches, online_per_minibatch)))
     if focus_per_minibatch > 0:
-        parts.append(online.rows[focus.sample((num_minibatches, focus_per_minibatch), focus_recent)])
+        parts.append(online.rows[focus.sample((num_minibatches, focus_per_minibatch), focus_recent, online._size)])
     return online.split(torch.cat(parts, dim=1))
 
 
