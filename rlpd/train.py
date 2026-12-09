@@ -98,6 +98,15 @@ class TrainConfig:
     # not worth rescuing, which the critic otherwise never hears (success
     # pays --success_reward). 0 is off.
     give_up_penalty: float = 0.0
+    # RLIF (Luo, Dong, Zhai, Ma and Levine, ICLR 2024): the reward is the
+    # intervention itself. The robot's transition just before each takeover
+    # gets -rlif_penalty (the paper's -1), as does the robot's transition at
+    # which a supervisor gives up on the episode (the person's T: a judgment
+    # that the robot failed, like a takeover); every other transition gets 0.
+    # The task's success reward is not used (needs --success_reward=0, which
+    # also zeroes the demos' rewards, as in the paper); success still ends the
+    # episode. Use with --bc_weight=0: RLIF does not clone. 0 is off.
+    rlif_penalty: float = 0.0
     # An episode a supervisor (live or simulated) ends is stored as a real
     # failed ending: the robot's last own step of it becomes a termination
     # with nothing after it, so the critic values that action at 0 where a
@@ -410,6 +419,10 @@ def main():
         raise ValueError("--ask_silent_every must be at least 1 (1: the predictor never has a say)")
     if not config.rotation_actions and human_config.live_level:
         raise ValueError("--live_level writes rotation entries: it needs them (no --no-rotation_actions)")
+    if config.rlif_penalty < 0:
+        raise ValueError("--rlif_penalty must be >= 0")
+    if config.rlif_penalty > 0 and (config.success_reward != 0 or config.give_up_penalty > 0):
+        raise ValueError("--rlif_penalty replaces the task reward: it needs --success_reward=0 and no --give_up_penalty")
     if config.ask_repeat_boost < 0 or config.ask_repeat_radius <= 0:
         raise ValueError("--ask_repeat_boost must be >= 0 and --ask_repeat_radius > 0")
     if config.ask_repeat_boost > 0 and not (asks and phase_config.phase):
@@ -941,6 +954,11 @@ def main():
             ask_log.append((i, stuck, bool(asked), trouble_score, intervened))
         if intervened and not human_had_control:
             episode_takeovers += 1
+            if config.rlif_penalty > 0 and last_robot_row is not None:
+                # RLIF: the robot's action that led to the takeover.
+                online.add_reward(last_robot_row, -config.rlif_penalty)
+                if track_returns:
+                    episode_rewards[-1] -= config.rlif_penalty
             episode_uninvited += not asked
             if predictor is not None:
                 predictor.takeover()
@@ -998,6 +1016,8 @@ def main():
             # step before that takeover. Left on this step it would teach the critic that the
             # human's action was bad while the cloning term copies it.
             moved_penalty, reward = config.give_up_penalty, 0.0
+        if config.rlif_penalty > 0 and info["gave_up"] and not intervened:
+            reward -= config.rlif_penalty  # RLIF: given up on while the robot acted (during a takeover the takeover was charged)
         ended_by_supervisor = config.give_up_terminal and info["gave_up"]
         # Only true terminations stop bootstrapping; time-limit truncations do not.
         mask = 0.0 if terminated or (ended_by_supervisor and not intervened) else 1.0
