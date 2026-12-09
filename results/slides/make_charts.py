@@ -73,9 +73,9 @@ def geo_bar(ax, x, ratios, color):
     ax.text(x, np.exp(m + se) + 0.04, f"×{np.exp(m):.2g}", ha="center", va="bottom", fontsize=17, fontweight="bold")
 
 
-def no_change(ax, right):
+def no_change(ax, right, label=" no asking"):
     ax.axhline(1, color=INK, lw=1.5, ls="--")
-    ax.text(right, 1.0, " no asking", ha="left", va="center", fontsize=14, color=MUTED)
+    ax.text(right, 1.0, label, ha="left", va="center", fontsize=14, color=MUTED)
 
 
 fig, ax = plt.subplots(figsize=(7, 5.6))
@@ -87,12 +87,14 @@ ax.set_xticks(range(3), [g[0] for g in groups]); ax.set_ylim(0, 2.6)
 tidy(ax, "Gain from asking", "asking ÷ no asking")
 save(fig, "1_efficiency.png")
 
-# 2. Other methods relative to the same intervener's no asking (successes per 1k human steps), geometric mean +- s.e.
+# 2. Methods relative to the same intervener's no asking (successes per 1k human steps), geometric mean +- s.e.
+# No asking is the BC + RL baseline (RLPD plus cloning every human step), shown as its own bar at x1.
 # All three interveners ran every Lift method; on Can all three ran no asking and asking, but only intervener 1
 # (william) ran RLIF and Reward-DAgger-style, and Can RLIF used penalty 10 (see results/BASELINES.md).
-methods = [("Asking", "asking", ASK), ("RLIF*", "RLIF", RLIF), ("Reward-" + chr(10) + "DAgger*", "Reward-DAgger-style", RD)]
-can_runs = {"asking": (people, "asking"), "RLIF": (["william"], "RLIF, penalty 10"), "Reward-DAgger-style": (["william"], "Reward-DAgger-style")}
-fig, axes = plt.subplots(1, 2, figsize=(11, 5.4), sharey=True)
+methods = [("BC + RL" + chr(10) + "(no asking)", "no asking", NOASK), ("Asking", "asking", ASK), ("RLIF*", "RLIF", RLIF),
+           ("Reward-" + chr(10) + "DAgger*", "Reward-DAgger-style", RD)]
+can_runs = {"no asking": (people, "no asking"), "asking": (people, "asking"), "RLIF": (["william"], "RLIF, penalty 10"), "Reward-DAgger-style": (["william"], "Reward-DAgger-style")}
+fig, axes = plt.subplots(1, 2, figsize=(12.5, 5.4), sharey=True)
 for i, (label, m, color) in enumerate(methods):
     geo_bar(axes[0], i, [rate(p, "Lift", m) / rate(p, "Lift", "no asking") for p in people], color)
     runners, can_method = can_runs[m]
@@ -101,8 +103,8 @@ for i, (label, m, color) in enumerate(methods):
     if len(can_ratios) == 1:
         axes[1].text(i, can_ratios[0] + 0.3, "1 intervener", ha="center", va="bottom", fontsize=13, color=MUTED)
 for ax, title in zip(axes, ("Lift", "Can")):
-    no_change(ax, 2.35); ax.set_xticks(range(3), [m[0] for m in methods], fontsize=17); ax.set_ylim(0, 3.0)
-    tidy(ax, title, "÷ no asking" if ax is axes[0] else ""); ax.title.set_fontsize(22)
+    no_change(ax, 3.35, ""); ax.set_xticks(range(4), [m[0] for m in methods], fontsize=16); ax.set_ylim(0, 3.0)
+    tidy(ax, title, "÷ BC + RL" if ax is axes[0] else ""); ax.title.set_fontsize(22)
 fig.tight_layout(); save(fig, "2_methods.png")
 
 # Backup: every intervener separately (anonymized), successes per 1k human steps
