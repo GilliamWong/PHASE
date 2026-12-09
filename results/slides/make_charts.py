@@ -197,7 +197,35 @@ ax.set_xticks([0, 1], ["No asking", "Asking"]); ax.set_ylim(0, 115)
 tidy(ax, "Robot alone (10k steps)", ""); ax.title.set_fontsize(22)
 fig.tight_layout(); save(fig, "7_lift_less_help.png")
 
-# 8. How Can takeovers changed (mean +- s.e. over 3 interveners)
+# 8. Example Can takeovers: 8 per intervener and mode, evenly spaced from shortest to longest (takeover_summary.py).
+# Each row is one takeover, coloured by where the can was at each step; a tick marks takeovers where the person finished the task.
+takeovers = json.load(open("results/slides/takeover_summary.json"))
+NL = chr(10)
+STAGE_COLORS = {1: "#F3D2A2", 2: "#DB8A2E", 3: "#7A3E00"}  # can on the table, lifted, over the bin
+fig, axes = plt.subplots(1, 2, figsize=(12.5, 5.6), sharex=True)
+for ax, (mode, title) in zip(axes, (("no asking", "No asking"), ("asking", "Asking"))):
+    rows = sorted((ex for p in people for ex in takeovers[f"{p}|{mode}"]["examples"]), key=lambda ex: len(ex["stage"]))
+    for row, ex in enumerate(rows):
+        stage = np.array(ex["stage"])
+        change = np.flatnonzero(np.diff(stage)) + 1
+        for s, e in zip(np.r_[0, change], np.r_[change, len(stage)]):
+            ax.barh(row, e - s, left=s, height=0.78, color=STAGE_COLORS[stage[s]], linewidth=0)
+        if ex["finished"]:
+            ax.text(len(stage) + 3, row, "✓", va="center", fontsize=16, fontweight="bold")
+    steps = np.mean([takeovers[f"{p}|{mode}"]["median_length"] for p in people])
+    before = np.mean([takeovers[f"{p}|{mode}"]["share_before_lift"] for p in people])
+    ax.text(0.97, 0.97, NL.join(["All takeovers:", f"{steps:.0f} steps", f"{before:.0%} handed back", "before lifting"]), transform=ax.transAxes,
+            ha="right", va="top", fontsize=17, color=INK)
+    ax.set_ylim(len(rows) - 0.4, -0.6); ax.set_yticks([]); ax.spines["left"].set_visible(False)
+    ax.set_xlim(0, 200); ax.set_xlabel("steps in control"); ax.xaxis.grid(True, color=GRID); ax.set_axisbelow(True)
+    ax.set_title(title, fontsize=24)
+handles = [plt.Rectangle((0, 0), 1, 1, color=c) for c in STAGE_COLORS.values()]
+labels = ["can on the table", "can lifted", "can over the bin"]
+handles.append(plt.Line2D([], [], linestyle="none", marker="$✓$", markersize=14, color=INK)); labels.append("person finished the task")
+fig.legend(handles, labels, loc="lower center", ncol=4, frameon=False, fontsize=18, bbox_to_anchor=(0.5, -0.03))
+fig.tight_layout(rect=(0, 0.07, 1, 1)); save(fig, "8_takeover_examples.png")
+
+# 12 (backup). How Can takeovers changed (mean +- s.e. over 3 interveners)
 takeovers = json.load(open("results/slides/takeover_summary.json"))
 panels = (("Steps per" + chr(10) + "takeover", "median_length", 1, "{:.0f}", 1.5, 75),
           ("Handed back" + chr(10) + "before lifting", "share_before_lift", 100, "{:.0f}%", 2, 100),
@@ -208,7 +236,7 @@ for ax, (title, key, scale, fmt, dy, top) in zip(axes, panels):
         err_bars(ax, [i], [[takeovers[f"{p}|{mode}"][key] * scale for p in people]], 0.6, color, fmt, dy=dy)
     ax.set_xticks([0, 1], ["No asking", "Asking"]); ax.set_ylim(0, top)
     tidy(ax, title, ""); ax.title.set_fontsize(22)
-fig.tight_layout(); save(fig, "8_takeover_paths.png")
+fig.tight_layout(); save(fig, "12_takeover_summary.png")
 
 # 9. Heatmaps (Can, side view, all three people): where the robot asked, and where people's hands were while in control
 req = list(csv.DictReader(open("results/visualizations/data/requests.csv", encoding="utf-8")))

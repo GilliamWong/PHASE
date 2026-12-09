@@ -2,7 +2,9 @@
 For each takeover (a run of human steps, split at episode ends) it records the length, whether the person handed back
 before lifting the can (can within 2 cm of its start height and not past the bin wall at y = 0), and whether the person
 finished the task themselves (success reward on the takeover's last step). It also keeps the hand position (side view, cm,
-every 2nd human step; height from the can's start) for the backup heatmap. Writes takeover_summary.json for make_charts.py."""
+every 2nd human step; height from the can's start) for the backup heatmap, and example takeovers: 8 per intervener and
+mode, evenly spaced from shortest to longest, with the can's stage at each step (1 on the table, 2 lifted, 3 over the bin)
+and whether the person finished the task. Writes takeover_summary.json for make_charts.py."""
 import glob
 import json
 import zipfile
@@ -11,6 +13,7 @@ import numpy as np
 
 OBS, ACT = 23, 4  # Can observation and action sizes; buffer rows are obs | action | reward | mask | intervention | next_obs | ...
 CAN, HAND, LIFTED_M = slice(7, 10), slice(14, 17), 0.02
+EXAMPLES = 8  # example takeovers per intervener and mode
 
 
 def load(run):
@@ -36,13 +39,20 @@ for who in ("william", "david", "ben"):
         starts = np.flatnonzero(human & (~np.r_[False, human[:-1]] | new_ep))
         stops = np.flatnonzero(human & (~np.r_[human[1:], False] | np.r_[new_ep[1:], True]))
         can_start = obs[0, CAN]  # fixed start seed: the can starts in the same place every episode
-        can_end = next_obs[stops, CAN]
-        before_lift = (can_end[:, 2] - can_start[2] <= LIFTED_M) & (can_end[:, 1] <= 0)
+        can_after = next_obs[:, CAN]
+        over_bin, lifted = can_after[:, 1] > 0, can_after[:, 2] - can_start[2] > LIFTED_M  # the bin wall is at y = 0
+        stage = np.where(over_bin, 3, np.where(lifted, 2, 1))
+        before_lift = stage[stops] == 1
+        finished = reward[stops] > 0
+        lengths = stops - starts + 1
+        by_length = np.argsort(lengths, kind="stable")
+        picks = by_length[((np.arange(EXAMPLES) + 0.5) / EXAMPLES * len(lengths)).astype(int)]
+        examples = [dict(stage=stage[starts[k]:stops[k] + 1].tolist(), finished=bool(finished[k])) for k in picks]
         hand = obs[human][::2, HAND]
         hand_side_cm = np.c_[hand[:, 1] * 100, (hand[:, 2] - can_start[2]) * 100].round(1)
-        out[f"{who}|{mode}"] = dict(takeovers=len(starts), median_length=float(np.median(stops - starts + 1)),
-                                    share_before_lift=float(before_lift.mean()), share_person_finished=float((reward[stops] > 0).mean()),
-                                    hand_side_cm=hand_side_cm.tolist())
+        out[f"{who}|{mode}"] = dict(takeovers=len(starts), median_length=float(np.median(lengths)),
+                                    share_before_lift=float(before_lift.mean()), share_person_finished=float(finished.mean()),
+                                    hand_side_cm=hand_side_cm.tolist(), examples=examples)
         m = out[f"{who}|{mode}"]
         print(f"{who:8s} {mode:10s} takeovers {m['takeovers']:>3d} | median {m['median_length']:.0f} steps | "
               f"handed back before lifting {m['share_before_lift']:.0%} | person finished the task {m['share_person_finished']:.0%}")
