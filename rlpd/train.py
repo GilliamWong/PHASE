@@ -121,6 +121,13 @@ class TrainConfig:
     progress_gate_drop: float = 0.05
     progress_gate_long: int = 225
     progress_gate_tau_long: float = 0.0
+    # Yoked control for asking: the request shows exactly at the steps it
+    # showed in a reference asking session (that session's asks.npy, or its
+    # folder), so requests have the same timing, length and frequency over
+    # training but no longer depend on the robot's state. A request the person
+    # answers by taking over stays off for the rest of that reference request.
+    # Excludes the other ways of asking; the request is not held further.
+    ask_schedule: str = ""
     # Reward-DAgger: once a person has taken over, the robot does not act
     # again in that episode. When they let go, the arm holds still (zero
     # motion, the gripper as it was); those steps are stored as the robot's,
@@ -435,7 +442,7 @@ def main():
     if config.ask_stall < 0 or config.ask_drop < 0 or config.ask_penalty < 0 or config.ask_hold < 0:
         raise ValueError("--ask_stall, --ask_drop, --ask_penalty and --ask_hold must not be negative")
     asks_when_stuck = config.ask_stall > 0 or config.ask_drop > 0
-    asks = config.ask_threshold > 0 or asks_when_stuck or config.progress_gate
+    asks = config.ask_threshold > 0 or asks_when_stuck or config.progress_gate or bool(config.ask_schedule)
     if config.ask_predictor and not (asks_when_stuck and phase_config.phase and config.ask_horizon >= 1):
         raise ValueError("--ask_predictor needs --ask_stall or --ask_drop, --phase, and --ask_horizon >= 1")
     if config.ask_predictor and config.ask_silent_every < 1:
@@ -447,6 +454,8 @@ def main():
     if config.bc_demo_fraction > 0 and (phase_config.phase or agent_config.bc_weight <= 0):
         raise ValueError("--bc_demo_fraction mixes demos into the intervention buffer's cloning batch: it needs "
                          "--bc_weight > 0 and no --phase")
+    if config.ask_schedule and (config.ask_threshold > 0 or asks_when_stuck or config.progress_gate):
+        raise ValueError("--ask_schedule replays another session's requests: it excludes the other ways of asking")
     if config.takeover_to_end and not config.progress_gate:
         raise ValueError("--takeover_to_end is part of Reward-DAgger's protocol: use it with --progress_gate")
     if config.rlif_penalty < 0:
@@ -823,6 +832,16 @@ def main():
     # With --takeover_to_end: whether a person has taken this episode over, the steps the arm then held still
     # while they let go, and the last gripper command (which a held step keeps).
     episode_handed_over, episode_held_steps, last_gripper = False, 0, -1.0
+    # With --ask_schedule: the reference session's request at each step, and whether the person has answered the
+    # reference request now showing.
+    ask_schedule, schedule_answered = None, False
+    if config.ask_schedule:
+        path = config.ask_schedule if config.ask_schedule.endswith(".npy") else os.path.join(config.ask_schedule, "asks.npy")
+        reference = np.load(path)
+        ask_schedule = np.zeros(config.max_steps + 1, dtype=bool)
+        steps = reference[:, 0].astype(int)
+        keep = (steps >= 0) & (steps <= config.max_steps)
+        ask_schedule[steps[keep]] = reference[keep, 2] > 0
     was_asking, was_human, last_robot_row = False, True, None  # was_human: the stall test starts afresh
     episode_takeovers = episode_uninvited = 0  # takeovers begun this episode, and those the robot had not asked for
     ask_hold_left = 0  # steps the current request still stays up (--ask_hold)
@@ -986,7 +1005,11 @@ def main():
                 if was_human:
                     progress_gate.reset()  # a new episode, or control has just come back
                 asked = progress_gate.step(task_progress) or asked
-            if asked and not was_asking:
+            if ask_schedule is not None:
+                scheduled = bool(ask_schedule[i]) if i < len(ask_schedule) else False
+                schedule_answered = schedule_answered and scheduled
+                asked = scheduled and not schedule_answered
+            if asked and not was_asking and ask_schedule is None:
                 ask_hold_left = config.ask_hold
             asked = (asked or ask_hold_left > 0) and not probing
             ask_hold_left = max(ask_hold_left - 1, 0)
@@ -1026,6 +1049,7 @@ def main():
         was_human = human_had_control = intervened
         if intervened:
             ask_hold_left = 0  # answered
+            schedule_answered = schedule_answered or bool(asked)
         if intervened:
             # A keyboard's or corrector's 7-number action, cut to the env's four when it has no rotation entries.
             action = human_action if config.rotation_actions or len(human_action) == action_dim else without_rotation(human_action)

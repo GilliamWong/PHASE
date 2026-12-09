@@ -64,6 +64,8 @@ for run in sorted(glob.glob(os.path.join(runs_dir, pattern)), key=lambda r: r[-1
         arm = "RLIF"
     elif config.get("progress_gate"):
         arm = "Reward-DAgger-style"
+    elif config.get("ask_schedule"):
+        arm = "random asking (requests replayed from another session)"
     else:
         arm = ("asking" if config.get("ask_stall") or config.get("ask_drop") else "no asking") + (" + " + ", ".join(extras) if extras else "")
     pace = np.diff(s) / np.maximum(np.diff(wall), 1e-6)

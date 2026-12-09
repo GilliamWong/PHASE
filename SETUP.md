@@ -205,6 +205,9 @@ thinking; the steps are recorded as their actions.
   human action, the robot's own actions from unaided successes are cloned
   where it has recently failed nearby. `--intervention_ratio=r`: that
   fraction of every batch comes from the steps around interventions.
+- `--ask_schedule=SESSION` (a session folder or its `asks.npy`): a yoked control for asking. The
+  request shows at exactly the steps it showed in that session, so timing, length and
+  frequency match, but it no longer depends on the robot's state.
 - `--gripper_intended`: while training, the robot sends its intended gripper
   command (+1 close or -1 open, the side its policy's mean is on) instead of a
   noisy sample; the arm still explores.
