@@ -125,3 +125,18 @@ the middle of the box (seed 42: 12.3 cm off centre). Two cautions when comparing
 (6,756 for William's two Can sessions) are free data no other method got, so add them to its human time or present
 it separately; and seed 133 is a different start from every other Can session, so asking and no asking should be run
 at seed 133 too for a like-for-like comparison.
+
+## RLIF and the reward scale (found Dec 9, after the Lift sessions)
+
+Every method uses the same fixed entropy temperature (0.01), chosen for our methods, whose success reward is 10.
+RLIF's only reward is -1 per intervention, so its values sit around -0.4 (others about +7) and the pull toward
+random actions is 10-20 times stronger relative to its learning signal. In all three people's RLIF Lift sessions the
+policy's entropy rose steadily (William -2.8 to +1.1, Ben -2.5 to +0.8, David -1.1 to +1.3 over 10,000 steps), while it
+fell or stayed low under every other method; its critic still ranks states near the cube above those far from it, so
+the direction of learning is right but swamped by noise.
+
+The paper uses RLPD without stating its temperature (RLPD's default tunes it automatically, which would avoid this).
+`--rlif_penalty=10` is equivalent to the paper's -1 with a ten-times-smaller temperature and puts RLIF's signal on
+the other methods' scale; everything else stays identical. Ben's and David's RLIF Lift sessions (penalty 1) cannot be
+repeated: report them as RLIF under the shared settings, which disadvantage it, next to William's rerun with
+penalty 10 (his sixth Lift session, so practice favours it) and a simulated comparison of the two penalties.
