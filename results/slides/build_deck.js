@@ -101,38 +101,36 @@ function content(title) {
 // 4. Headline
 {
   const s = content("More successes per human step");
-  s.addText("1.7×", { x: MARGIN, y: 1.6, w: 3.4, h: 1.35, fontFace: FONT, fontSize: 72, bold: true, color: ASK, margin: 0, isTextBox: true });
-  s.addText("successes per 1k human steps, asking vs. no asking", { x: MARGIN, y: 3.0, w: 3.4, h: 0.8, fontFace: FONT, fontSize: 16, color: MUTED, margin: 0, isTextBox: true });
-  s.addText("6 / 6", { x: MARGIN, y: 4.0, w: 3.4, h: 1.35, fontFace: FONT, fontSize: 72, bold: true, color: ASK, margin: 0, isTextBox: true });
-  s.addText("intervener × task pairs improved", { x: MARGIN, y: 5.4, w: 3.4, h: 0.5, fontFace: FONT, fontSize: 16, color: MUTED, margin: 0, isTextBox: true });
+  s.addText("1.7×", { x: MARGIN, y: 2.4, w: 3.4, h: 1.35, fontFace: FONT, fontSize: 72, bold: true, color: ASK, margin: 0, isTextBox: true });
+  s.addText("successes per 1k human steps with asking, vs. without", { x: MARGIN, y: 3.8, w: 3.4, h: 0.8, fontFace: FONT, fontSize: 16, color: MUTED, margin: 0, isTextBox: true });
   figure(s, "1_efficiency.png", 4.6, 1.45, 8.1, 5.3, "Gain from asking: each intervener's successes per 1,000 human steps with asking divided by without, geometric mean over 3 interveners with standard-error bars: Can 1.7, Lift 1.7, both 1.7, all above the no-asking line at 1");
   footnote(s, "Gain per intervener, then geometric mean ± s.e. over 3  ·  Can 30k steps, Lift 10k  ·  one session per intervener and method; order not balanced");
-  s.addNotes("Headline: asking gave more successes per thousand human steps for every intervener on both tasks, 1.7 times on average (geometric mean of the six ratios). Interveners work at very different levels (see the backup slide), so the chart averages each intervener's gain rather than the raw numbers. Per intervener: 2.5, 1.6 and 1.2 times on Can; 1.0, 2.5 and 2.0 times on Lift, where the first intervener's robot was already at 100 percent either way. Caveats: one session per intervener per method, and the session order was not balanced.");
+  s.addNotes("Headline: asking gave 1.7 times the successes per thousand human steps on average (geometric mean of each intervener's gain on each task). It never did worse; two of the six gains are small (one intervener on Lift went from 123 to 129, with the robot at 100 percent either way; another on Can from 6 to 7). Interveners work at very different levels (see the backup slide), so the chart averages each intervener's gain rather than the raw numbers. Per intervener: 2.5, 1.6 and 1.2 times on Can; 1.0, 2.5 and 2.0 times on Lift, where the first intervener's robot was already at 100 percent either way. Caveats: one session per intervener per method, and the session order was not balanced.");
 }
 
 // 5. Against other methods
 {
   const s = content("Against other methods");
-  figure(s, "2_methods.png", MARGIN, 1.35, 8.0, 3.7, "Successes per 1,000 human steps relative to no asking. Lift, geometric mean over 3 interveners with standard-error bars: asking 1.7, RLIF 0.39, Reward-DAgger-style 0.65. Can, one intervener: asking 2.5, RLIF 0.19, Reward-DAgger-style 0.13");
+  figure(s, "2_methods.png", MARGIN, 1.35, 8.0, 3.7, "Successes per 1,000 human steps relative to no asking. Lift, geometric mean over 3 interveners with standard-error bars: asking 1.7, RLIF 0.39, Reward-DAgger-style 0.65. Can: asking 1.7 (3 interveners), RLIF 0.19 and Reward-DAgger-style 0.13 (1 intervener)");
   figure(s, "3_timing.png", 8.9, 1.35, 3.83, 3.7, "One intervener on Lift, successes per 1,000 human steps: no asking 25, random asking 33, asking when stuck 50");
-  bullets(s, ["Asking beat no asking on both tasks (×1.7, ×2.5); RLIF and Reward-DAgger-style fell below it.",
+  bullets(s, ["Asking beat no asking on both tasks (×1.7 each); RLIF and Reward-DAgger-style fell below it.",
     "On Can, the RLIF robot never succeeded alone (0 of 180 tries); the person did 78% of all steps.",
     "Right: the same requests at fixed times, not when stuck, gave 33 vs. 50. Timing matters."],
     MARGIN, 5.2, W - 2 * MARGIN, 1.65, 17);
   footnote(s, "*RLIF: the settings all methods share, penalty 1 (Lift) or 10 (Can)  ·  *Reward-DAgger-style: our demo-trained progress model");
-  s.addNotes("Successes per thousand human steps, the same measure as the headline. Each bar is relative to the same intervener's no-asking session, averaged over interveners. On Lift all three interveners ran all four methods, and asking was best for each of them; RLIF was below no asking for all three, and our Reward-DAgger-style version for two of three. On Can one intervener ran all four. RLIF on Can, with a penalty of 10 so its signal is not tiny next to the shared settings: the person had to step in on every episode and did 78 percent of all steps, and the robot alone succeeded in none of 180 tries (30 at each checkpoint from 20k to 30k steps). Its critic also overestimated: its Q values stayed positive even though every reward was zero or negative. Reward-DAgger needs an image-and-language progress model we can't run, so we trained a small one on the demos; on Can at this can position it collapsed. The right chart is one intervener on Lift and is the key control: the same requests as in the asking session, replayed at the same times but not tied to the robot being stuck. That gave 33 successes per thousand human steps against 50, even though it was this person's fifth Lift session, so when the robot asks matters, not just that it asks.");
+  s.addNotes("Successes per thousand human steps, the same measure as the headline. Each bar is relative to the same intervener's no-asking session, averaged over interveners. On Lift all three interveners ran all four methods, and asking was best for each of them; RLIF was below no asking for all three, and our Reward-DAgger-style version for two of three. On Can all three ran no asking and asking (1.7 times on average); one intervener also ran RLIF and Reward-DAgger-style, so those two bars compare with that intervener's no-asking session. RLIF on Can, with a penalty of 10 so its signal is not tiny next to the shared settings: the person had to step in on every episode and did 78 percent of all steps, and the robot alone succeeded in none of 180 tries (30 at each checkpoint from 20k to 30k steps). Its critic also overestimated: its Q values stayed positive even though every reward was zero or negative. Reward-DAgger needs an image-and-language progress model we can't run, so we trained a small one on the demos; on Can at this can position it collapsed. The right chart is one intervener on Lift and is the key control: the same requests as in the asking session, replayed at the same times but not tied to the robot being stuck. That gave 33 successes per thousand human steps against 50, even though it was this person's fifth Lift session, so when the robot asks matters, not just that it asks.");
 }
 
 // 6. How takeovers changed
 {
   const s = content("How takeovers changed (Can)");
-  figure(s, "8_takeover_paths.png", MARGIN, 1.5, 7.9, 3.6, "Two panels, side view of every takeover's hand path from the can toward the bin, all three interveners: no asking, 52 steps on average and 31 percent reach the bin; asking, 34 steps and 20 percent");
+  figure(s, "8_takeover_paths.png", MARGIN, 1.5, 7.9, 3.6, "Can takeovers, no asking vs. asking, mean over 3 interveners with standard-error bars: steps per takeover 52 vs. 34; handed back before lifting the can 54 vs. 71 percent; person finished the task 15 vs. 7 percent");
   figure(s, "4_value_phases.png", 8.75, 1.35, 3.98, 3.6, "Robot Q value percentile before, during and after takeovers on Can, mean over 3 interveners with standard-error bars: no asking 34, 42, 56; asking 32, 36, 46");
-  bullets(s, ["With asking, takeovers were shorter (52 → 34 steps) and less often carried the can to the bin (31% → 20%), for all three interveners.",
-    "People step in when the robot Q value is low; with asking, they hand back sooner, at a lower Q value."],
+  bullets(s, ["With asking, people gave shorter help and handed back before lifting the can more often; they finished the task themselves half as often.",
+    "People step in when the robot Q value is low; with asking, they hand back at a lower Q value."],
     MARGIN, 5.2, W - 2 * MARGIN, 1.6, 17);
-  footnote(s, "Left: one line per takeover, seen from the side  ·  Right: Q value as a percentile of the robot’s recent Q values  ·  mean ± s.e. over 3 interveners");
-  s.addNotes("Left: every takeover in the six Can sessions, drawn from the side, with the can on the left and the bin on the right. With asking, takeovers are shorter for every intervener (52 to 36, 40 to 30 and 65 to 37 steps) and less often carry the can all the way to the bin (38 to 16, 22 to 20 and 34 to 24 percent): people help with the hard part and hand back. Right: takeovers start when the robot's Q value is low, around the 33rd percentile, in both modes. With asking, people hand back at a lower Q value (46th percentile against 56th), so their help is shorter and leaves more of the task to the robot.");
+  footnote(s, "Before lifting: can still on the table at hand-back  ·  Finished: the takeover ended in success  ·  Right: percentile of recent robot Q values  ·  mean ± s.e. over 3");
+  s.addNotes("Left: every takeover in the six Can sessions, averaged per intervener. With asking, each intervener's takeovers were shorter (median 52 to 36, 40 to 30 and 65 to 37 steps), more often ended with the can still on the table (41 to 76, 61 to 65 and 62 to 71 percent), and less often ended with the person finishing the task (15 to 2, 12 to 10 and 16 to 11 percent): people fix the grasp and let the robot do the rest. Right: takeovers start when the robot's Q value is low, around the 33rd percentile, in both modes. With asking, people hand back at a lower Q value (46th percentile against 56th), so their help is shorter and leaves more of the task to the robot.");
 }
 
 // 7. Where help goes
@@ -177,7 +175,7 @@ function content(title) {
   const s = content("Backup: each intervener");
   figure(s, "10_per_intervener.png", MARGIN, 1.5, 5.95, 3.9, "Successes per 1,000 human steps for each intervener, no asking then asking: #1 Can 22 and 54, #2 Can 9 and 15, #3 Can 6 and 7, #1 Lift 123 and 129, #2 Lift 32 and 78, #3 Lift 25 and 50");
   figure(s, "11_methods_per_intervener.png", 6.78, 1.5, 5.95, 3.9, "Successes per 1,000 human steps on Lift for each intervener: no asking, asking, RLIF, Reward-DAgger-style: #1 123, 129, 17, 30; #2 32, 78, 17, 38; #3 25, 50, 19, 23");
-  bullets(s, ["Interveners work at very different levels, but asking helped each of them on both tasks."], MARGIN, 5.6, W - 2 * MARGIN, 0.8, 17);
+  bullets(s, ["Interveners work at very different levels; asking never did worse for any of them."], MARGIN, 5.6, W - 2 * MARGIN, 0.8, 17);
   footnote(s, "#1–#3: the three interveners, numbered the same in both charts  ·  successes per 1k human steps");
   s.addNotes("Backup for the averaged charts. Raw numbers per intervener: the levels differ by up to 20 times between people, which is why the main slides average each intervener's gain instead of the raw numbers.");
 }

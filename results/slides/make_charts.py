@@ -1,6 +1,6 @@
 """Charts and the cropped GIF for the presentation.  python results/slides/make_charts.py
 Reads results/slides/headline.csv (headline_table.py), value_phases.json (value_phases.py),
-lift_interventions.json (lift_interventions.py), intervention_paths.json (intervention_paths.py) and a
+lift_interventions.json (lift_interventions.py), takeover_summary.json (takeover_summary.py) and a
 visualization GIF; writes results/slides/figures/."""
 import csv
 import json
@@ -87,15 +87,20 @@ ax.set_xticks(range(3), [g[0] for g in groups]); ax.set_ylim(0, 2.6)
 tidy(ax, "Gain from asking", "asking ÷ no asking")
 save(fig, "1_efficiency.png")
 
-# 2. Other methods relative to no asking (successes per 1k human steps): Lift, 3 interveners (geometric mean +- s.e.); Can, 1 intervener
-methods = [("Asking", "asking", ASK), ("RLIF*", "RLIF", RLIF), ("Reward-\nDAgger*", "Reward-DAgger-style", RD)]
-can = {"no asking": rate("william", "Can", "no asking"), "asking": rate("william", "Can", "asking"),
-       "RLIF": get("william", "Can", "RLIF, penalty 10", "successes_per_1k_human_steps"), "Reward-DAgger-style": rate("william", "Can", "Reward-DAgger-style")}
+# 2. Other methods relative to the same intervener's no asking (successes per 1k human steps), geometric mean +- s.e.
+# All three interveners ran every Lift method; on Can all three ran no asking and asking, but only intervener 1
+# (william) ran RLIF and Reward-DAgger-style, and Can RLIF used penalty 10 (see results/BASELINES.md).
+methods = [("Asking", "asking", ASK), ("RLIF*", "RLIF", RLIF), ("Reward-" + chr(10) + "DAgger*", "Reward-DAgger-style", RD)]
+can_runs = {"asking": (people, "asking"), "RLIF": (["william"], "RLIF, penalty 10"), "Reward-DAgger-style": (["william"], "Reward-DAgger-style")}
 fig, axes = plt.subplots(1, 2, figsize=(11, 5.4), sharey=True)
 for i, (label, m, color) in enumerate(methods):
     geo_bar(axes[0], i, [rate(p, "Lift", m) / rate(p, "Lift", "no asking") for p in people], color)
-    geo_bar(axes[1], i, [can[m] / can["no asking"]], color)
-for ax, title in zip(axes, ("Lift (3 interveners)", "Can (1 intervener)")):
+    runners, can_method = can_runs[m]
+    can_ratios = [rate(p, "Can", can_method) / rate(p, "Can", "no asking") for p in runners]
+    geo_bar(axes[1], i, can_ratios, color)
+    if len(can_ratios) == 1:
+        axes[1].text(i, can_ratios[0] + 0.3, "1 intervener", ha="center", va="bottom", fontsize=13, color=MUTED)
+for ax, title in zip(axes, ("Lift", "Can")):
     no_change(ax, 2.35); ax.set_xticks(range(3), [m[0] for m in methods], fontsize=17); ax.set_ylim(0, 3.0)
     tidy(ax, title, "÷ no asking" if ax is axes[0] else ""); ax.title.set_fontsize(22)
 fig.tight_layout(); save(fig, "2_methods.png")
@@ -190,34 +195,26 @@ ax.set_xticks([0, 1], ["No asking", "Asking"]); ax.set_ylim(0, 115)
 tidy(ax, "Robot alone (10k steps)", ""); ax.title.set_fontsize(22)
 fig.tight_layout(); save(fig, "7_lift_less_help.png")
 
-# 8. Takeover paths on Can, side view, all three interveners: one thin line per takeover
-paths = json.load(open("results/slides/intervention_paths.json"))
-can_y = paths["can"][0]
-fig, axes = plt.subplots(1, 2, figsize=(12.5, 4.8), sharex=True, sharey=True)
-for ax, (mode, color, label) in zip(axes, (("no asking", NOASK, "No asking"), ("asking", ASK, "Asking"))):
-    ax.axvspan(0, 50, color="#F2F2F2", zorder=0)
-    for p in people:
-        for path in paths[f"{p}|{mode}"]["paths"]:
-            a = np.array(path)
-            ax.plot(a[:, 0], a[:, 1], color=color, lw=0.8, alpha=0.22)
-    ax.scatter([can_y], [0], s=260, facecolor="white", edgecolor=INK, linewidth=3, zorder=4)
-    length = np.mean([paths[f"{p}|{mode}"]["median_length"] for p in people])
-    to_bin = np.mean([paths[f"{p}|{mode}"]["share_to_bin_side"] for p in people])
-    ax.text(0.97, 0.95, f"{length:.0f} steps\n{to_bin:.0%} to bin", transform=ax.transAxes, ha="right", va="top", fontsize=18, color=INK,
-            bbox=dict(facecolor="white", edgecolor="none", pad=2))
-    ax.set_xlim(-50, 45); ax.set_ylim(-6, 35); ax.grid(True, color=GRID); ax.set_axisbelow(True)
-    ax.set_title(label, fontsize=22); ax.set_xlabel("can  →  bin (cm)")
-axes[0].set_ylabel("height (cm)")
-axes[0].text(can_y + 4, -3.5, "can", fontsize=15); axes[0].text(3, -3.5, "bin side", fontsize=15, color=MUTED)
-fig.suptitle("Takeover paths (Can, side view)", x=0.06, ha="left", fontsize=26, fontweight="bold"); fig.tight_layout()
-save(fig, "8_takeover_paths.png")
+# 8. How Can takeovers changed (mean +- s.e. over 3 interveners)
+takeovers = json.load(open("results/slides/takeover_summary.json"))
+panels = (("Steps per" + chr(10) + "takeover", "median_length", 1, "{:.0f}", 1.5, 75),
+          ("Handed back" + chr(10) + "before lifting", "share_before_lift", 100, "{:.0f}%", 2, 100),
+          ("Person finished" + chr(10) + "the task", "share_person_finished", 100, "{:.0f}%", 0.6, 25))
+fig, axes = plt.subplots(1, 3, figsize=(12.5, 5.0))
+for ax, (title, key, scale, fmt, dy, top) in zip(axes, panels):
+    for i, (mode, color) in enumerate((("no asking", NOASK), ("asking", ASK))):
+        err_bars(ax, [i], [[takeovers[f"{p}|{mode}"][key] * scale for p in people]], 0.6, color, fmt, dy=dy)
+    ax.set_xticks([0, 1], ["No asking", "Asking"]); ax.set_ylim(0, top)
+    tidy(ax, title, ""); ax.title.set_fontsize(22)
+fig.tight_layout(); save(fig, "8_takeover_paths.png")
 
 # 9. Heatmaps (Can, side view, all three people): where the robot asked, and where people's hands were while in control
 req = list(csv.DictReader(open("results/visualizations/data/requests.csv", encoding="utf-8")))
 req_pts = np.array([[float(r["hand_y"]) * 100, (float(r["hand_z"]) - float(r["can_z"])) * 100] for r in req])
 panels = [("Robot asked", req_pts, "Blues"),
-          ("Help, no asking", np.concatenate([np.array(path) for p in people for path in paths[f"{p}|no asking"]["paths"]]), "Greys"),
-          ("Help, asking", np.concatenate([np.array(path) for p in people for path in paths[f"{p}|asking"]["paths"]]), "Blues")]
+          ("Help, no asking", np.concatenate([takeovers[f"{p}|no asking"]["hand_side_cm"] for p in people]), "Greys"),
+          ("Help, asking", np.concatenate([takeovers[f"{p}|asking"]["hand_side_cm"] for p in people]), "Blues")]
+can_y = takeovers["can_start_y_cm"]
 fig, axes = plt.subplots(1, 3, figsize=(18, 5.4), sharex=True, sharey=True)
 for ax, (label, pts, cmap) in zip(axes, panels):
     h, xe, ye = np.histogram2d(pts[:, 0], pts[:, 1], bins=[38, 16], range=[[-50, 45], [-6, 34]])
