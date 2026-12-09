@@ -524,13 +524,19 @@ def main():
     human = reference_q = reference_batch_q = None
     if human_config.corrector:
         correctors = [load_corrector(path, device) for path in human_config.corrector]
+        # Without rotation actions a corrector trained on the 7-number action
+        # still acts: its actions are cut to the env's four.
+        corrector_action_dims = (action_dim,) if config.rotation_actions else (action_dim, 7)
         for path, corrector in zip(human_config.corrector, correctors):
-            if (corrector.obs_dim, corrector.action_dim) != (obs_dim, action_dim):
+            if corrector.obs_dim != obs_dim or corrector.action_dim not in corrector_action_dims:
                 raise ValueError(f"{path} was trained on a different task")
         value = None
         live_oracle = agent_config.bc_weighting == "reference_advantage"
         if live_oracle and not human_config.progress_reference:
             raise ValueError("--bc_weighting=reference_advantage needs --progress_reference (the critic that judges)")
+        if not config.rotation_actions and (phase_config.oracle_advantage or live_oracle):
+            raise ValueError("the oracle controls judge the learner's actions with a 7-number critic: "
+                             "they need the rotation entries (no --no-rotation_actions)")
         if human_config.gate in ("progress", "value") or phase_config.oracle_advantage or live_oracle:
             reference = RLPDAgent.from_checkpoint(human_config.progress_reference, device)
             if human_config.gate in ("progress", "value"):
