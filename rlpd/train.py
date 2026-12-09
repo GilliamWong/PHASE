@@ -137,6 +137,11 @@ class TrainConfig:
     # the cloning batch is demo steps (Reward-DAgger: 30% demos, 70% expert
     # corrections). 0: the cloning batch is the intervention buffer alone.
     bc_demo_fraction: float = 0.0
+    # With --bc_demo_fraction: the human steps of these earlier sessions
+    # (their folders) are the demos cloned in that share, in place of the
+    # dataset's demos (which still fill the critic's batches and train the
+    # progress model). Their human time is not counted in this session's.
+    bc_demo_sessions: typing.Tuple[str, ...] = ()
     # An episode a supervisor (live or simulated) ends is stored as a real
     # failed ending: the robot's last own step of it becomes a termination
     # with nothing after it, so the critic values that action at 0 where a
@@ -456,6 +461,8 @@ def main():
                          "--bc_weight > 0 and no --phase")
     if config.ask_schedule and (config.ask_threshold > 0 or asks_when_stuck or config.progress_gate):
         raise ValueError("--ask_schedule replays another session's requests: it excludes the other ways of asking")
+    if config.bc_demo_sessions and config.bc_demo_fraction <= 0:
+        raise ValueError("--bc_demo_sessions replaces the demos of --bc_demo_fraction's share: set it above 0")
     if config.takeover_to_end and not config.progress_gate:
         raise ValueError("--takeover_to_end is part of Reward-DAgger's protocol: use it with --progress_gate")
     if config.rlif_penalty < 0:
@@ -759,6 +766,26 @@ def main():
             )))
 
     bc_demo_rows = int(round(config.batch_size * config.bc_demo_fraction))
+    bc_demo_buffer = None
+    if config.bc_demo_sessions:
+        # Earlier sessions' human steps, cut to the base row layout (state, action, reward, mask, intervention,
+        # next state, bc), which every saved buffer starts with.
+        width = 2 * obs_dim + action_dim + 4
+        rows = []
+        for session in config.bc_demo_sessions:
+            files = sorted(glob.glob(os.path.join(session, "buffer", "step_*.pt")))
+            if not files:
+                raise ValueError(f"{session} has no saved steps (buffer/step_*.pt)")
+            saved = torch.cat([torch.load(f, map_location="cpu") for f in files])
+            if saved.shape[1] < width:
+                raise ValueError(f"{session}'s steps have {saved.shape[1]} columns, fewer than this task's {width}")
+            rows.append(saved[saved[:, obs_dim + action_dim + 2] > 0, :width])
+        rows = torch.cat(rows)
+        bc_demo_buffer = TransitionBuffer(obs_dim, action_dim, len(rows), device)
+        o, a = obs_dim, action_dim
+        bc_demo_buffer.add_many(rows[:, :o].numpy(), rows[:, o:o + a].numpy(), rows[:, o + a].numpy(), rows[:, o + a + 1].numpy(),
+                                rows[:, o + a + 3:2 * o + a + 3].numpy(), interventions=True, bc=True)
+        print(f"cloning share of demos: {len(rows)} human steps from {len(config.bc_demo_sessions)} earlier session(s)")
 
     def sample_batches(num_demos: int, num_online: int, num_minibatches: int):
         """Minibatches for the critic; the batch for the BC term (None
@@ -776,7 +803,8 @@ def main():
             rows = interventions.sample_rows((config.batch_size - bc_demo_rows,))
             if bc_demo_rows:
                 # Demo steps marked as cloned human steps, cut to the intervention buffer's layout.
-                demo_rows = demos.sample_rows((bc_demo_rows,))[:, : rows.shape[1]].clone()
+                demo_source = bc_demo_buffer if bc_demo_buffer is not None else demos
+                demo_rows = demo_source.sample_rows((bc_demo_rows,))[:, : rows.shape[1]].clone()
                 demo_rows[:, interventions.obs_dim + interventions.action_dim + 2] = 1.0  # intervention
                 demo_rows[:, 2 * interventions.obs_dim + interventions.action_dim + 3] = 1.0  # bc
                 rows = torch.cat([demo_rows, rows])

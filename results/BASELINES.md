@@ -111,3 +111,17 @@ python -m rlpd.train --dataset=can/mh --utd_ratio=10 --init_temperature=0.01 --t
 ```
 
 The comparison table (`live_efficiency.py`) labels them "RLIF" and "Reward-DAgger-style".
+
+## Variant: Reward-DAgger-style with the person's own earlier interventions as demos (added Dec 9)
+
+On Can at seed 42 Reward-DAgger-style collapsed for William (9 of 141 episodes succeeded; 0-3% with no person): the
+arm locked up reaching for the can near the box's edge before the robot asked, a T teaches a cloning-only learner
+nothing, and the dataset demos it clones turn the gripper, which a rotation-off robot cannot. A rerun without the
+demos (`--bc_demo_fraction=0`) showed the same behaviour at 10,000 steps.
+
+`--bc_demo_sessions FOLDER [FOLDER ...]` clones the human steps of earlier sessions as the 30% demo share instead
+(the dataset demos still train the critic and the progress model). Used with seed 133, whose can starts 0.9 cm from
+the middle of the box (seed 42: 12.3 cm off centre). Two cautions when comparing: the earlier sessions' human steps
+(6,756 for William's two Can sessions) are free data no other method got, so add them to its human time or present
+it separately; and seed 133 is a different start from every other Can session, so asking and no asking should be run
+at seed 133 too for a like-for-like comparison.
