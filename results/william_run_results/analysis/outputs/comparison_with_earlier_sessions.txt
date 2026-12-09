@@ -1,0 +1,17 @@
+started         method                                                                           human steps success 20-30k | human steps per 10k | success per 10k | untouched ok, 20-30k | to 80% | ended by you | steps/s
+20261207-131919 no asking                                                                               8125            79% |  4405  3062   658   | 49% 67% 79%     |     36/42            | 8.0k at 26k |  39 | 20
+20261207-140553 no asking + outcome rule                                                                4826            77% |  3433  1285   107   | 50% 67% 77%     |     47/61            | 4.6k at 19k |  50 | 20
+20261207-224314 asking                                                                                  5970            85% |  3433  1885   652   | 66% 76% 85%     |     37/39            | 5.1k at 17k |  29 | 20
+20261208-020222 asking + box                                                                            5030            68% |  3372  1451   206   | 67% 64% 68%     |     40/53            |  2.0k at 5k |  50 | 26
+20261208-132354 no asking                                                                               6139            82% |  3471  1416  1251   | 57% 69% 82%     |     40/43            | 4.5k at 17k |  43 | 20
+20261208-163112 no asking + constant cloning, 4-number action, intended gripper                         4445            87% |  2984   877   582   | 61% 90% 87%     |     31/37            | 3.4k at 15k |  24 | 20
+20261208-170527 asking + constant cloning, 4-number action, intended gripper                            2310            91% |  1667   516   126   | 84% 94% 91%     |     46/50            |  1.2k at 5k |  14 | 20
+
+started         method                                                                           takeovers | first success with no takeover | untouched successes 20-30k: mean time | value of the robot's own actions per 10k
+20261207-131919 no asking                                                                              116 | step 12480 (5.4k human)        |     9.6s                              | 5.2 4.8 4.7
+20261207-140553 no asking + outcome rule                                                                97 | step 12376 (4.0k human)        |     7.9s                              | 4.8 4.7 4.8
+20261207-224314 asking                                                                                 125 | step 14523 (4.6k human)        |     8.8s                              | 5.2 5.2 5.1
+20261208-020222 asking + box                                                                            91 | step 8613 (3.0k human)         |     7.8s                              | 5.2 4.7 4.9
+20261208-132354 no asking                                                                               99 | step 7065 (2.7k human)         |     7.5s                              | 5.0 5.5 5.4
+20261208-163112 no asking + constant cloning, 4-number action, intended gripper                         66 | step 4763 (2.1k human)         |    10.8s                              | 3.2 3.8 4.0
+20261208-170527 asking + constant cloning, 4-number action, intended gripper                            51 | step 2589 (0.9k human)         |     9.0s                              | 3.9 4.3 4.3

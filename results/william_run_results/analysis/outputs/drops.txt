@@ -1,0 +1,3 @@
+session | steps | per window (0-10k, 10-20k, 20-30k): real drops by the robot / robot steps holding the can (per 1,000) | gripper command at the drop was 'open' | within 30 steps after you handed back | episode then ended by you | drops while you held it
+20261208-163112 no asking              | 30001 | 12/2560 ( 4.7)  3/3917 ( 0.8)  3/4051 ( 0.7) | 89% | 6% | 94% (17) | 0
+20261208-170527 asking                 | 30001 |  3/3780 ( 0.8)  2/4340 ( 0.5)  5/4234 ( 1.2) | 50% | 0% | 90% (9) | 0

@@ -1,0 +1,20 @@
+20261208-163112 bcall_v2      30001 steps
+    0-10k: episodes  37; can picked up by robot 32%, by you 59%, never 8%; human share of steps 30%
+          your releases:   10 (led to success 100%); from the resting point: sideways median 5 cm (90th pct 5), height 14 cm
+          robot releases:  29 (led to success 59%); from the resting point: sideways median 8 cm (90th pct 10), height 16 cm
+   10-20k: episodes  39; can picked up by robot 92%, by you 8%, never 0%; human share of steps 9%
+          your releases:    1 (led to success 100%); from the resting point: sideways median 3 cm (90th pct 3), height 14 cm
+          robot releases:  41 (led to success 90%); from the resting point: sideways median 6 cm (90th pct 10), height 16 cm
+   20-30k: episodes  46; can picked up by robot 98%, by you 2%, never 0%; human share of steps 5%
+          your releases:    3 (led to success 100%); from the resting point: sideways median 4 cm (90th pct 7), height 20 cm
+          robot releases:  46 (led to success 89%); from the resting point: sideways median 6 cm (90th pct 9), height 14 cm
+20261208-170527 stuck_v2      30001 steps
+    0-10k: episodes  38; can picked up by robot 79%, by you 13%, never 8%; human share of steps 17%
+          your releases:    5 (led to success 100%); from the resting point: sideways median 6 cm (90th pct 9), height 17 cm
+          robot releases:  33 (led to success 94%); from the resting point: sideways median 6 cm (90th pct 11), height 21 cm
+   10-20k: episodes  47; can picked up by robot 96%, by you 2%, never 2%; human share of steps 5%
+          your releases:  none
+          robot releases:  45 (led to success 100%); from the resting point: sideways median 6 cm (90th pct 11), height 17 cm
+   20-30k: episodes  54; can picked up by robot 96%, by you 0%, never 4%; human share of steps 1%
+          your releases:    1 (led to success 100%); from the resting point: sideways median 6 cm (90th pct 6), height 15 cm
+          robot releases:  50 (led to success 92%); from the resting point: sideways median 6 cm (90th pct 11), height 15 cm

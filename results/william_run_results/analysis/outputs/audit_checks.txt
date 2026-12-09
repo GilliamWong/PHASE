@@ -1,0 +1,33 @@
+live_norot_fixed_can_bcall_v2_can_mh_s42_20261208-163112: 30001 steps, 122 episodes, 4445 human steps
+  settings: {'dataset': 'can/mh', 'rotation': False, 'fixed_start': True, 'bc_weight': 1.0, 'bc_loss': 'mse', 'label_rule': 'all', 'shaping_scale': 0.0, 'utd_ratio': 10, 'offline_ratio': 0.5, 'ask_stall': 0, 'ask_drop': 0.0, 'ask_hold': 20, 'give_up_penalty': 0.0, 'give_up_terminal': False, 'max_steps': 30000, 'seed': 42}
+  [ok] fixed start: largest difference between any two episodes' first states 0.00e+00
+  [CHECK] no rotation: gripper turn away from its starting orientation: median 1.0 deg, 99th percentile 10.2, max 19.3 (robot steps max 18.3, human steps max 19.3)
+       action is 4 numbers (position, gripper): no rotation entries; robot gripper values [-1.0, 1.0]
+  [ok] human gripper command is +-1: values [-1.0, 1.0]
+  [ok] human arm commands are key presses: distinct values [-0.5, 0.0, 0.5]
+  [ok] clone everything: human steps marked 100.0%, robot steps marked 0.0%
+  [ok] reward only at success: reward values [0.0, 10.0]
+  [ok] only successes are terminations: terminal steps 97, successes 97, terminal steps without reward 0
+       episodes: 97 succeeded, 24 ended by the person, 0 ran to the 400-step limit, 1 unfinished at the end
+  [ok] logged human steps match the saved steps: training log 4445, saved steps in finished episodes 4445
+  [ok] logged episode outcomes match: training log 97 successes, saved steps 97
+       pace: median 19.6 steps per second between episode ends (20 is real time); session wall time 26 min
+
+live_norot_fixed_can_stuck_v2_can_mh_s42_20261208-170527: 30001 steps, 139 episodes, 2311 human steps
+  settings: {'dataset': 'can/mh', 'rotation': False, 'fixed_start': True, 'bc_weight': 1.0, 'bc_loss': 'mse', 'label_rule': 'all', 'shaping_scale': 0.0, 'utd_ratio': 10, 'offline_ratio': 0.5, 'ask_stall': 30, 'ask_drop': 0.5, 'ask_hold': 20, 'give_up_penalty': 0.0, 'give_up_terminal': False, 'max_steps': 30000, 'seed': 42}
+  [ok] fixed start: largest difference between any two episodes' first states 0.00e+00
+  [ok] no rotation: gripper turn away from its starting orientation: median 1.1 deg, 99th percentile 9.7, max 19.9 (robot steps max 19.9, human steps max 16.2)
+       action is 4 numbers (position, gripper): no rotation entries; robot gripper values [-1.0, 1.0]
+  [ok] human gripper command is +-1: values [-1.0, 1.0]
+  [ok] human arm commands are key presses: distinct values [-0.5, 0.0, 0.5]
+  [ok] clone everything: human steps marked 100.0%, robot steps marked 0.0%
+  [ok] reward only at success: reward values [0.0, 10.0]
+  [ok] only successes are terminations: terminal steps 124, successes 124, terminal steps without reward 0
+       episodes: 124 succeeded, 14 ended by the person, 0 ran to the 400-step limit, 1 unfinished at the end
+  [ok] logged human steps match the saved steps: training log 2311, saved steps in finished episodes 2311
+  [ok] logged episode outcomes match: training log 124 successes, saved steps 124
+  [ok] request log matches the saved steps: steps where the two disagree about who was in control: 0
+  [ok] a request stays up at least ask_hold steps unless answered: 90 requests, median length 19, shorter than 20 without a takeover or episode end: 0
+  [ok] no request while the person controls: steps asking during a takeover (after its first step): 0
+       pace: median 19.6 steps per second between episode ends (20 is real time); session wall time 44 min
+

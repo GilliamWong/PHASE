@@ -144,3 +144,6 @@ runs/*/**
 !runs/*/videos/
 !runs/*/videos/*.mp4
 runs/_dupes/
+
+# Practice sessions before live results (results/*/README.md)
+practice_runs/

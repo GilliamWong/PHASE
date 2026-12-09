@@ -1,0 +1,2 @@
+ixed_can_bcall_v2_can_mh_s42_20261208-163112 @ 30000: std arm 0.57, gripper 0.61 | gripper command sent opposite to intended 0.0% of steps (intended gripper sent) | arm move off intended by 0.34 (of 1.0)
+ixed_can_stuck_v2_can_mh_s42_20261208-170527 @ 30000: std arm 0.64, gripper 0.80 | gripper command sent opposite to intended 0.0% of steps (intended gripper sent) | arm move off intended by 0.37 (of 1.0)

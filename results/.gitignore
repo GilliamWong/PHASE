@@ -1,0 +1,3 @@
+# Each session keeps only its last checkpoint in git (24 MB); the others stay on the machine that ran it.
+*/sessions/*/checkpoints/*
+!*/sessions/*/checkpoints/step_0030000.pt
