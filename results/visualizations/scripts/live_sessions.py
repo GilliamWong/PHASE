@@ -1,9 +1,14 @@
-"""The six live Can sessions of 2026-12-08 (three people, each with one no-asking and one asking session), read
-with numpy only, and the definitions the figures share. Run every script from the repository root.
+"""The live sessions of 2026-12-08, read with numpy only, and the definitions the figures share: the six Can sessions
+(three people, each with one no-asking and one asking session) and Ben's four Lift sessions (no asking, asking, RLIF,
+Reward-DAgger-style). Run every script from the repository root.
 
-Saved step layout (one row per step): obs (23) | action (4) | reward | mask | human in control | next obs (23) | bc.
-Can observation: 7:10 can world position (9 is height), 10:14 can quaternion (x, y, z, w), 14:17 gripper (hand)
-world position, 21:23 finger positions. Positions are in metres; 20 steps are 1 second.
+Saved step layout (one row per step): obs | action (4) | reward | mask | human in control | next obs | bc.
+Can observation (23): 0:3 can relative to the hand (reads 0 right after a reset), 7:10 can world position (9 is
+height), 10:14 can quaternion (x, y, z, w), 14:17 gripper (hand) world position, 21:23 finger positions.
+Lift observation (19; rlpd/env.py OBS_KEYS, rlpd/phase.py lift_features): 0:3 cube world position, 3:7 cube
+quaternion, 7:10 cube relative to the hand, 10:13 hand position, 17:19 finger positions. (render_scenes.py checks the
+object and hand entries against the simulator's body and gripper-site positions.) Positions are in metres; 20 steps
+are 1 second.
 """
 import glob
 import json
@@ -14,8 +19,8 @@ from typing import Optional
 
 import numpy as np
 
-OBS = 23
-STEPS = 30000  # each session's length; the buffer holds one more row (step 30,000), which is left out
+OBS = 23  # Can's observation size (the Can-only scripts use it)
+STEPS = 30000  # a Can session's length; the buffer holds one more row (step 30,000), which is left out
 HORIZON = 400  # steps per episode at most
 OUT = "results/visualizations"
 DATA = OUT + "/data"
@@ -29,41 +34,85 @@ HELD_SLACK_M = 0.02
 TIPPED_DEG = 45.0  # the can lies over: its axis more than 45 degrees off vertical while it is not lifted
 
 # Episode outcomes.
-SUCCESS, ENDED_WITH_T, TIME_LIMIT, UNFINISHED = "success", "ended with T", "time limit", "unfinished at 30k"
+SUCCESS, ENDED_WITH_T, TIME_LIMIT, UNFINISHED = "success", "ended with T", "time limit", "unfinished at the end"
+
+# Methods. Reward-DAgger-style: the robot asks when a demo-trained progress model's rank correlation drops; once the
+# person takes over, the episode is theirs to the end (--takeover_to_end). RLIF: no requests; a takeover penalises
+# the robot's step before it.
+NO_ASKING, ASKING, RLIF, REWARD_DAGGER = "no asking", "asking", "RLIF", "Reward-DAgger-style"
+
+
+@dataclass(frozen=True)
+class Layout:
+    """Where a task's quantities are in its flattened observation."""
+    obs: int
+    steps: int  # session length
+    object: slice  # the object's world position (the can, or Lift's cube)
+    object_quat: slice
+    relative: slice  # the object relative to the hand
+    hand: slice
+    fingers: slice
+
+
+LAYOUTS = {
+    "can": Layout(23, 30000, slice(7, 10), slice(10, 14), slice(0, 3), slice(14, 17), slice(21, 23)),
+    "lift": Layout(19, 10000, slice(0, 3), slice(3, 7), slice(7, 10), slice(10, 13), slice(17, 19)),
+}
 
 
 @dataclass(frozen=True)
 class SessionSpec:
     person: str
-    asking: bool
-    folder: str  # holds config.json, buffer/, asks.npy (asking only)
-    checkpoints: str  # all 16 checkpoints, one per 2,000 steps
-    ran_first: bool
+    method: str
+    folder: str  # holds config.json, buffer/, asks.npy (asking and Reward-DAgger-style only)
+    checkpoints: str  # all checkpoints, one per 2,000 steps
+    order: int  # 1 for the person's first session of the task, 2 for the second, ...
+    task: str = "can"
+
+    @property
+    def asking(self) -> bool:
+        return self.method == ASKING
 
     @property
     def mode(self) -> str:
-        return "asking" if self.asking else "no asking"
+        return self.method
+
+    @property
+    def ran_first(self) -> bool:
+        return self.order == 1
+
+    @property
+    def has_requests(self) -> bool:
+        return self.method in (ASKING, REWARD_DAGGER)
 
     @property
     def name(self) -> str:
         return os.path.basename(self.folder)
 
 
-def _spec(person: str, asking: bool, name: str, ran_first: bool, checkpoint_root: Optional[str] = None) -> SessionSpec:
-    folder = f"results/{person.lower()}_run_results/sessions/{name}"
-    return SessionSpec(person, asking, folder, f"{checkpoint_root or os.path.dirname(folder)}/{name}/checkpoints", ran_first)
+def _spec(person: str, method: str, name: str, order: int, checkpoint_root: Optional[str] = None,
+          task: str = "can") -> SessionSpec:
+    folder = f"results/{person.lower()}_run_results/{'sessions' if task == 'can' else 'lift_sessions'}/{name}"
+    return SessionSpec(person, method, folder, f"{checkpoint_root or os.path.dirname(folder)}/{name}/checkpoints", order, task)
 
 
 # William's folder in git keeps only the last checkpoint; all of them are on D:.
 SESSIONS = (
-    _spec("William", False, "live_norot_fixed_can_bcall_v2_can_mh_s42_20261208-163112", True, "D:/599J_runs"),
-    _spec("William", True, "live_norot_fixed_can_stuck_v2_can_mh_s42_20261208-170527", False, "D:/599J_runs"),
-    _spec("David", False, "live_norot_fixed_can_bcall_v2_can_mh_s42_20261208-192827", False),
-    _spec("David", True, "live_norot_fixed_can_stuck_v2_can_mh_s42_20261208-185310", True),
-    _spec("Ben", False, "live_norot_fixed_can_bcall_v2_can_mh_s42_20261208-204406", False),
-    _spec("Ben", True, "live_norot_fixed_can_stuck_v2_can_mh_s42_20261208-201157", True),
+    _spec("William", NO_ASKING, "live_norot_fixed_can_bcall_v2_can_mh_s42_20261208-163112", 1, "D:/599J_runs"),
+    _spec("William", ASKING, "live_norot_fixed_can_stuck_v2_can_mh_s42_20261208-170527", 2, "D:/599J_runs"),
+    _spec("David", NO_ASKING, "live_norot_fixed_can_bcall_v2_can_mh_s42_20261208-192827", 2),
+    _spec("David", ASKING, "live_norot_fixed_can_stuck_v2_can_mh_s42_20261208-185310", 1),
+    _spec("Ben", NO_ASKING, "live_norot_fixed_can_bcall_v2_can_mh_s42_20261208-204406", 2),
+    _spec("Ben", ASKING, "live_norot_fixed_can_stuck_v2_can_mh_s42_20261208-201157", 1),
 )
 PEOPLE = ("William", "David", "Ben")
+# Ben's Lift sessions, 10,000 steps each, in the order he ran them.
+LIFT_SESSIONS = (
+    _spec("Ben", ASKING, "live_norot_fixed_lift_stuck_v2_lift_ph_s42_20261208-212356", 1, task="lift"),
+    _spec("Ben", NO_ASKING, "live_norot_fixed_lift_bcall_v2_lift_ph_s42_20261208-213439", 2, task="lift"),
+    _spec("Ben", RLIF, "live_norot_fixed_lift_rlif_v2_lift_ph_s42_20261208-221724", 3, task="lift"),
+    _spec("Ben", REWARD_DAGGER, "live_norot_fixed_lift_rewarddagger_v2_lift_ph_s42_20261208-222730", 4, task="lift"),
+)
 
 
 def critic_value_path(spec: SessionSpec) -> str:
@@ -85,25 +134,40 @@ def read_buffer(folder: str) -> np.ndarray:
     return np.concatenate(parts)
 
 
+def _method_of(config: dict) -> str:
+    if config.get("progress_gate"):
+        return REWARD_DAGGER
+    if config.get("rlif_penalty"):
+        return RLIF
+    return ASKING if config.get("ask_stall") or config.get("ask_drop") else NO_ASKING
+
+
 class Session:
-    """One session's first STEPS steps, with its episodes, takeovers and (asking) requests."""
+    """One session's first steps (30,000 for Can, 10,000 for Lift), with its episodes, takeovers and requests.
+
+    The Can-named attributes (can, can_start, hand_to_can, ...) hold the task's object: Lift's cube in a Lift session.
+    """
 
     def __init__(self, spec: SessionSpec):
         self.spec = spec
+        layout = self.layout = LAYOUTS[spec.task]
         config = json.load(open(spec.folder + "/config.json"))
-        if config.get("rotation_actions", True) or config["dataset"] != "can/mh":
-            raise ValueError(f"{spec.folder}: expected a Can session with 4-number actions")
-        if bool(config.get("ask_stall") or config.get("ask_drop")) != spec.asking:
-            raise ValueError(f"{spec.folder}: its config does not match mode '{spec.mode}'")
+        if config.get("rotation_actions", True) or config["dataset"].split("/")[0] != spec.task:
+            raise ValueError(f"{spec.folder}: expected a {spec.task} session with 4-number actions")
+        if _method_of(config) != spec.method:
+            raise ValueError(f"{spec.folder}: its config is '{_method_of(config)}', not '{spec.method}'")
         self.config = config
-        a = 4
-        rows = read_buffer(spec.folder)[:STEPS]
-        if len(rows) < STEPS:
-            raise ValueError(f"{spec.folder}: {len(rows)} saved steps, expected {STEPS}")
+        o, a, steps = layout.obs, 4, layout.steps
+        rows = read_buffer(spec.folder)[:steps]
+        if len(rows) < steps:
+            raise ValueError(f"{spec.folder}: {len(rows)} saved steps, expected {steps}")
         n = len(rows)
-        self.obs, self.act = rows[:, :OBS], rows[:, OBS:OBS + a]
-        self.reward, self.human = rows[:, OBS + a], rows[:, OBS + a + 2] > 0
-        self.nxt = rows[:, OBS + a + 3:2 * OBS + a + 3]
+        self.obs, self.act = rows[:, :o], rows[:, o:o + a]
+        self.reward, self.human = rows[:, o + a], rows[:, o + a + 2] > 0
+        terminal = rows[:, o + a + 1] == 0  # only a success terminates an episode (give_up_terminal is off)
+        if config.get("give_up_terminal") or (config["success_reward"] > 0 and not np.array_equal(terminal, self.reward > 0)):
+            raise ValueError(f"{spec.folder}: terminal steps are not exactly the successes")
+        self.nxt = rows[:, o + a + 3:2 * o + a + 3]
 
         # Episodes: a new one starts where the previous row's next state is not this row's state.
         self.new_ep = np.ones(n, bool)
@@ -114,7 +178,7 @@ class Session:
         self.end = self.first + self.length - 1
         num_eps = len(self.first)
         success = np.zeros(num_eps, bool)
-        success[self.ep[self.reward > 0]] = True
+        success[self.ep[terminal]] = True
         self.outcome = np.where(success, SUCCESS, np.where(self.length >= HORIZON, TIME_LIMIT, ENDED_WITH_T)).astype(object)
         if not success[-1]:
             self.outcome[-1] = UNFINISHED  # the session stopped during it
@@ -124,37 +188,53 @@ class Session:
         self.takeover_start = np.flatnonzero(self.human & ~np.r_[False, self.human[:-1]])
         self.takeover_end = np.flatnonzero(self.human & ~np.r_[self.human[1:], False])
 
-        # Requests (asking): the logged rule state and whether "Help me!" was showing at each step.
+        # Reward-DAgger-style: once the person has taken an episode over it is theirs to its end; steps in which the
+        # arm then held still are stored as the robot's (live_efficiency.py counts them as the person's).
+        after_takeover = np.zeros(n, bool)  # a step after the episode's first takeover began
+        if config.get("takeover_to_end"):
+            last_human = np.maximum.accumulate(np.where(self.human, np.arange(n), -1))
+            after_takeover[1:] = last_human[:-1] >= self.first[self.ep[1:]]
+        self.handed_over = after_takeover & ~self.human
+
+        # Requests: the logged rule state and whether "Help me!" was showing at each step (as the person saw it when
+        # choosing to act, so it can be on at a takeover's first step).
         self.asked = self.stuck = None
-        if spec.asking:
+        if spec.has_requests:
             log = np.load(spec.folder + "/asks.npy")[:n]
             if not np.array_equal(log[:, 0], np.arange(n)) or not np.array_equal(log[:, 4] > 0, self.human):
                 raise ValueError(f"{spec.folder}: asks.npy does not line up with the saved steps")
-            self.stuck, self.asked = log[:, 1] > 0, log[:, 2] > 0
+            # After a handover the log marks every step as asked (the person may act at any step): not a request.
+            self.stuck, self.asked = log[:, 1] > 0, (log[:, 2] > 0) & ~after_takeover
 
         path = critic_value_path(spec)
         self.value = np.load(path)[:n] if os.path.exists(path) else None
 
         # Positions.
-        self.can = self.obs[:, 7:10]
-        self.hand = self.obs[:, 14:17]
-        self.can_start = self.obs[0, 7:10]  # the same every episode (--fixed_start)
-        # The observation's own can-from-hand vector (0:3), as drop_true.py uses; it reads 0 at an episode's first
+        self.can = self.obs[:, layout.object]
+        self.hand = self.obs[:, layout.hand]
+        self.can_start = self.obs[0, layout.object]  # the same every episode (--fixed_start)
+        # The observation's own object-from-hand vector, as drop_true.py uses; Can's reads 0 at an episode's first
         # step, where the world positions' difference stands in. (The two differ by up to ~10 cm at some other
         # steps, so they are not interchangeable for the drop counts.)
         self.hand_to_can = np.where(self.new_ep, np.linalg.norm(self.can - self.hand, axis=1),
-                                    np.linalg.norm(self.obs[:, 0:3], axis=1))
+                                    np.linalg.norm(self.obs[:, layout.relative], axis=1))
         self.lifted = self.can[:, 2] > self.can_start[2] + LIFT_M
-        self.usual_held_distance = float(np.median(self.hand_to_can[self.lifted]))
+        # (Lift's cube can count as lifted only briefly or never: success ends the episode as it rises.)
+        self.usual_held_distance = float(np.median(self.hand_to_can[self.lifted])) if self.lifted.any() else np.nan
         self.held = self.lifted & (self.hand_to_can < self.usual_held_distance + HELD_SLACK_M)
-        self.finger_gap = self.obs[:, 21] - self.obs[:, 22]
-        q = self.obs[:, 10:14]  # x, y, z, w: tilt is the angle between the can's axis and vertical
+        self.finger_gap = self.obs[:, layout.fingers.start] - self.obs[:, layout.fingers.start + 1]
+        q = self.obs[:, layout.object_quat]  # x, y, z, w: tilt is the angle between the can's axis and vertical
         self.can_tilt_deg = np.degrees(np.arccos(np.clip(1 - 2 * (q[:, 0] ** 2 + q[:, 1] ** 2), -1, 1)))
         self.can_lying = (self.can_tilt_deg > TIPPED_DEG) & ~self.lifted
 
     @property
+    def person_owned(self) -> np.ndarray:
+        """Steps that were the person's: in control, or (Reward-DAgger-style) after they took the episode over."""
+        return self.human | self.handed_over
+
+    @property
     def request_start(self) -> np.ndarray:
-        """Steps at which a request appeared (asking sessions)."""
+        """Steps at which a request appeared (sessions with requests)."""
         return np.flatnonzero(self.asked & ~np.r_[False, self.asked[:-1]])
 
     def real_drops(self) -> np.ndarray:
@@ -184,6 +264,10 @@ def load_all(need_values: bool = False) -> list:
     if need_values and missing:
         raise FileNotFoundError(f"no critic values for {missing}: run results/visualizations/scripts/critic_values.py first")
     return sessions
+
+
+def load_lift() -> list:
+    return [Session(spec) for spec in LIFT_SESSIONS]
 
 
 def put_down_point(sessions: list) -> tuple:

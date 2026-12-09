@@ -88,7 +88,7 @@ William,0,28223,28242,20,128,179,success,placing,0.2159,0.2925,1.0178,0.2092,0.2
 William,0,28247,28256,10,128,203,success,placing,0.2278,0.292,1.0509,0.2207,0.2747,1.0274,takeover,takeover,9
 William,0,29165,29211,47,134,95,success,reaching,0.2298,-0.3329,0.8908,0.1833,-0.3503,0.8609,left alone,success after a later takeover,46
 William,0,29411,29461,51,135,72,success,grasping,0.1862,-0.3549,0.8995,0.1685,-0.3521,0.86,left alone,"success, nobody touched",-1
-William,0,29994,29999,6,138,70,unfinished at 30k,grasping,0.1511,-0.3449,0.8722,0.1685,-0.3521,0.8601,left alone,session ended,-1
+William,0,29994,29999,6,138,70,unfinished at the end,grasping,0.1511,-0.3449,0.8722,0.1685,-0.3521,0.8601,left alone,session ended,-1
 David,1,237,242,6,1,6,success,reaching,-0.0981,-0.1454,1.0795,0.1684,-0.3521,0.8601,takeover,takeover,5
 David,1,728,749,22,3,3,success,reaching,-0.0158,-0.0765,1.0178,0.1685,-0.3521,0.86,takeover,takeover,21
 David,1,932,945,14,4,3,success,reaching,-0.0168,-0.0741,1.0286,0.1685,-0.3521,0.86,takeover,takeover,13
@@ -371,4 +371,4 @@ Ben,1,29297,29307,11,113,22,success,reaching,0.0298,-0.0132,1.0169,0.1684,-0.352
 Ben,1,29435,29450,16,113,160,success,grasping,0.1758,-0.3543,0.8648,0.172,-0.3532,0.8572,takeover,takeover,15
 Ben,1,29593,29599,7,114,29,success,reaching,-0.0018,-0.0934,0.9789,0.1685,-0.3521,0.8601,takeover,takeover,6
 Ben,1,29690,29709,20,114,126,success,grasping,0.1783,-0.3488,0.8837,0.1728,-0.3521,0.8686,takeover,takeover,25
-Ben,1,29912,29921,10,115,102,unfinished at 30k,reaching,0.175,-0.3943,0.9447,0.1684,-0.3521,0.86,takeover,takeover,9
+Ben,1,29912,29921,10,115,102,unfinished at the end,reaching,0.175,-0.3943,0.9447,0.1684,-0.3521,0.86,takeover,takeover,9

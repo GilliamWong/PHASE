@@ -3,10 +3,11 @@
 Figures and numbers that explain why the asking sessions needed less human help than the no-asking sessions. Six
 sessions: William, David and Ben each ran one no-asking and one asking session (30,000 steps each, Can, same
 settings otherwise; see `../william_run_results/README.md`). Everything here is read from the saved steps, the
-request logs (`asks.npy`) and the checkpoints; no session folder was changed.
+request logs (`asks.npy`) and the checkpoints; no session folder was changed. Figures 8-11 show the same data
+through the simulator's cameras, for Can and for Ben's four Lift sessions.
 
 Colours in every figure: **orange = no asking, blue = asking, aqua = a request ("Help me!") showing**, light grey =
-the robot in control.
+the robot in control; in the Lift scene figures, magenta = RLIF and violet = Reward-DAgger-style.
 
 ## Run
 
@@ -22,10 +23,14 @@ python results/visualizations/scripts/fig_requests.py    # figure 4
 python results/visualizations/scripts/fig_why_asked.py   # figure 5
 python results/visualizations/scripts/fig_calibration.py # figure 6 (and data/calibration.txt)
 python results/visualizations/scripts/fig_competence.py  # figure 7 (and data/competence.txt)
+python results/visualizations/scripts/render_scenes.py   # the simulator: data/scene/ (frames and cameras)
+python results/visualizations/scripts/fig_scene.py       # figures 8 and 9 (and data/scene_summary.txt)
+python results/visualizations/scripts/fig_scene_gifs.py  # figures 10 and 11
 ```
 
-Only `critic_values.py` needs torch; its output (`data/critic_values/`) is saved, so the other scripts run with numpy
-and matplotlib alone (safe while a live session is open). William's checkpoints are read from `D:/599J_runs`.
+Only `critic_values.py` needs torch, and only `render_scenes.py` the simulator (it refuses to run while a live
+session is open); their outputs (`data/critic_values/`, `data/scene/`) are saved, so the other scripts run with numpy,
+matplotlib and Pillow alone. William's checkpoints are read from `D:/599J_runs`.
 
 ## Definitions
 
@@ -146,6 +151,56 @@ every failure but also fired in about half of the successful rollouts (true-nega
 fired later (mean trigger at 0.55 of the 400-step horizon on failing rollouts);
 `results/baselines/gate_calibration_can.txt` and `gate_calibration_can_william_noask.npz`. That matches finding 5.
 
+## Through the camera: figures 8-11
+
+The same data drawn over the rendered scene. Every episode of these sessions starts from the same placement
+(`--fixed_start`, seed 42), so one frame per task is the scene behind every path. `render_scenes.py` builds the env
+as `rlpd.train.make_env` does (RobomimicEnv with the session's settings: no rotation, four-number actions, fixed
+start), resets it, and renders 720 x 720 frames from the task's cameras: **the person's view** (the live window's main
+view: agentview raised 0.25 m, pulled back 0.3 m, 60° field of view, as in `rlpd/live.py`), **from above**
+(birdview) and, for Lift, **from the side** (sideview; Can has no side camera). `render_camera` flips MuJoCo's
+upside-down buffer, so row 0 is the top of the picture. The stored hand (gripper site) and object positions are then
+projected with a pinhole model from each camera's position, orientation and field of view (`scene.py`). Numbers in
+`data/scene_summary.txt`.
+
+**8. Projection check** (`figures/8_projection_check.png`). A fresh env's first state equals every session's first
+stored state exactly (largest difference 0), and the observation's object and hand entries equal the simulator's
+body and gripper-site positions (within 2e-8 m), which also confirms Lift's layout (cube 0:3, hand 10:13). The
+projection agrees with robosuite's `project_points_from_world_to_camera` within 0.55 px in every view; the projected
+object start lies 0.5-1.1 px from the centre of the object's visible pixels in a segmentation render (10 px in Can's
+front view, where the bin's wall hides the can's lower half); the projected hand start lies 2-11 px from the centre of
+the fingers' visible pixels (the finger bodies sit above the grip point). The cans of all successful episodes
+project into the target compartment of the bin, in both views.
+
+**9. Every episode's hand path over the scene** (`figures/9_scene_paths_can_<person>.png`,
+`9_scene_paths_lift.png`). Robot steps faint grey, request steps aqua, the person's steps in the method's colour,
+takeover starts as dots, failed episodes' ends as crosses (T) and squares (time limit). William: without asking,
+21 of his 24 T endings came with the can on the bin side (12 with it still up, caught on the bin's dividers); with
+asking, 7 of 14. David: most T endings came with the can knocked over near its start (24 of 42 without asking, 21 of
+29 with). Ben: without asking his takeovers start under the arm, and his carries swing wider toward the front (hand 25
+cm out halfway through the carry, against 18 cm with asking); the robot's own carries in that session follow the same
+wide route (26 cm), since every human step is cloned. Lift: in the asking, no-asking and RLIF sessions help is a short
+stroke down onto the cube (2,403, 4,600 and 5,496 human steps; 121, 113 and 107 successes); in the Reward-DAgger-style
+session the hand wanders (2.6 m per episode against about 0.55 m, 237 steps per episode against 64-72), so only 43
+episodes (36 successes) fit in 10,000 steps, with 1,265 human steps (1,552 counting the steps the arm held still after
+a handover).
+
+**10. Training over the scene** (`figures/10_scene_training_<william|david|ben>.gif`, `10_scene_training_lift.gif`).
+One frame per 2,000 steps (Lift: 1,000): that block's paths, the previous block faded, takeover starts, failures, and
+the human steps so far. Shown in grey, because a GIF's 256 colours would otherwise go to the photograph.
+
+**11. Single episodes replayed** (`figures/11_replay_*.gif`, with an `.mp4` copy of each for slides). The hand's
+trail coloured by who controls it, the hand and the object now, and a "Help me!" badge while a request shows, at
+real time: William (asking) answering a request and handing back; David (asking) leaving a request alone while the
+robot recovers; Ben (no asking) taking over in the first second; Lift Reward-DAgger-style, a request followed by a
+handover. Nothing is simulated again: the arm and the object in the picture stay at their start, and a ring marks
+where the object is.
+
+Lift caveats: one session per method, all by Ben, run in the order asking, no asking, RLIF, Reward-DAgger-style
+(10,000 steps each), so practice and fatigue are mixed with the methods; RLIF and Reward-DAgger-style also change
+the learning (RLIF: a penalty instead of cloning; Reward-DAgger-style: cloning only, no RL update of the actor). The
+Can RLIF and Reward-DAgger-style sessions are still to come.
+
 ## Caveats
 
 - **One pair per person**, three people. Differences within a person can come from the person's state that day.
@@ -170,13 +225,20 @@ fired later (mean trigger at 0.55 of the 400-step horizon on failing rollouts);
   probably a repeated key press; they count as ended with T.
 - The can-from-hand vector in the observation (entries 0-2) differs from the difference of the world positions by up
   to 10-19 cm at some steps; the observation's vector is used, as in `drop_true.py`, so drop counts match `drops.txt`.
-- Ben's two Lift sessions and the older seven-number-action sessions are not included.
+- Ben's Lift sessions appear only in figures 8-11; the older seven-number-action sessions are not included.
+- Lift: success is read from the terminal flag (mask 0), since the RLIF session gives no success reward; in the
+  other sessions it coincides exactly with the reward of 10. The asking Lift session was closed at step 10,029; its
+  first 10,000 steps are used. In the Reward-DAgger-style session the request log marks every step after a takeover
+  as asked (the episode is the person's); those steps are drawn as the person's, not as requests.
 
 ## Files
 
 - `figures/`: the figures above.
 - `data/takeovers.csv`: every takeover (place, phase, kinds, request showing, steps since the request).
   `data/requests.csv`: every request (place, phase, answer, what followed). `data/summary.txt`, `calibration.txt`,
-  `competence.txt`: the numbers quoted here. `data/critic_values/`: the robot's critic value per step.
+  `competence.txt`, `scene_summary.txt`: the numbers quoted here. `data/critic_values/`: the robot's critic value per
+  step. `data/scene/`: the rendered frames per task and view, and each camera's pose and field of view
+  (`<task>_cameras.json`, with the checks of figure 8).
 - `scripts/live_sessions.py` (loading, shared definitions), `asking_rule.py` (the rule replayed), `events.py`
-  (takeovers and requests with their kinds and phases), `style.py` (colours, map layout), and one script per figure.
+  (takeovers and requests with their kinds and phases), `style.py` (colours, map layout), `scene.py` (projection onto
+  the frames, path drawing), `render_scenes.py` (the frames), and one script per figure.

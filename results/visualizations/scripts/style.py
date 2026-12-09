@@ -2,6 +2,7 @@
 
 Colours (dataviz skill reference palette; blue, orange and aqua validated together for colour-vision deficiency):
 asking is blue and no asking orange in every figure; a request showing is aqua; robot control is a light grey.
+Lift's RLIF session is magenta and its Reward-DAgger-style session violet.
 """
 import logging
 
@@ -13,6 +14,9 @@ import numpy as np
 from matplotlib.colors import LinearSegmentedColormap
 
 ASKING, NO_ASKING, REQUEST = "#257de0", "#f47230", "#00b894"
+# Lift's other two methods (each drawn in its own panel; violet and aqua validated together, RLIF has no requests).
+RLIF_COLOR, REWARD_DAGGER_COLOR = "#ee7fac", "#6a4ce2"
+METHOD_COLORS = {"no asking": NO_ASKING, "asking": ASKING, "RLIF": RLIF_COLOR, "Reward-DAgger-style": REWARD_DAGGER_COLOR}
 ROBOT = "#e7e7e7"
 INK, INK_2, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
 SURFACE = "#ffffff"
