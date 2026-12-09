@@ -71,8 +71,8 @@ with shorter takeovers that were repeated more often.
 - `sessions/<session>/`
   - `config.json`: every setting of the run.
   - `events.out.tfevents.*`: the TensorBoard training log (`tensorboard --logdir sessions`).
-  - `buffer/step_*.pt`: every step of the session (state, action, reward, who acted, ...), cumulative files saved
-    every 2,000 steps; the analysis scripts read them with numpy.
+  - `buffer/step_*.pt`: every step of the session (state, action, reward, who acted, ...), one file per 2,000
+    steps (concatenate them in order); the analysis scripts read them with numpy.
   - `checkpoints/step_0030000.pt`: the final networks and optimizer states. Only the last checkpoint is in git;
     the other 15 (every 2,000 steps) are on William's machine in `D:/599J_runs/<session>/checkpoints`.
   - `checkpoint_eval_30ep_no_person.csv`: rollouts of the saved policy with no person (from `final_eval.py`).
