@@ -1,11 +1,11 @@
 // Builds results/slides/ask_for_help.pptx from results/slides/figures (made by make_charts.py).
-// Run from the repo root:  NODE_PATH=<folder with pptxgenjs> node results/slides/build_deck.js
+// Run from the repo root:  NODE_PATH=<folder with pptxgenjs> node results/slides/build_deck.js [OUT.pptx]
 const fs = require("fs");
 const path = require("path");
 const pptxgen = require("pptxgenjs");
 
 const FIG = path.join(__dirname, "figures");
-const OUT = path.join(__dirname, "ask_for_help.pptx");
+const OUT = process.argv[2] ? path.resolve(process.argv[2]) : path.join(__dirname, "ask_for_help.pptx");
 const INK = "111111", MUTED = "555555", ASK = "1F6FEB", TINT = "F3F5F8";
 const FONT = "Arial";
 const W = 13.333, MARGIN = 0.6;
@@ -59,9 +59,9 @@ function content(title) {
 {
   const s = pres.addSlide({ masterName: "BLANK" });
   s.addText("Ask for help when stuck", { x: MARGIN, y: 2.3, w: 12, h: 1.1, fontFace: FONT, fontSize: 54, bold: true, color: INK, margin: 0, isTextBox: true });
-  s.addText("The robot’s own Q-value decides when a human steps in", { x: MARGIN, y: 3.5, w: 12, h: 0.6, fontFace: FONT, fontSize: 26, color: MUTED, margin: 0, isTextBox: true });
+  s.addText("The robot’s Q value decides when a human steps in", { x: MARGIN, y: 3.5, w: 12, h: 0.6, fontFace: FONT, fontSize: 26, color: MUTED, margin: 0, isTextBox: true });
   s.addText("[Team names]  ·  599J  ·  December 2026", { x: MARGIN, y: 6.4, w: 12, h: 0.4, fontFace: FONT, fontSize: 16, color: MUTED, margin: 0, isTextBox: true });
-  s.addNotes("Interactive imitation usually treats the person as someone who intervenes whenever they like, and then asks how best to learn from that data. We flip it: the robot asks for help, using only its own Q-function, and the person helps when asked.");
+  s.addNotes("Interactive imitation usually treats the person as someone who intervenes whenever they like, and then asks how best to learn from that data. We flip it: the robot asks for help, using only the Q function it already has, and the person helps when asked.");
 }
 
 // 2. Motivation
@@ -76,10 +76,10 @@ function content(title) {
     MARGIN + 0.35, y + 1.0, colW - 0.7, 2.4);
   s.addText("Our approach", { x: MARGIN + colW + gap + 0.35, y: y + 0.3, w: colW - 0.7, h: 0.5, fontFace: FONT, fontSize: 22, bold: true, color: ASK, margin: 0, isTextBox: true });
   bullets(s, ["Human actions are suboptimal, but people are good at rescuing bad or unfamiliar states.",
-    "So the robot asks only when its own Q-value says it is stuck, and simply clones what the person shows."],
+    "So the robot asks only when its Q value says it is stuck, and simply clones what the person shows."],
     MARGIN + colW + gap + 0.35, y + 1.0, colW - 0.7, 2.4);
   s.addText("Query the human, don’t just record them.", { x: MARGIN, y: 5.6, w: 12, h: 0.7, fontFace: FONT, fontSize: 30, bold: true, color: INK, margin: 0, isTextBox: true });
-  s.addNotes("Other methods treat the intervener as fixed: they step in when they like, and the method adds a new model or loss to decide how to use that data. Reward-DAgger trains a progress model to decide when to ask; RLIF turns interventions into a reward for RL. Our bet: human actions are suboptimal, and cloning them where the robot was already fine can hurt. But people generalize well and rescue bad or unfamiliar states easily. So let the robot ask, only when its own Q-function says it is stuck, and simply clone what the person shows. No new model, no new loss.");
+  s.addNotes("Other methods treat the intervener as fixed: they step in when they like, and the method adds a new model or loss to decide how to use that data. Reward-DAgger trains a progress model to decide when to ask; RLIF turns interventions into a reward for RL. Our bet: human actions are suboptimal, and cloning them where the robot was already fine can hurt. But people generalize well and rescue bad or unfamiliar states easily. So let the robot ask, only when its Q function says it is stuck, and simply clone what the person shows. No new model, no new loss.");
 }
 
 // 3. Method
@@ -87,88 +87,99 @@ function content(title) {
   const s = content("Ask when stuck");
   s.addShape(pres.shapes.RECTANGLE, { x: MARGIN, y: 1.55, w: 5.6, h: 1.55, fill: { color: TINT }, line: { color: TINT } });
   s.addText([
-    { text: "Ask when the robot’s own Q-value stops improving", options: { bold: true, fontSize: 20, breakLine: true } },
+    { text: "Ask when the robot’s Q value stops improving", options: { bold: true, fontSize: 20, breakLine: true } },
     { text: "no new best for 30 steps, or 0.5 below its best", options: { fontSize: 16, color: MUTED } },
   ], { x: MARGIN + 0.3, y: 1.7, w: 5.0, h: 1.3, fontFace: FONT, color: INK, valign: "middle", margin: 0, isTextBox: true });
   bullets(s, ["A “Help me” sign appears; the person takes over, or ignores it.",
     "Every human step is cloned (plain behaviour cloning), on top of RL (RLPD).",
     "No extra model. No extra loss."], MARGIN, 3.45, 5.6, 2.6);
   const g = figure(s, "gif_request_answered.gif", 6.75, 1.55, 6.0, 4.6, "Replay of a Can episode from the person's view: the robot's path, the request, the person's brief takeover, then the robot finishes");
-  s.addText("Grey: robot  ·  teal: request showing  ·  blue: person  (William, Can)", { x: g.x, y: g.y + g.h + 0.1, w: g.w, h: 0.35, fontFace: FONT, fontSize: 13, color: MUTED, margin: 0, isTextBox: true });
-  s.addNotes("The rule uses only the critic the robot already has: Q of its own mean action. If that value sets no new best for 30 steps, or sits 0.5 below its best for 3 steps, a 'Help me' sign appears for at least one second. The person can take over or ignore it, and can still step in on their own. Everything the person does is cloned with plain behaviour cloning on top of RLPD. The clip is a real request from William's Can session: the request appears, he takes over briefly, hands back, and the robot finishes.");
+  s.addText("Grey: robot  ·  teal: request showing  ·  blue: person  (Can)", { x: g.x, y: g.y + g.h + 0.1, w: g.w, h: 0.35, fontFace: FONT, fontSize: 13, color: MUTED, margin: 0, isTextBox: true });
+  s.addNotes("The rule uses only the critic the robot already has: the Q value of its mean action. If that Q value sets no new best for 30 steps, or sits 0.5 below its best for 3 steps, a 'Help me' sign appears for at least one second. The person can take over or ignore it, and can still step in on their own. Everything the person does is cloned with plain behaviour cloning on top of RLPD. The clip is a real request from a Can session: the request appears, the person takes over briefly, hands back, and the robot finishes.");
 }
 
 // 4. Headline
 {
   const s = content("More successes per human step");
-  s.addText("1.7×", { x: MARGIN, y: 1.6, w: 3.6, h: 1.35, fontFace: FONT, fontSize: 72, bold: true, color: ASK, margin: 0, isTextBox: true });
-  s.addText("successes per 1k human steps, asking vs. no asking (geometric mean)", { x: MARGIN, y: 3.0, w: 3.6, h: 1.0, fontFace: FONT, fontSize: 16, color: MUTED, margin: 0, isTextBox: true });
-  s.addText("6 / 6", { x: MARGIN, y: 4.15, w: 3.6, h: 1.35, fontFace: FONT, fontSize: 72, bold: true, color: ASK, margin: 0, isTextBox: true });
-  s.addText("person × task pairs improved", { x: MARGIN, y: 5.55, w: 3.6, h: 0.5, fontFace: FONT, fontSize: 16, color: MUTED, margin: 0, isTextBox: true });
-  figure(s, "1_efficiency.png", 4.6, 1.5, 8.1, 5.2, "Bar chart, successes per 1,000 human steps, no asking vs asking: William Can 22 to 54, David Can 9 to 15, Ben Can 6 to 7, William Lift 123 to 129, David Lift 32 to 78, Ben Lift 25 to 50");
-  footnote(s, "3 people  ·  Can 30k steps, Lift 10k steps  ·  one session per person and method; session order not balanced");
-  s.addNotes("Headline: asking gave more successes per thousand human steps in all six person-and-task pairs, 1.7 times on average (geometric mean of the ratios). The gain differs a lot by person: William Can 2.5 times, David Lift 2.5 times, Ben Lift 2 times, David Can 1.6 times, Ben Can 1.2 times, and William Lift about equal because his robot was already at 100 percent. Caveats: one session per person per method, and the session order was not balanced across people.");
+  s.addText("1.7×", { x: MARGIN, y: 1.6, w: 3.4, h: 1.35, fontFace: FONT, fontSize: 72, bold: true, color: ASK, margin: 0, isTextBox: true });
+  s.addText("successes per 1k human steps, asking vs. no asking", { x: MARGIN, y: 3.0, w: 3.4, h: 0.8, fontFace: FONT, fontSize: 16, color: MUTED, margin: 0, isTextBox: true });
+  s.addText("6 / 6", { x: MARGIN, y: 4.0, w: 3.4, h: 1.35, fontFace: FONT, fontSize: 72, bold: true, color: ASK, margin: 0, isTextBox: true });
+  s.addText("intervener × task pairs improved", { x: MARGIN, y: 5.4, w: 3.4, h: 0.5, fontFace: FONT, fontSize: 16, color: MUTED, margin: 0, isTextBox: true });
+  figure(s, "1_efficiency.png", 4.6, 1.45, 8.1, 5.3, "Gain from asking: each intervener's successes per 1,000 human steps with asking divided by without, geometric mean over 3 interveners with standard-error bars: Can 1.7, Lift 1.7, both 1.7, all above the no-asking line at 1");
+  footnote(s, "Gain per intervener, then geometric mean ± s.e. over 3  ·  Can 30k steps, Lift 10k  ·  one session per intervener and method; order not balanced");
+  s.addNotes("Headline: asking gave more successes per thousand human steps for every intervener on both tasks, 1.7 times on average (geometric mean of the six ratios). Interveners work at very different levels (see the backup slide), so the chart averages each intervener's gain rather than the raw numbers. Per intervener: 2.5, 1.6 and 1.2 times on Can; 1.0, 2.5 and 2.0 times on Lift, where the first intervener's robot was already at 100 percent either way. Caveats: one session per intervener per method, and the session order was not balanced.");
 }
 
 // 5. Against other methods
 {
   const s = content("Against other methods");
-  figure(s, "2_lift_methods.png", MARGIN, 1.4, 7.6, 4.2, "Grouped bars, human steps per success on Lift for each person: William no asking 8, asking 8, RLIF 58, Reward-DAgger-style 33; David 32, 13, 58, 26; Ben 41, 20, 51, 43");
-  figure(s, "3_timing.png", 8.7, 1.4, 4.0, 4.2, "Bars for Ben on Lift, human steps per success: no asking 40.7, random asking 30.5, asking when stuck 19.9");
-  bullets(s, ["Asking needed the fewest human steps per success for all three people.",
-    "Right: Ben got the same requests replayed at fixed times, not when the robot was stuck; that cost 30.5 steps per success vs. 19.9. Timing matters."],
-    MARGIN, 5.75, W - 2 * MARGIN, 1.15, 17);
-  footnote(s, "Lift, 10k steps  ·  *RLIF: the settings all methods share (−1 penalty)  ·  *Reward-DAgger-style: our demo-trained progress model");
-  s.addNotes("On Lift, all three people ran all four methods; each person's bars are shown, so Ben's bars here match the chart on the right. Asking was cheapest per success for everyone (8, 13 and 20 human steps). Two honest caveats. RLIF ran with the settings every method shared, and its -1 signal is small next to our success reward of 10; a version with a larger penalty is being checked. Reward-DAgger needs an image-and-language progress model we can't run, so we trained a small one on the demos; on Can it collapsed (6% success). The right chart is the key control: Ben got the same number of requests at the same times as in his asking session, but not tied to the robot being stuck. That cost 30.5 human steps per success against 19.9, even though it was his fifth Lift session, so when the robot asks matters, not just that it asks.");
+  figure(s, "2_methods.png", MARGIN, 1.35, 8.0, 3.7, "Successes per 1,000 human steps relative to no asking. Lift, geometric mean over 3 interveners with standard-error bars: asking 1.7, RLIF 0.39, Reward-DAgger-style 0.65. Can, one intervener: asking 2.5, RLIF 0.19, Reward-DAgger-style 0.13");
+  figure(s, "3_timing.png", 8.9, 1.35, 3.83, 3.7, "One intervener on Lift, successes per 1,000 human steps: no asking 25, random asking 33, asking when stuck 50");
+  bullets(s, ["Asking beat no asking on both tasks (×1.7, ×2.5); RLIF and Reward-DAgger-style fell below it.",
+    "On Can, the RLIF robot never succeeded alone (0 of 180 tries); the person did 78% of all steps.",
+    "Right: the same requests at fixed times, not when stuck, gave 33 vs. 50. Timing matters."],
+    MARGIN, 5.2, W - 2 * MARGIN, 1.65, 17);
+  footnote(s, "*RLIF: the settings all methods share, penalty 1 (Lift) or 10 (Can)  ·  *Reward-DAgger-style: our demo-trained progress model");
+  s.addNotes("Successes per thousand human steps, the same measure as the headline. Each bar is relative to the same intervener's no-asking session, averaged over interveners. On Lift all three interveners ran all four methods, and asking was best for each of them; RLIF was below no asking for all three, and our Reward-DAgger-style version for two of three. On Can one intervener ran all four. RLIF on Can, with a penalty of 10 so its signal is not tiny next to the shared settings: the person had to step in on every episode and did 78 percent of all steps, and the robot alone succeeded in none of 180 tries (30 at each checkpoint from 20k to 30k steps). Its critic also overestimated: its Q values stayed positive even though every reward was zero or negative. Reward-DAgger needs an image-and-language progress model we can't run, so we trained a small one on the demos; on Can at this can position it collapsed. The right chart is one intervener on Lift and is the key control: the same requests as in the asking session, replayed at the same times but not tied to the robot being stuck. That gave 33 successes per thousand human steps against 50, even though it was this person's fifth Lift session, so when the robot asks matters, not just that it asks.");
 }
 
 // 6. How takeovers changed
 {
   const s = content("How takeovers changed (Can)");
-  figure(s, "8_takeover_paths.png", MARGIN, 1.35, 7.7, 4.25, "Six panels, side view of every takeover's hand path from the can toward the bin, for William, David and Ben, no asking above and asking below; median takeover length 52 to 36, 40 to 30 and 65 to 37 steps, share reaching the bin 38 to 16, 22 to 20 and 34 to 24 percent");
-  figure(s, "4_value_phases.png", 8.5, 1.35, 4.2, 4.25, "Lines of the robot's value percentile before, during and after takeovers on Can: no asking 32, 42, 57; asking 31, 35, 45");
-  bullets(s, ["With asking, takeovers were shorter for all three people (52→36, 40→30, 65→37 steps) and less often went all the way to the bin.",
-    "People step in when the robot’s value is low; with asking, they hand back sooner, at a lower value."],
-    MARGIN, 5.75, W - 2 * MARGIN, 1.15, 17);
-  footnote(s, "Left: one line per takeover, seen from the side  ·  Right: median over the 6 sessions; value as a percentile of the robot’s recent values");
-  s.addNotes("Left: every takeover in the six Can sessions, drawn from the side, with the can on the left and the bin on the right. With asking, the takeovers are shorter for all three people and less often carry the can all the way to the bin: people help with the hard part and hand back. Right: takeovers start when the robot's own value is low, around the 31st percentile, in both modes. With asking, people hand back at a lower value (45th percentile against 57th), so their help is shorter and leaves more of the task to the robot.");
+  figure(s, "8_takeover_paths.png", MARGIN, 1.5, 7.9, 3.6, "Two panels, side view of every takeover's hand path from the can toward the bin, all three interveners: no asking, 52 steps on average and 31 percent reach the bin; asking, 34 steps and 20 percent");
+  figure(s, "4_value_phases.png", 8.75, 1.35, 3.98, 3.6, "Robot Q value percentile before, during and after takeovers on Can, mean over 3 interveners with standard-error bars: no asking 34, 42, 56; asking 32, 36, 46");
+  bullets(s, ["With asking, takeovers were shorter (52 → 34 steps) and less often carried the can to the bin (31% → 20%), for all three interveners.",
+    "People step in when the robot Q value is low; with asking, they hand back sooner, at a lower Q value."],
+    MARGIN, 5.2, W - 2 * MARGIN, 1.6, 17);
+  footnote(s, "Left: one line per takeover, seen from the side  ·  Right: Q value as a percentile of the robot’s recent Q values  ·  mean ± s.e. over 3 interveners");
+  s.addNotes("Left: every takeover in the six Can sessions, drawn from the side, with the can on the left and the bin on the right. With asking, takeovers are shorter for every intervener (52 to 36, 40 to 30 and 65 to 37 steps) and less often carry the can all the way to the bin (38 to 16, 22 to 20 and 34 to 24 percent): people help with the hard part and hand back. Right: takeovers start when the robot's Q value is low, around the 33rd percentile, in both modes. With asking, people hand back at a lower Q value (46th percentile against 56th), so their help is shorter and leaves more of the task to the robot.");
 }
 
 // 7. Where help goes
 {
   const s = content("Where help goes (Can)");
-  const a = figure(s, "5_help_when_fine.png", MARGIN, 1.35, 5.8, 4.1, "Bars, share of takeovers that started while the robot's value was in the top half of its recent values: William 38 to 33 percent, David 49 to 33, Ben 38 to 31");
-  const b = figure(s, "6_unfamiliar.png", 6.93, 1.35, 5.8, 4.1, "Bars, distance to the robot's own recent states: no asking, robot's own steps 3.1 cm and where help started 4.0 cm; asking 2.4 and 3.6 cm");
-  bullets(s, ["By design, asking moves help to moments when the robot’s own value is low: takeovers at high-value moments fell for all three people (41% → 32% overall)."],
-    MARGIN, 5.6, 5.8, 1.3, 17);
-  bullets(s, ["A check that doesn’t use the robot’s value: help starts in states farther from anything the robot did itself recently than its own steps are."],
-    6.93, 5.6, 5.8, 1.3, 17);
-  footnote(s, "High-value: top half of the robot’s values in the same 2k steps  ·  Distance: to the nearest state the robot drove itself in the past 2k steps");
-  s.addNotes("Left: the share of takeovers that began while the robot's own value was in the top half, that is, while it was doing fine by its own estimate. It fell for all three people, 41 to 32 percent pooled. Be upfront: the asking rule uses this same value, so part of this drop is the rule doing what it is designed to do; it shows that asking pulls help toward low-value moments, not independent proof that the robot was in trouble. Right is the check that does not use the robot's value: for each takeover start, the distance to the nearest state the robot itself drove in the previous 2,000 steps. Help starts farther out than the robot's own steps, in both modes, and the gap is larger with asking (pooled; 2 of 3 people). These are the unfamiliar states people are good at rescuing, and cloning there adds what the robot lacks. The random-asking control on the previous slide is the other Q-free evidence.");
+  figure(s, "5_help_when_fine.png", MARGIN, 1.35, 5.8, 3.9, "Share of takeovers that started while the robot Q value was in the top half of its recent values, mean over 3 interveners: no asking 42 percent, asking 32 percent");
+  figure(s, "6_unfamiliar.png", 6.93, 1.35, 5.8, 3.9, "Distance to past robot states, mean over 3 interveners: no asking, robot steps 3.1 cm and where help started 4.0 cm; asking 2.5 and 3.7 cm");
+  bullets(s, ["By design, asking moves help to moments when the robot Q value is low: takeovers at high-Q moments fell from 42% to 32%."],
+    MARGIN, 5.45, 5.8, 1.4, 17);
+  bullets(s, ["A check that doesn’t use Q: help starts in states farther from anything the robot did recently than its usual steps are."],
+    6.93, 5.45, 5.8, 1.4, 17);
+  footnote(s, "High Q: top half of recent robot Q values  ·  Distance: to the nearest robot-driven state in the past 2k steps  ·  mean ± s.e.");
+  s.addNotes("Left: the share of takeovers that began while the robot's Q value was in the top half of its recent values, that is, while it was doing fine by its Q value. It fell for all three interveners (38 to 33, 49 to 33 and 38 to 31 percent). Be upfront: the asking rule uses this same Q value, so part of this drop is the rule doing what it is designed to do. It shows that asking pulls help toward low-Q moments, not independent proof that the robot was in trouble. Right is the check that does not use Q: for each takeover start, the distance to the nearest state the robot drove itself in the previous 2,000 steps. With asking, help started farther out than the robot's usual steps for all three interveners; without asking, for two of three. These are the unfamiliar states people are good at rescuing, and cloning there adds what the robot lacks. The random-asking control on the previous slide is the other evidence that does not use Q.");
 }
 
 // 8. Lift + takeaway
 {
   const s = content("Lift: less help, robot as good");
-  figure(s, "7_lift_less_help.png", MARGIN, 1.35, 7.4, 3.6, "Left bars, takeovers per episode on Lift: William 0.25 to 0.26, David 1.02 to 0.39, Ben 1.11 to 0.75; right bars, robot alone success at 10k steps: William 100 to 100, David 93 to 100, Ben 83 to 97 percent");
-  bullets(s, ["Lift is simple, so good and bad states look alike to the robot’s value: where people helped barely changed (56% → 53% at high-value moments).",
-    "Instead, people helped less often, and the robot alone was as good or better."],
+  figure(s, "7_lift_less_help.png", MARGIN, 1.35, 7.4, 3.6, "Lift, mean over 3 interveners with standard-error bars: takeovers per episode 0.79 without asking, 0.47 with asking; robot alone at 10k steps 92 and 99 percent");
+  bullets(s, ["Lift is simple, so the robot Q value separates good and bad states poorly: where people helped barely changed (56% → 53% at high-Q moments).",
+    "Instead, people stepped in less often, and the robot alone was as good or better."],
     8.35, 1.6, 4.4, 3.4, 17);
   s.addShape(pres.shapes.RECTANGLE, { x: MARGIN, y: 5.3, w: W - 2 * MARGIN, h: 1.45, fill: { color: TINT }, line: { color: TINT } });
   s.addText([
     { text: "Ask only when stuck, then simply clone.", options: { bold: true, fontSize: 28, breakLine: true } },
     { text: "Next: learn when and how to ask each person.", options: { fontSize: 18, color: MUTED } },
   ], { x: MARGIN + 0.35, y: 5.4, w: W - 2 * MARGIN - 0.7, h: 1.25, fontFace: FONT, color: INK, valign: "middle", margin: 0, isTextBox: true });
-  s.addNotes("On Lift the task is simple enough that the robot's value separates good and bad states poorly, so the share of takeovers at high-value moments barely moved (56 to 53 percent). There the gain came from people helping less often: David from 1.02 to 0.39 takeovers per episode, Ben from 1.11 to 0.75; William was already low. And the robot alone, 30 episodes at 10k steps, was as good or better: 93 to 100 percent for David, 83 to 97 for Ben, 100 for William either way. Takeaway: treat the person as someone to ask, not a fixed source of data. A very simple rule on the robot's own Q-function already focuses their help where it counts. The open question is how to decide when and how to ask each person.");
+  s.addNotes("On Lift the task is simple enough that the robot's Q value separates good and bad states poorly, so the share of takeovers at high-Q moments barely moved (56 to 53 percent). There the gain came from people stepping in less often: 0.79 to 0.47 takeovers per episode on average (per intervener 0.25 to 0.26, 1.02 to 0.39 and 1.11 to 0.75). And the robot alone, 30 tries at 10k steps, was as good or better: 92 to 99 percent on average. Takeaway: treat the person as someone to ask, not a fixed source of data. A very simple rule on the robot's Q function already focuses their help where it counts. The open question is how to decide when and how to ask each person.");
 }
 
 // 9. Backup: heatmaps
 {
   const s = content("Backup: heatmaps (Can)");
-  figure(s, "9_help_heatmap.png", MARGIN, 1.5, W - 2 * MARGIN, 4.0, "Three heatmaps, side view from the can to the bin: where the robot asked, and where people's hands were while in control without and with asking; all concentrate at the can");
+  figure(s, "9_help_heatmap.png", MARGIN, 1.5, W - 2 * MARGIN, 4.0, "Three heatmaps, side view from the can to the bin, all three interveners: where the robot asked, and where people's hands were while in control without and with asking; all concentrate at the can");
   bullets(s, ["The robot’s requests and people’s help both concentrate at the can: picking it up is the hard part."], MARGIN, 5.6, W - 2 * MARGIN, 0.8, 17);
-  footnote(s, "All three people pooled  ·  shade: share of steps (or requests) in each cell");
+  footnote(s, "All three interveners pooled  ·  shade: share of steps (or requests) in each cell");
   s.addNotes("Backup if asked where the robot asks. Requests and help both sit at the can, the grasp, which is where the robot is weakest.");
+}
+
+// 10. Backup: every intervener separately
+{
+  const s = content("Backup: each intervener");
+  figure(s, "10_per_intervener.png", MARGIN, 1.5, 5.95, 3.9, "Successes per 1,000 human steps for each intervener, no asking then asking: #1 Can 22 and 54, #2 Can 9 and 15, #3 Can 6 and 7, #1 Lift 123 and 129, #2 Lift 32 and 78, #3 Lift 25 and 50");
+  figure(s, "11_methods_per_intervener.png", 6.78, 1.5, 5.95, 3.9, "Successes per 1,000 human steps on Lift for each intervener: no asking, asking, RLIF, Reward-DAgger-style: #1 123, 129, 17, 30; #2 32, 78, 17, 38; #3 25, 50, 19, 23");
+  bullets(s, ["Interveners work at very different levels, but asking helped each of them on both tasks."], MARGIN, 5.6, W - 2 * MARGIN, 0.8, 17);
+  footnote(s, "#1–#3: the three interveners, numbered the same in both charts  ·  successes per 1k human steps");
+  s.addNotes("Backup for the averaged charts. Raw numbers per intervener: the levels differ by up to 20 times between people, which is why the main slides average each intervener's gain instead of the raw numbers.");
 }
 
 // Rewrite the zip without folder entries: Google Drive and other cloud services fail to open files that have them.

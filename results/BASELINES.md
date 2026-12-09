@@ -140,3 +140,11 @@ The paper uses RLPD without stating its temperature (RLPD's default tunes it aut
 the other methods' scale; everything else stays identical. Ben's and David's RLIF Lift sessions (penalty 1) cannot be
 repeated: report them as RLIF under the shared settings, which disadvantage it, next to William's rerun with
 penalty 10 (his sixth Lift session, so practice favours it) and a simulated comparison of the two penalties.
+
+Update, Dec 9: the Lift rerun with penalty 10 was not run. William instead ran RLIF on Can with penalty 10
+(`live_norot_fixed_can_rlif10_v2_can_mh_s42_20261209-031543`; a penalty-1 Can session was stopped at 4,800 steps):
+124 episodes, 94 successes, 23,278 human steps (78% of all steps; every episode had a takeover), so 4.0 successes
+per 1,000 human steps against 21.8 without asking and 53.7 with asking. With no person, the saved policy succeeded
+in 0 of 30 episodes at every checkpoint from 20k to 30k steps. Its critic overestimated: the logged Q values stayed
+between about -2 and +4 although every reward was 0 or -10. Even on the shared reward scale, RLIF did not learn the
+task here.

@@ -1,6 +1,7 @@
 person,task,method,seed,run,episodes,successes,human_steps,successes_per_1k_human_steps,human_steps_per_success,success_last_third,episodes_helped,human_steps_to_80pct
 william,Can,no asking,42,live_norot_fixed_can_bcall_v2_can_mh_s42_20261208-163112,121,97,4445,21.82,45.8,0.87,0.471,3366
 william,Can,asking,42,live_norot_fixed_can_stuck_v2_can_mh_s42_20261208-170527,138,124,2311,53.66,18.6,0.907,0.326,1198
+william,Can,"RLIF, penalty 10",42,live_norot_fixed_can_rlif10_v2_can_mh_s42_20261209-031543,124,94,23278,4.04,247.6,0.822,1.0,13359
 william,Can,Reward-DAgger-style,133,live_norot_fixed_can_rewarddagger_v2_can_mh_s133_20261209-015300,110,47,3801,12.37,80.9,0.385,0.309,
 william,Can,Reward-DAgger-style,42,live_norot_fixed_can_rewarddagger_v2_can_mh_s42_20261209-010831,140,9,3253,2.77,361.4,0.073,0.329,
 william,Lift,no asking,42,live_norot_fixed_lift_bcall_v2_lift_ph_s42_20261208-231704,133,133,1078,123.38,8.1,1.0,0.188,822

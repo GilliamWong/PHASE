@@ -57,6 +57,13 @@ number of near takeovers 1.3 and 2.2; help needed again near the same place with
 55% of the asking takeovers start near some no-asking takeover. Asking concentrated the help in fewer places,
 with shorter takeovers that were repeated more often.
 
+## RLIF on Can (penalty 10), Dec 9
+
+`sessions/live_norot_fixed_can_rlif10_v2_can_mh_s42_20261209-031543`, same start and settings, run after the two
+sessions above. 124 episodes, 94 successes, 23,278 human steps (78% of all steps; a takeover in every episode):
+4.0 successes per 1,000 human steps, against 21.8 (no asking) and 53.7 (asking). No-person success at 20 / 22 / 24 /
+26 / 28 / 30k: 0% at every checkpoint (`checkpoint_eval_30ep_no_person.csv`). See `../BASELINES.md` for the setup.
+
 ## What these two sessions do not establish
 
 - One pair: two earlier no-asking sessions (older settings) differed from each other by about 2,000 human steps.
