@@ -402,6 +402,8 @@ def main():
         raise ValueError("--ask_predictor needs --ask_stall or --ask_drop, --phase, and --ask_horizon >= 1")
     if config.ask_predictor and config.ask_silent_every < 1:
         raise ValueError("--ask_silent_every must be at least 1 (1: the predictor never has a say)")
+    if not config.rotation_actions and human_config.live_level:
+        raise ValueError("--live_level writes rotation entries: it needs them (no --no-rotation_actions)")
     if config.ask_repeat_boost < 0 or config.ask_repeat_radius <= 0:
         raise ValueError("--ask_repeat_boost must be >= 0 and --ask_repeat_radius > 0")
     if config.ask_repeat_boost > 0 and not (asks and phase_config.phase):

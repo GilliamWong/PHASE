@@ -313,3 +313,12 @@ def test_closing_the_window_or_stop_ends_the_persons_part():
     human = _human([])
     human.stop()
     assert human.stopped and human.act(np.zeros(3)) is None
+
+
+def test_keyboard_action_has_position_and_gripper_only_for_a_four_number_env():
+    # Catches the gripper landing in a position entry, or a 7-number action,
+    # when the env has no rotation entries (--no-rotation_actions).
+    action = key_action({"w", "r"}, np.array([1.0, 0, 0]), np.array([0, 1.0, 0]), True, 4)
+    assert action.shape == (4,)
+    np.testing.assert_allclose(action, [0, SLOW, SLOW, 1.0])
+    assert key_action(set(), np.array([1.0, 0, 0]), np.array([0, 1.0, 0]), False, 4)[-1] == -1.0
